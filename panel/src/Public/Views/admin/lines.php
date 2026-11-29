@@ -36,12 +36,13 @@ $rCanEdit = Authorization::check('adv', 'edit_user');
 $rCanLive = Authorization::check('adv', 'live_connections');
 $rCanFinger = Authorization::check('adv', 'fingerprint');
 $rRedis = (bool) SettingsManager::get('redis_handler');
-$rDownloadServer = ServerRepository::getAll()[SERVER_ID] ?? [];
+$rDownloadServers = ServerRepository::getAll();
+$rDownloadServer = $rDownloadServers[SERVER_ID] ?? [];
 $rSiteUrl = rtrim((string) (!empty($rDownloadServer['enable_proxy'])
-    ? DomainResolver::resolve(SERVER_ID)
+    ? DomainResolver::resolve(SERVER_ID, false, $rDownloadServers)
     : ($rDownloadServer['site_url'] ?? '')), '/');
 if (empty($rSiteUrl)) {
-    $rSiteUrl = rtrim((string) DomainResolver::resolve(SERVER_ID), '/');
+    $rSiteUrl = rtrim((string) DomainResolver::resolve(SERVER_ID, false, $rDownloadServers), '/');
 }
 
 // Pre-selected reseller filter (deep link ?owner=ID).

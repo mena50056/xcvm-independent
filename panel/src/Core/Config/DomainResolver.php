@@ -3,7 +3,6 @@
 namespace XcVm\Core\Config;
 
 use XcVm\Domain\Server\ProxyRoute;
-use XcVm\Domain\Stream\ConnectionTracker;
 use XcVm\Infrastructure\Cache\CacheReader;
 
 /**
@@ -26,10 +25,12 @@ class DomainResolver {
 	 *
 	 * @param int  $rServerID Server id to resolve.
 	 * @param bool $rForceSSL Force the https protocol.
+	 * @param array|null $servers Complete server rows when the caller has filtered admin globals.
 	 * @return string Public base URL (trailing slash), or '' if no proxy is available.
 	 */
-	public static function resolve(int $rServerID, bool $rForceSSL = false) {
-		global $rServers, $rSettings;
+	public static function resolve(int $rServerID, bool $rForceSSL = false, ?array $servers = null) {
+		global $rSettings;
+		$rServers = $servers ?? ($GLOBALS['rServers'] ?? []);
 		$rOriginatorID = null;
 		if ($rForceSSL) {
 			$rProtocol = 'https';
@@ -43,9 +44,10 @@ class DomainResolver {
 
 		$rProxied = $rServers[$rServerID]['enable_proxy'];
 		if ($rProxied) {
-			$rProxyIDs = array_keys(ConnectionTracker::getProxies($rServerID, true));
+			$rProxies = array_filter($rServers, static fn($server) => $server['server_type'] == 1 && in_array($rServerID, $server['parent_id']));
+			$rProxyIDs = array_keys(array_filter($rProxies, static fn($server) => !empty($server['server_online'])));
 			if (count($rProxyIDs) == 0) {
-				$rProxyIDs = array_keys(ConnectionTracker::getProxies($rServerID, false));
+				$rProxyIDs = array_keys($rProxies);
 			}
 			if (count($rProxyIDs) != 0) {
 				$rOriginatorID = $rServerID;
