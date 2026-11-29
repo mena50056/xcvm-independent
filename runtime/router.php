@@ -12,8 +12,8 @@ if(!str_starts_with($path,'/horus_xc/assets/')) {
     require_once __DIR__.'/ProxyPeer.php';
     $proxyPeers=\XcVm\Core\Cache\FileCache::getCache('proxy_servers')?:[];
     $_SERVER=HorusProxyPeer::resolve($_SERVER,is_array($proxyPeers)?$proxyPeers:[]);
-    // Initial credentials are not the only playback entry: replaying an /auth,
-    // /hls or /key token directly on MAIN must obey the same proxy-only policy.
+    // Initial credentials are not the only playback entry: replaying a /play,
+    // /auth, /hls or /key token on MAIN must obey the same proxy-only policy.
     if(HorusProxyPeer::isStreamingPath($path)) {
         $streamSettings=\XcVm\Core\Cache\FileCache::getCache('settings');
         $streamServers=\XcVm\Core\Cache\FileCache::getCache('servers');
@@ -47,6 +47,11 @@ if (in_array($path, ['/get.php', '/playlist', '/playlist.php', '/api/playlist'],
 if(preg_match('~^/live/([^/]+)/([^/]+)/(\d+)\.(ts|m3u8)$~',$path,$m)) {
     $_GET+=['type'=>'live','username'=>rawurldecode($m[1]),'password'=>rawurldecode($m[2]),'stream'=>$m[3],'extension'=>$m[4]];
     $_SERVER['XC_STREAM']='auth';require MAIN_HOME.'Public/stream/index.php';return;
+}
+// Encrypted playlist entries still pass through subscriber admission: the
+// auth endpoint decrypts the token and checks the line, bouquet and output.
+if(preg_match('~^/play/([^/]+)$~',$path,$m)) {
+    $_GET['token']=rawurldecode($m[1]);$_SERVER['XC_STREAM']='auth';require MAIN_HOME.'Public/stream/index.php';return;
 }
 if(preg_match('~^/auth/([^/]+)$~',$path,$m)) {
     $_GET['token']=rawurldecode($m[1]);$_SERVER['XC_STREAM']='live';require MAIN_HOME.'Public/stream/index.php';return;

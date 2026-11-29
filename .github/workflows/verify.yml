@@ -50,6 +50,7 @@ jobs:
       - run: python3 -m py_compile tests/performance-http.py
       - run: php tests/fanout-handler-switch.php
       - run: php tests/proxy-profiles.php
+      - run: python3 tests/playlist-routing.py
       - run: php tests/server-proxy.php
       - run: php tests/remote-stream-controls.php
       - run: python3 tests/server-proxy-http.py

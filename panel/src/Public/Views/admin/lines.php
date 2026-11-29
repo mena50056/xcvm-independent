@@ -36,7 +36,10 @@ $rCanEdit = Authorization::check('adv', 'edit_user');
 $rCanLive = Authorization::check('adv', 'live_connections');
 $rCanFinger = Authorization::check('adv', 'fingerprint');
 $rRedis = (bool) SettingsManager::get('redis_handler');
-$rSiteUrl = rtrim((string) (ServerRepository::getAll()[SERVER_ID]['site_url'] ?? ''), '/');
+$rDownloadServer = ServerRepository::getAll()[SERVER_ID] ?? [];
+$rSiteUrl = rtrim((string) (!empty($rDownloadServer['enable_proxy'])
+    ? DomainResolver::resolve(SERVER_ID)
+    : ($rDownloadServer['site_url'] ?? '')), '/');
 if (empty($rSiteUrl)) {
     $rSiteUrl = rtrim((string) DomainResolver::resolve(SERVER_ID), '/');
 }

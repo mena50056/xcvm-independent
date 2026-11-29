@@ -22,7 +22,7 @@ $forced=['restreamer_bypass_proxy'=>0];$origins=[1=>['enable_proxy'=>1]];
 $registered=['192.0.2.3'=>['server_type'=>1,'enabled'=>1,'parent_id'=>[1]]];
 $direct=['REMOTE_ADDR'=>'198.51.100.2','XC_PEER_ADDR'=>'198.51.100.2','HTTP_X_IP'=>'192.0.2.3','HTTP_X_FORWARDED_FOR'=>'192.0.2.3'];
 $via=['REMOTE_ADDR'=>'198.51.100.2','XC_PEER_ADDR'=>'192.0.2.3'];
-foreach(['/live/viewer/password/1.ts','/live/viewer/password/1.m3u8','/auth/signed-token','/hls/signed-segment','/key/signed-key'] as $route){
+foreach(['/live/viewer/password/1.ts','/live/viewer/password/1.m3u8','/play/encrypted-token.ts','/play/encrypted-token.m3u8','/play/encrypted-token','/auth/signed-token','/hls/signed-segment','/key/signed-key'] as $route){
  check(HorusProxyPeer::streamingStatus($route,$direct,$forced,$origins,$registered,1)===403,'Direct credentials/token/segment/key bypassed proxy-only policy');
  check(HorusProxyPeer::streamingStatus($route,$via,$forced,$origins,$registered,1)===0,'Registered proxy playback denied');
  check(HorusProxyPeer::streamingStatus($route,$via,$forced,$origins,[],1)===403,'Unknown peer accepted');

@@ -3,7 +3,7 @@ declare(strict_types=1);
 /** Forwarded viewer addresses are accepted only from a registered proxy TCP peer. */
 final class HorusProxyPeer {
     public static function isStreamingPath(string $path): bool {
-        return preg_match('~^/(?:live/[^/]+/[^/]+/\d+\.(?:ts|m3u8)|(?:auth|hls|key)/[^/]+)$~',$path)===1;
+        return preg_match('~^/(?:live/[^/]+/[^/]+/\d+\.(?:ts|m3u8)|(?:play|auth|hls|key)/[^/]+)$~',$path)===1;
     }
 
     /** Guard every playback entry, including already-issued tokens and HLS keys. */
