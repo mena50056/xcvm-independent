@@ -142,6 +142,15 @@ def render(wire,root,worker_user='www-data',effective_revision=None,certificate_
                 'proxy_set_header Accept-Encoding "";',
                 f'proxy_ssl_server_name on; proxy_ssl_name {n["tls_name"]}; proxy_ssl_verify on; proxy_ssl_verify_depth 8;',
                 f'proxy_ssl_trusted_certificate {root}/tls/upstreams-{rev}.pem;']
+        # Native HLS manifests use root-relative segment/key URLs. Keep them
+        # on this same origin when several parents share an edge authority.
+        # Match line/attribute boundaries so external and already routed URLs
+        # are preserved, and never filter transport-stream response bodies.
+        result += ['sub_filter_types application/vnd.apple.mpegurl application/x-mpegurl audio/mpegurl;',
+                   'sub_filter_once off;',
+                   "sub_filter '\\n/hls/' '\\n/"+n['route']+"/hls/';",
+                   "sub_filter 'URI=\"/hls/' 'URI=\"/"+n['route']+"/hls/';",
+                   "sub_filter 'URI=\"/key/' 'URI=\"/"+n['route']+"/key/';"]
         if p.get('outbound_bind_ip'):result.append('proxy_bind '+p['outbound_bind_ip']+';')
         # Rewrite only known parents and configured proxy authorities, never external redirects.
         authorities=set()

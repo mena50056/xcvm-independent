@@ -17,6 +17,12 @@ class Runtime(unittest.TestCase):
             protocol_version='HTTP/1.1'
             def log_message(self,*args):pass
             def do_GET(self):
+                if self.path.split('?')[0]=='/playlist':
+                    body=('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="/key/secret"\n#EXTINF:6,\n/hls/token\n'
+                          '#EXT-X-MEDIA:URI="/hls/variant"\nhttps://external.example/hls/unchanged\n/'+('2'*32)+'/hls/already\n').encode()
+                    import urllib.parse
+                    mime=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('type',['application/vnd.apple.mpegurl'])[0]
+                    self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
                 if self.path.startswith('/.well-known/horus-proxy-origin?'):
                     import urllib.parse
                     body=json.dumps({'protocol':'horus-origin-v1','origin_id':self.server.origin_id,'nonce':urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('nonce',[''])[0],'revision':self.headers.get('X-Horus-Proxy-Revision','')}).encode()
@@ -66,6 +72,19 @@ class Runtime(unittest.TestCase):
         for path in ['/horus_xc/login','/'+('1'*32)+'/horus_xc/login','/%68orus_xc/login','/horus-proxy/v1/sync']:
             self.assertEqual(self.request(path)[0],404)
         with self.assertRaises((http.client.RemoteDisconnected,ConnectionResetError)):self.request(host='unknown.test')
+    def test_native_hls_segments_and_keys_keep_their_upstream_on_every_port(self):
+        for tls,ports in [(False,self.http),(True,self.https)]:
+            for port in ports:
+                for mime in ['application/vnd.apple.mpegurl','application/x-mpegurl','audio/mpegurl']:
+                    status,body,headers=self.request('/'+('2'*32)+'/playlist?type='+mime,port=port,tls=tls)
+                    self.assertEqual(status,200);text=body.decode()
+                    self.assertIn('\n/'+('2'*32)+'/hls/token\n',text)
+                    self.assertIn('URI="/'+('2'*32)+'/key/secret"',text)
+                    self.assertIn('URI="/'+('2'*32)+'/hls/variant"',text)
+                    self.assertIn('https://external.example/hls/unchanged',text)
+                    self.assertIn('\n/'+('2'*32)+'/hls/already\n',text)
+                    self.assertNotIn('/'+('2'*32)+'/'+('2'*32)+'/',text)
+                    self.assertNotIn('Content-Length',headers)
     def test_rollback_and_graceful_reload(self):
         old=self.applier.state();c=http.client.HTTPConnection('127.0.0.1',self.http[0],timeout=10);c.request('GET','/slow',headers={'Host':'alias.horus.test'});stream=c.getresponse();self.assertEqual(stream.read(1),b'x')
         changed=copy.deepcopy(self.wire);changed['profile']['read_timeout']=75;self.revision(changed);self.applier.apply(changed);self.assertEqual(stream.read(),b'x'*29);c.close()
