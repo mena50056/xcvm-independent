@@ -9,6 +9,7 @@ import ssl
 import subprocess
 import time
 import urllib.request
+from ui_mode import management_mode, readiness_path, verify_response
 
 
 def digest(path):
@@ -47,9 +48,9 @@ def check(root):
     report = {'role': role, 'version': installed['version'], 'runtime_checksums': True, 'services_active': True, 'verified_tls': True}
     if role == 'main':
         client = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
-        with client.open('https://' + host + ':' + str(port) + '/horus_xc/login', timeout=10) as response:
-            if response.status != 200:
-                raise ValueError('MAIN login endpoint is not healthy')
+        with client.open('https://' + host + ':' + str(port) + readiness_path(root), timeout=10) as response:
+            verify_response(root, response)
+        report['management_mode'] = management_mode(root)
         php = root / 'panel/src/bin/php/bin/php'
         code = "<?php putenv('XCVM_LAB_STATE='.__DIR__.'/.runtime-state/main');require __DIR__.'/runtime/bootstrap.php';require __DIR__.'/panel/src/bootstrap.php';XC_Bootstrap::boot(XC_Bootstrap::CONTEXT_CLI);$p=XC_VM::db_connect();$s=$p->query('SELECT redis_handler,enable_cache FROM settings LIMIT 1')->fetch(PDO::FETCH_ASSOC);$r=XcVm\\Infrastructure\\Redis\\RedisManager::instance();echo json_encode(['redis_handler'=>(bool)$s['redis_handler'],'cache_enabled'=>(bool)$s['enable_cache'],'redis_ping'=>$r?(bool)$r->ping():false]);"
         result = subprocess.run([str(php), '-c', str(root / 'php.ini')], input=code, capture_output=True, text=True, cwd=root, env=dict(os.environ, PHP_INI_SCAN_DIR=''), check=True, timeout=20)

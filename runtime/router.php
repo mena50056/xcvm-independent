@@ -61,6 +61,9 @@ if(preg_match('~^/auth/([^/]+)$~',$path,$m)) {
 if(preg_match('~^/(hls|key)/([^/]+)$~',$path,$m)) {
     $_GET['token']=rawurldecode($m[2]);$_SERVER['XC_STREAM']=$m[1]==='hls'?'segment':'key';require MAIN_HOME.'Public/stream/index.php';return;
 }
+// Hosted UI availability/configuration is deliberately outside all playback paths.
+require_once __DIR__.'/ManagementMode.php';
+if(HorusManagementMode::handle($path,(string)getenv('XCVM_LAB_STATE')))return;
 // Keep existing page requests valid while the canonical panel prefix changes.
 if($path === '/lab' || str_starts_with($path,'/lab/')) {
     $suffix=substr((string)$_SERVER['REQUEST_URI'],4);

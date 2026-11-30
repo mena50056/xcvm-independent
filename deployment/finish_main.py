@@ -6,6 +6,7 @@ import ssl
 import subprocess
 import time
 import urllib.request
+from ui_mode import readiness_path, verify_response
 
 ROOT = pathlib.Path('/opt/horus_xc')
 
@@ -29,9 +30,10 @@ def main():
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
     for attempt in range(20):
         try:
-            with client.open('https://' + host + '/horus_xc/login', timeout=5) as response:
+            with client.open('https://' + host + readiness_path(ROOT), timeout=5) as response:
                 if response.status == 200:
-                    print('PASS: fresh MAIN HTTPS login and certificate verification.', flush=True)
+                    verify_response(ROOT, response)
+                    print('PASS: fresh MAIN HTTPS endpoint and certificate verification.', flush=True)
                     return
         except (OSError, ValueError):
             if attempt == 19:

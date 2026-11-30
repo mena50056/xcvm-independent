@@ -19,6 +19,7 @@ jobs:
       - run: node --check hosted-ui/public/assets/app.js
       - run: php tests/hosted-connect.php
       - run: python3 tests/hosted-bridge.py
+      - run: python3 tests/management-mode.py
       - run: python3 tests/hosted-gateway.py
       - run: python3 tests/hosted-package.py
       - run: find hosted-ui/server -name '*.php' -print0 | xargs -0 -n1 php -l

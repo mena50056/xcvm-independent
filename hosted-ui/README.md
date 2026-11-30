@@ -11,15 +11,55 @@ be logged by your hosting infrastructure.
 This first phase implements the live-stream list/search/pagination, add/edit,
 server assignment/parent trees, categories/bouquets, source settings/probe,
 IPTV-org search, add-only M3U import with review, control/delete and signed live
-preview. Other panel pages have **not** been migrated; the existing local panel
-remains available. No production switch is performed by adding these files.
+preview. Other panel pages have **not** been migrated. Existing installations
+keep local management until explicitly switched to hosted management below.
+No production switch is performed by adding these files.
+
+## Two servers / two domains
+
+`panel.vendor.example` serves the graphical interface and its small authenticated
+gateway. `main.customer.example` remains the customer's complete MAIN: subscriber
+authentication, playlists, MySQL/Redis, streaming, LB/proxy and cluster control.
+Existing MAIN business permissions stay in the backend; a backend admin identity
+is not a locally accessible graphical admin panel.
+
+Playback never traverses the graphical UI server. UI login/subscription status
+is not consulted by MAIN subscriber authentication or the media producer. If the
+UI host goes offline, management is unavailable while existing and new viewers
+continue to use the normal MAIN/LB/proxy routes. MAIN or media-origin failures
+remain independent operating failures; UI separation does not make them redundant.
+
+After pairing and checking the hosted interface, enable MAIN's graphical-route
+guard as its application user:
+
+```sh
+php deployment/manage_ui_mode.php --state /opt/horus_xc/.runtime-state/main \
+  --mode hosted --ui-origin https://panel.vendor.example
+```
+
+This closes local login, admin pages, aliases and PHP-served admin assets with a
+404; it never redirects passwords to the UI domain. The MAIN root becomes a small
+JSON service response. `/.well-known/horus-main` provides local readiness and the
+fresh-install health checker understands hosted mode. Subscriber/media and cluster
+routes are dispatched **before** this management-only guard. No UI-domain request
+is needed to accept subscribers or deliver media. Existing nginx asset caches may
+still serve old public static files; those files cannot open a management session.
+This is route isolation, not a claim that all legacy GUI source files have already
+been removed from the MAIN distribution.
+
+Restore local graphical routing with `--mode local`. This operation changes a
+private routing config only; it does not delete users, permissions, streams or
+customer data, and it does not restart media services. Hosted mode currently
+covers the Streams pilot, so complete the other page migrations before switching
+a production customer's management access.
 
 ## Pair one customer
 
 1. Deploy the matching MAIN source including `runtime/hosted-connect.php`,
    `HostedStreams.php`, `ConnectProtocol.php`, and the opt-in route in `router.php`.
    No database migration is needed. Without `connect/grants.json`, that endpoint
-   returns 404 before loading MAIN. The existing UI/playback routes are unchanged.
+   returns 404 before loading MAIN. Playback routes remain unchanged; local UI
+   routing follows the explicit management-mode setting above.
 2. As MAIN's application user, create a scoped integration for an enabled admin:
 
    ```sh

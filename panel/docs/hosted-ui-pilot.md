@@ -62,3 +62,19 @@ verify trusted HTTPS on MAIN and media origins, and apply the documented access
 proxy/MFA and network restrictions. Remaining panel pages and richer account/
 subscription administration follow as separate migrations; they are not claimed
 complete by this pilot.
+
+## UI outage and MAIN-only operation
+
+An additional real QA check enabled hosted-only management routing on MAIN, then
+paused the separate UI gateway process. The UI was confirmed unavailable. An
+already open MPEG-TS connection continued receiving valid transport packets, and
+MAIN issued a fresh subscriber playlist and accepted a new viewing connection.
+The original producer/monitor PIDs were unchanged. The UI process was resumed
+after the check. No production host was contacted.
+
+Local MAIN graphical login/admin/alias routes returned 404 in this mode, while
+MAIN readiness returned 200 and the signed management bridge remained usable.
+`manage_ui_mode.php` changes only private routing config; backend user/permission
+records and business data remain in MAIN. It supports restoring local routing.
+`python3 tests/management-mode.py` covers safe defaults, paired-UI prerequisites,
+GUI closure, origin validation, restoration and independent MAIN health routing.
