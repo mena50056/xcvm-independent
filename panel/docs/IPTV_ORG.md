@@ -15,7 +15,7 @@ are preserved by the form. EPG bindings are not inferred from catalog IDs.
 Tests require an explicitly chosen online MAIN/LB. The catalog URL is resolved
 on the server from its opaque ID. Tests pass the form's effective User-Agent,
 headers, cookies and proxy through ServerRepository to that selected server.
-Native LBs need agent `0.16.0-independent.2` advertising `native_source_probe`.
+Native LBs need agent `0.16.0-independent.3` advertising `native_source_probe`.
 Older native agents receive an explicit update-required message. The updated
 agent runs bounded HTTP(S) ffprobe through signed node.rpc, without PHP or a
 shell, with one probe at a time, a 20-second deadline and bounded output.
@@ -54,5 +54,27 @@ source existed only on the native LB, so explicit MAIN probing returned no media
 while explicit LB probing returned H.264 video and AAC audio. The synthetic
 source also required the exact User-Agent, Referer and a custom HTTP header;
 probing succeeded with those settings and failed when they were absent. Only
-the QA agent was updated; production hosts were untouched. Releases and production
+the QA agent was updated during these isolated checks. Releases and production
 deployment remain separate from the source push.
+
+## Upgrading an existing native LB
+
+Agent .3 persists supervision receipts containing only hashes of the portable
+spec and node layout, bound to the supervisor's kernel boot/process identity.
+An agent restart verifies the same daemon is still supervising before restoring
+its deduplication state. Changed specs, paths or daemon instances take the normal
+supervision path. Explicit stream start/restart commands retain their behavior.
+
+Legacy agents did not write receipts. Before an authorized agent-only upgrade,
+run `python3 deployment/prepare_agent_handoff.py` as root on the native LB, then
+repeat with `--apply` immediately before restarting only the agent. The helper
+performs GET requests only, requires confirmed running producers, matches the
+cached command's literal arguments against the actual producer, and rechecks
+live state before writing app-owned private receipts. It refuses ambiguous
+wrappers or changed state instead of guessing. Back up the agent and node state
+first; keep a live playback response open and compare producer/daemon PIDs.
+
+The retained Ubuntu QA LB passed both a legacy handoff and a second .3 agent
+restart with its confirmed encoder PID and supervisor PID unchanged. The native
+regression suite also covers unchanged-spec adoption and refusal after a spec,
+layout or daemon-identity change.

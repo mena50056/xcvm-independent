@@ -2,7 +2,7 @@
   "repository": "mena50056/xcvm-independent",
   "tag": "v0.1.0-lab.12",
   "asset": "xc_agent-linux-amd64.gz",
-  "sha256": "1c8ef9eff0ed5d06fd057feefb12dbd47c9c65bbb7752f7836611cfcbd40c48e",
-  "binary_sha256": "ee7458dcebc87af36f014e70f0de613ce068fd0186142f35f690b6940746d0e9",
-  "version": "0.16.0-independent.2"
+  "sha256": "70baf5aacb4a12dd928c5fa0408bf97744d86284878ef5e4401e3727fa7df43a",
+  "binary_sha256": "b8d5135bb89e49140337de157f05a1f131c42d74add5970e61b412c9ecaf68e5",
+  "version": "0.16.0-independent.3"
 }

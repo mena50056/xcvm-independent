@@ -114,5 +114,5 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.4'
-      - run: go test ./internal/clusteragent -run '^(TestNativeStream|TestNativeProbe|TestSeedFanoutRecord|TestAgentChecksEveryCommand|TestARefusedCommandLeavesTheHighWater|TestAKillDoesNotWaitBehindASlowCommand)' -count=1
+      - run: go test ./internal/clusteragent -run '^(TestSupervisionReceipt|TestNativeStream|TestNativeProbe|TestSeedFanoutRecord|TestAgentChecksEveryCommand|TestARefusedCommandLeavesTheHighWater|TestAKillDoesNotWaitBehindASlowCommand)' -count=1
         working-directory: native/fanout

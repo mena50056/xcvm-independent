@@ -188,7 +188,11 @@ func (a *Agent) superviseStream(ctx context.Context, id int64, spec json.RawMess
 	if err != nil {
 		return err // fail closed: never hand a half-resolved spec to the supervisor
 	}
-	return a.fanoutMonitorCall(ctx, http.MethodPut, id, resolved)
+	if err := a.fanoutMonitorCall(ctx, http.MethodPut, id, resolved); err != nil {
+		return err
+	}
+	a.rememberSupervision(ctx, id, spec)
+	return nil
 }
 
 // unsuperviseStream stops the supervisor for a stream (DELETE /monitor/<id>) —
@@ -197,7 +201,11 @@ func (a *Agent) unsuperviseStream(ctx context.Context, id int64) error {
 	if a.FanoutCtl == "" {
 		return nil
 	}
-	return a.fanoutMonitorCall(ctx, http.MethodDelete, id, nil)
+	err := a.fanoutMonitorCall(ctx, http.MethodDelete, id, nil)
+	if err == nil {
+		a.forgetSupervision(id)
+	}
+	return err
 }
 
 func (a *Agent) fanoutMonitorCall(ctx context.Context, method string, id int64, body []byte) error {
@@ -391,6 +399,13 @@ func (a *Agent) registerLoopback(id int64) {
 // unchanged re-seed (a resync) must be a no-op. streamsMu is held by the caller.
 func (a *Agent) applyTranscode(ctx context.Context, id int64, spec json.RawMessage) {
 	if bytes.Equal(a.supervisedSpec[id], spec) {
+		return
+	}
+	if a.adoptSupervision(ctx, id, spec) {
+		if a.supervisedSpec == nil {
+			a.supervisedSpec = map[int64][]byte{}
+		}
+		a.supervisedSpec[id] = append([]byte(nil), spec...)
 		return
 	}
 	if err := a.superviseStream(ctx, id, spec); err != nil {
