@@ -26,6 +26,8 @@ final class HorusManagementMode {
             self::respond(200,['service'=>'horus-main','management'=>$config['mode'],'status'=>'ok']);return true;
         }
         if($config['mode']!=='hosted')return false;
+        // Original-page compatibility relay: only runtime/OriginalPanelPeer.php sets this.
+        if(!empty($_SERVER['HORUS_ORIGINAL_RELAY'])&&str_starts_with($path,'/horus_xc/'))return false;
         if($path==='/'&&in_array($_SERVER['REQUEST_METHOD']??'GET',['GET','HEAD'],true))self::respond(200,['service'=>'horus-main','management'=>'hosted','status'=>'ok']);
         else self::respond(404,['error'=>'MANAGEMENT_REMOTE_ONLY']);
         return true;

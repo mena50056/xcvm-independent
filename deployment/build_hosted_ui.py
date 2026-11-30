@@ -1,9 +1,9 @@
 """Build the optional UI-only distribution, never customer runtime/private state."""
 import argparse, gzip, hashlib, io, pathlib, tarfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-UI_FILES = ['README.md','REGISTRY.md','nginx.conf.example','nginx-multiple.conf.example','registry-backup.service.example','registry-backup.timer.example','server/Gateway.php','server/PanelPath.php','server/RegistryStore.php','server/manage_registry.php','server/provision.php','server/router.php','public/index.html']
+UI_FILES = ['README.md','REGISTRY.md','ORIGINAL.md','nginx.conf.example','nginx-multiple.conf.example','registry-backup.service.example','registry-backup.timer.example','server/Gateway.php','server/OriginalAccess.php','server/PanelPath.php','server/RegistryStore.php','server/manage_registry.php','server/provision.php','server/router.php','public/index.html']
 ASSETS = ['app.css','app.js','horus.svg','cairo-panel-400.woff2','cairo-panel-700.woff2','video.min.js','video-js.min.css','NOTICE.txt','Cairo-OFL.txt','Videojs-LICENSE.txt']
-DEPLOY_FILES = ['setup_hosted_panel.py','backup_hosted_registry.py','ui_ip_tls.py']
+DEPLOY_FILES = ['setup_hosted_panel.py','backup_hosted_registry.py','ui_ip_tls.py','original_panel.py']
 def build(output):
     if output.exists(): raise ValueError('Choose a new output path')
     files = [ROOT/'hosted-ui'/p for p in UI_FILES] + [ROOT/'hosted-ui/public/assets'/p for p in ASSETS]

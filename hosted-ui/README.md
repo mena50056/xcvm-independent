@@ -1,5 +1,10 @@
 # Independent Horus management interface — Streams pilot
 
+To keep the **existing complete Horus panel** with its original menus, pages,
+forms and MAIN login, use [original panel compatibility mode](ORIGINAL.md).
+That mode preserves server rendering on MAIN behind the UI access host; it is
+distinct from the optional new Streams interface described below.
+
 For multiple independent panels at `https://UI_IP/SER1/`, `/SER2/`, etc., use
 [the central registry and hosting guide](REGISTRY.md). It covers per-panel
 initial logins, subscription periods, pairing, account recovery and backups.

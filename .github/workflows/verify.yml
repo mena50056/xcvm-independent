@@ -20,6 +20,8 @@ jobs:
       - run: php tests/hosted-connect.php
       - run: python3 tests/hosted-bridge.py
       - run: python3 tests/management-mode.py
+      - run: php tests/original-panel.php
+      - run: python3 tests/original-panel.py
       - run: python3 tests/hosted-gateway.py
       - run: php tests/hosted-registry.php
       - run: python3 tests/hosted-tenants.py
