@@ -72,8 +72,8 @@ final class HorusHostedGateway {
         $ch=curl_init(rtrim($url,'/').HorusConnectProtocol::PATH);$response='';
         curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>$headers,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_PROXY=>'',CURLOPT_WRITEFUNCTION=>static function($ch,string $chunk)use(&$response):int{if(strlen($response)+strlen($chunk)>4194304)return 0;$response.=$chunk;return strlen($chunk);}]);
         if(!empty($account['ca_file']))curl_setopt($ch,CURLOPT_CAINFO,$account['ca_file']);
-        $ok=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);curl_close($ch);
-        if(!$ok)throw new HorusConnectError(502,'MAIN_UNREACHABLE_CHECK_STATE_BEFORE_RETRY');
+        $ok=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);$transportError=curl_errno($ch);curl_close($ch);
+        if(!$ok){error_log('Horus MAIN transport errno='.$transportError.' http='.$status);throw new HorusConnectError(502,'MAIN_UNREACHABLE_CHECK_STATE_BEFORE_RETRY');}
         $data=json_decode($response,true);
         if(!is_array($data)||!is_bool($data['ok']??null))throw new HorusConnectError(502,'INVALID_MAIN_RESPONSE');
         if(empty($data['ok'])){ $error=$data['error']??'';throw new HorusConnectError(in_array($status,[400,401,403,404,409,413,422,429,503],true)?$status:502,is_string($error)&&preg_match('/^[A-Z0-9_]{1,80}$/D',$error)?$error:'MAIN_REQUEST_FAILED');}

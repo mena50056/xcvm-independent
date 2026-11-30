@@ -21,7 +21,8 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             fields=['HORUS-CONNECT-V1','POST','/horus-connect/v1/rpc',kid,self.headers['X-Horus-Time'],self.headers['X-Horus-Nonce'],self.headers['X-Horus-Client'],hashlib.sha256(body).hexdigest()]
             valid=owner and hmac.compare_digest(hmac.new(keys[owner][1].encode(),'\n'.join(fields).encode(),hashlib.sha256).hexdigest(),self.headers['X-Horus-Signature'])
             if not valid:self.send_error(401);return
-            calls.append(owner);self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps({'ok':True,'data':{'owner':owner,'client_ip':self.headers['X-Horus-Client']}}).encode())
+            body=json.dumps({'ok':True,'data':{'owner':owner,'client_ip':self.headers['X-Horus-Client']}}).encode()
+            calls.append(owner);self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
     class Front(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_GET(self):self.relay()
@@ -51,12 +52,14 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
                 try:
                     response=client.open(urllib.request.Request(origin+path,data=body,headers=headers),timeout=10);status=response.status;result=json.load(response)
                 except urllib.error.HTTPError as e:status=e.code;result=json.load(e)
+                if status!=expected: print((work/'php.log').read_text()[-3000:],flush=True)
                 check(status==expected,path+' expected '+str(expected)+', received '+str(status)+((' '+str(result.get('error'))) if status!=expected else ''));return result.get('data',result)
             alice=client();csrf=call(alice,'/api/session')['csrf'];request={'operation':'session.status','params':{},'request_id':str(uuid.uuid4())}
             call(alice,'/api/rpc',request,csrf,401);call(alice,'/api/login',{'username':'alice','password':password},'wrong',403)
             call(alice,'/api/login',{'username':'alice','password':password},csrf,403,'https://evil.example')
             csrf=call(alice,'/api/login',{'username':'alice','password':password},csrf)['csrf'];result=call(alice,'/api/rpc',request,csrf)
             check(result=={'owner':'alice','client_ip':'127.0.0.1'},'Tenant mapping and signed IP ignore spoofed browser headers')
+            accounts['alice']['ca_file']=str(work/'missing-ca.crt');save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,502);accounts['alice']['ca_file']=str(cert);save(state/'accounts.json',accounts)
             bob=client();bcsrf=call(bob,'/api/session')['csrf'];bcsrf=call(bob,'/api/login',{'username':'bob','password':password},bcsrf)['csrf'];check(call(bob,'/api/rpc',request,bcsrf)['owner']=='bob','Second hosted account has its own MAIN credential')
             before=len(calls);call(alice,'/api/rpc',dict(request,operation='streams.control'),csrf,403);check(len(calls)==before,'Forbidden operations never reach MAIN')
             accounts['alice']['expires']=int(time.time())-1;save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,401)
