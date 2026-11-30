@@ -13,6 +13,7 @@ try {
         if(is_link($parent)||(fileperms($parent)&0077)!==0)throw new RuntimeException('Use a private 0700 directory for login receipts');
         $login=$command==='create'?$registry->create($id,$a['origin']??'',(int)($a['days']??30),$a['username']??'admin'):$registry->reset($id,$a['username']??'admin');HorusConnectProtocol::write($out,$login);unset($login);echo "Private one-time login receipt written.\n";
     }elseif($command==='subscription')$registry->subscription($id,(int)($a['days']??30),!isset($a['disabled']));
+    elseif($command==='rehost')$registry->rehost($id,$a['origin']??'');
     elseif($command==='pair')$registry->pair($id,$a['main']??'',HorusConnectProtocol::load($a['grant']??''),isset($a['ca'])?(string)file_get_contents($a['ca']):'');
     elseif($command==='list'){echo HorusConnectProtocol::json($registry->listing()).PHP_EOL;exit;}
     elseif($command==='audit'){echo HorusConnectProtocol::json($registry->auditLog($id)).PHP_EOL;exit;}

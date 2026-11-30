@@ -113,6 +113,11 @@ regenerates runtime files. `--command list` shows registry metadata, while
 This restores UI/control metadata; customer MAIN business-data backups are a
 separate responsibility and are not part of this registry.
 
+When moving the UI server/IP, use `--command rehost --panel SER1 --origin
+https://NEW_UI_IP` for each panel. This exports the new origin and revokes old
+UI sessions while retaining MAIN links, passwords and subscription dates.
+Update any MAIN-side egress-IP restrictions as part of that move.
+
 Path prefixes share one browser origin. Server-side account/key/session isolation
 is enforced, but paths are not separate browser origins. All prefixes must run
 the trusted shared code; do not host customer-supplied scripts under this origin.

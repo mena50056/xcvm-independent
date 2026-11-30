@@ -57,6 +57,9 @@ final class HorusUiRegistry {
     public function subscription(string $id,int $days,bool $enabled=true): void {
         $this->panel($id);self::days($days);$this->transaction(function()use($id,$days,$enabled){$this->query('UPDATE panels SET enabled=?,starts=?,expires=? WHERE id=?',[(int)$enabled,time(),time()+$days*86400,$id]);$this->changed($id);$this->audit($id,$enabled?'subscription_updated':'panel_disabled');});
     }
+    public function rehost(string $id,string $origin): void {
+        $this->panel($id);$origin=self::origin($origin);$this->transaction(function()use($id,$origin){$this->query('UPDATE panels SET origin=? WHERE id=?',[$origin,$id]);foreach($this->query('SELECT username FROM accounts WHERE panel_id=?',[$id])->fetchAll() as $a)$this->query('UPDATE accounts SET session_version=? WHERE panel_id=? AND username=?',[bin2hex(random_bytes(16)),$id,$a['username']]);$this->changed($id);$this->audit($id,'panel_rehosted');});
+    }
     private function seal(string $id,string $secret): string {
         $iv=random_bytes(12);$tag='';$cipher=openssl_encrypt($secret,'aes-256-gcm',$this->key,OPENSSL_RAW_DATA,$iv,$tag,'HORUS-REGISTRY:'.$id,16);
         if($cipher===false)throw new RuntimeException('SECRET_ENCRYPTION_FAILED');return base64_encode($iv.$tag.$cipher);
