@@ -2,6 +2,7 @@
 import http.server
 import os
 import pathlib
+import pwd
 import socket
 import ssl
 import subprocess
@@ -46,7 +47,7 @@ class IPSAN(unittest.TestCase):
         folder = self.root / self._testMethodName; folder.mkdir()
         paths = ''.join(f'{key}_temp_path {folder}/{key};\n' for key in ['client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'])
         config = folder / 'nginx.conf'
-        config.write_text(f'daemon off;\npid {folder}/pid;\nerror_log {folder}/error.log;\nevents {{}}\nhttp {{ access_log off;\n{paths}server {{ listen 127.0.0.1:{port}; location / {{ proxy_pass https://127.0.0.1:{server.server_port}; proxy_ssl_verify on; proxy_ssl_name 127.0.0.1; proxy_ssl_trusted_certificate {self.root}/{trust}.crt; }} }} }}')
+        config.write_text(f'user {pwd.getpwuid(os.geteuid()).pw_name};\ndaemon off;\npid {folder}/pid;\nerror_log {folder}/error.log;\nevents {{}}\nhttp {{ access_log off;\n{paths}server {{ listen 127.0.0.1:{port}; location / {{ proxy_pass https://127.0.0.1:{server.server_port}; proxy_ssl_verify on; proxy_ssl_name 127.0.0.1; proxy_ssl_trusted_certificate {self.root}/{trust}.crt; }} }} }}')
         process = subprocess.Popen([self.binary, '-p', str(folder), '-c', str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(process.wait); self.addCleanup(process.terminate)
         client = urllib.request.build_opener(urllib.request.ProxyHandler({}))

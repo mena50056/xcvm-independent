@@ -35,6 +35,15 @@ their per-panel worker ownership; the master key/database are not web-readable.
 
 ## Configure and review
 
+An IP-only MAIN certificate requires nginx with IP SAN upstream verification.
+The old Ubuntu nginx 1.18 cannot verify that identity correctly. On an otherwise
+dedicated UI nginx, stage the repository's checksum-pinned official binary with
+`python3 deployment/setup_ui_nginx.py`, inspect its separate config/service
+override, then reload systemd and restart **UI nginx only**. The distro binary
+and config remain available for rollback; no MAIN, proxy, LB or AI service is
+restarted. The new config excludes incompatible distro dynamic modules. Keep
+`proxy_ssl_verify on`; never suppress certificate checks to bypass this issue.
+
 Deploy `runtime/OriginalPanelPeer.php` and its router hook to MAIN. The hook
 restores the real viewer IP/host only when the TCP peer is an explicit UI IP
 and a private random 32-byte relay key matches. It never signs an admin in.

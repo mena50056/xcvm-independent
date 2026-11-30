@@ -1,6 +1,12 @@
-import importlib.util,json,pathlib,subprocess,tempfile,os
+import importlib.util,json,pathlib,subprocess,tempfile,os,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('original_panel',ROOT/'deployment/original_panel.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+sys.path.insert(0,str(ROOT/'deployment'));from setup_ui_nginx import service_override,nginx_configuration
+override=service_override('/opt/horus-ui/runtime/nginx/bin/nginx','/etc/nginx/horus-ui-main.conf');assert 'ExecStartPre=\nExecStartPre=' in override and 'ExecReload=\nExecReload=' in override and 'ollama' not in override
+assert nginx_configuration('include /etc/nginx/modules-enabled/*.conf;\nhttp {include fastcgi_params;}')=='\nhttp {include fastcgi_params;}'
+try:service_override('/unsafe;command','/etc/nginx/config')
+except ValueError:pass
+else:raise AssertionError('Unsafe UI runtime path accepted')
 config=module.configuration('SER1','/opt/horus-ui/app','https://192.0.2.3','a'*64)
 for token in ['auth_request /__horus_original_SER1','internal;','proxy_ssl_verify on;','proxy_next_upstream off;','/SER1/; Secure; SameSite=Strict','proxy_set_header X-Horus-Original-Viewer $remote_addr','sub_filter \'/horus_xc/\' \'/SER1/\''] :assert token in config
 for args in [('SER1;return 200','/app','https://192.0.2.3','a'*64),('SER1','/app','http://192.0.2.3','a'*64),('SER1','/app','https://user:password@example.com','a'*64),('SER1','/app','https://example.com/path','a'*64),('SER1','/app','https://example.com','unsafe;')]:

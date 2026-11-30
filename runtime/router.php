@@ -10,9 +10,11 @@ $_SERVER['SERVER_ADDR']='127.0.0.1';
 if(($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https')$_SERVER['HTTPS']='on';
 if(($_SERVER['REMOTE_ADDR']??'')==='127.0.0.1' && filter_var($_SERVER['HTTP_X_REAL_IP']??'',FILTER_VALIDATE_IP))$_SERVER['REMOTE_ADDR']=$_SERVER['HTTP_X_REAL_IP'];
 $path=(string)parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
-require_once __DIR__.'/OriginalPanelPeer.php';
-try {$_SERVER=HorusOriginalPanelPeer::resolve($_SERVER,(string)getenv('XCVM_LAB_STATE'));}
-catch(HorusConnectError $e){http_response_code($e->status);header('Cache-Control: no-store');echo 'UI relay denied.';return;}
+if(isset($_SERVER['HTTP_X_HORUS_ORIGINAL_KEY'])&&str_starts_with($path,'/horus_xc/')) {
+    require_once __DIR__.'/OriginalPanelPeer.php';
+    try {$_SERVER=HorusOriginalPanelPeer::resolve($_SERVER,(string)getenv('XCVM_LAB_STATE'));}
+    catch(HorusConnectError $e){http_response_code($e->status);header('Cache-Control: no-store');echo 'UI relay denied.';return;}
+}
 if(!str_starts_with($path,'/horus_xc/assets/')) {
     require_once __DIR__.'/ProxyPeer.php';
     $proxyPeers=\XcVm\Core\Cache\FileCache::getCache('proxy_servers')?:[];
