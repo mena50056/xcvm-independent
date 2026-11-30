@@ -98,7 +98,7 @@ final class InstallationRunner {
         if(!preg_match('~^/root/horus-ai-install\.[A-Za-z0-9]{8}$~D',$remote))throw new \RuntimeException('installer_failed');
         $temp=tempnam($this->store->directory,'.enrollment-');chmod($temp,0600);
         try {
-            foreach(['proxy_agent.py','proxy_config.py','install_proxy.py','proxy_ip_tls.py'] as $file)$this->send($conn,$root.'/deployment/'.$file,$remote.'/'.$file);
+            foreach(['proxy_agent.py','proxy_config.py','install_proxy.py','proxy_ip_tls.py','proxy_nginx.py','proxy_nginx_upgrade.py'] as $file)$this->send($conn,$root.'/deployment/'.$file,$remote.'/'.$file);
             file_put_contents($temp,json_encode($enrollment,JSON_THROW_ON_ERROR));$this->send($conn,$temp,$remote.'/enrollment.json');unlink($temp);
             $this->run($conn,'DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a python3 '.escapeshellarg($remote.'/install_proxy.py'),1800);
             $this->phase($job,'verifying');$this->awaitProxy($profiles,$job['server_id']);

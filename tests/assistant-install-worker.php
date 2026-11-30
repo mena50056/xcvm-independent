@@ -41,7 +41,7 @@ namespace {
   $f=fopen('php://temp','w+');fwrite($f,$output."\n".$m[0].($GLOBALS['preflight_fails']?'1':'0')."\n");rewind($f);return $f;
  }
  function ssh2_fetch_stream(...$args){return fopen('php://temp','w+');}
- $root=sys_get_temp_dir().'/install-worker-'.bin2hex(random_bytes(6));mkdir($root,0700);define('BIN_PATH',$root.'/');define('MAIN_HOME',$root.'/panel/src/');define('CONFIG_PATH',$root.'/config/');mkdir($root.'/deployment');mkdir($root.'/tls');file_put_contents($root.'/tls/server.crt','TEST_CERT');foreach(['proxy_agent.py','proxy_config.py','install_proxy.py','proxy_ip_tls.py'] as $file)file_put_contents($root.'/deployment/'.$file,'TEST_PACKAGE');$uploads=[];$tls_healthy=true;
+ $root=sys_get_temp_dir().'/install-worker-'.bin2hex(random_bytes(6));mkdir($root,0700);define('BIN_PATH',$root.'/');define('MAIN_HOME',$root.'/panel/src/');define('CONFIG_PATH',$root.'/config/');mkdir($root.'/deployment');mkdir($root.'/tls');file_put_contents($root.'/tls/server.crt','TEST_CERT');foreach(['proxy_agent.py','proxy_config.py','install_proxy.py','proxy_ip_tls.py','proxy_nginx.py','proxy_nginx_upgrade.py'] as $file)file_put_contents($root.'/deployment/'.$file,'TEST_PACKAGE');$uploads=[];$tls_healthy=true;
  $store=new InstallationStore($root.'/jobs');$pdo=new PDO('sqlite::memory:');$pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);$db=(object)['dbh'=>$pdo];
  $pdo->exec('CREATE TABLE users(id INTEGER,status INTEGER,member_group_id INTEGER);INSERT INTO users VALUES(1,1,1)');
  $pdo->exec('CREATE TABLE servers(id INTEGER PRIMARY KEY AUTOINCREMENT,server_name TEXT,server_ip TEXT,private_ip TEXT,server_type INTEGER,is_main INTEGER,enabled INTEGER,status INTEGER,serve_only INTEGER,total_clients INTEGER,network_interface TEXT,ssh_hostkey_sha1 TEXT,last_check_ago INTEGER)');
@@ -56,6 +56,7 @@ namespace {
   $pdo->exec('UPDATE users SET status=1');$preflight_fails=false;
   $job=queueJob();$job['data']['kind']='proxy';$job['data']['parent_id']=7;$job['data']['tls_mode']='public_ip';$store->write($job);$runner->tick();
   $done=$store->read($job['id']);check($done['state']==='succeeded'&&$done['result']==='proxy_ports_verified','Proxy verification failed');
+  foreach(['proxy_nginx.py','proxy_nginx_upgrade.py'] as $file)check(isset($uploads['/root/horus-ai-install.abcdefgh/'.$file]),'Managed nginx dependency did not reach the proxy');
   check(\XcVm\Core\Proxy\ProxyProfiles::$docs[$done['server_id']]['profile']['hosts'][0]['certificate']==='public-ip','Public TLS alias was not applied');
   check(!glob($root.'/jobs/.enrollment-*'),'Temporary enrollment retained');
   $pdo->exec('DELETE FROM servers');$tls_healthy=false;
