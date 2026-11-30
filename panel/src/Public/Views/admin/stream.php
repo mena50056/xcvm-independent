@@ -335,7 +335,7 @@ $rTitle = $rIsEdit ? $rStream['stream_display_name'] : ($rIsImport ? 'Import Str
                         <div>
                             <label class="form-label" for="custom_map"><?= $language::get('custom_map'); ?></label>
                             <div class="d-flex flex-wrap gap-2">
-                                <input type="text" class="form-control flex-grow-1" style="width:auto;min-width:0;flex-basis:16rem" id="custom_map" name="custom_map" value="<?= $rIsEdit ? htmlspecialchars((string) $rStream['custom_map'], ENT_QUOTES) : ($rIsImport ? '' : StreamService::DEFAULT_LIVE_MAP); ?>">
+                                <input type="text" class="form-control flex-grow-1" style="width:auto;min-width:0;flex-basis:16rem" dir="ltr" id="custom_map" name="custom_map" value="<?= $rIsEdit ? htmlspecialchars((string) $rStream['custom_map'], ENT_QUOTES) : ($rIsImport ? '' : StreamService::DEFAULT_LIVE_MAP); ?>">
                                 <button type="button" class="btn btn-label-info text-nowrap" id="scan-map"><?= $language::get('scan_source'); ?></button>
                                 <button type="button" class="btn btn-label-secondary" id="clear-map"><?= $language::get('clear'); ?></button>
                             </div>
