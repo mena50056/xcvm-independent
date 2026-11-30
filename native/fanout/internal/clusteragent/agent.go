@@ -193,6 +193,7 @@ type Agent struct {
 	rtmpAllowMod       time.Time
 	rtmpAllowCache     map[string]rtmpAllow
 	digestN1Mu         sync.Mutex
+	nativeProbeMu      sync.Mutex          // one bounded ffprobe process per native node
 	digestN1           map[int64]time.Time // owners whose chunk digest named no request (relayproxy.go)
 	ticketsOnce        sync.Once           // the data plane's tickets (tickets.go)
 	ticketStore        *ticketStore
@@ -297,6 +298,9 @@ const FeatureHTTPS = "https"
 // features is what this agent says at hello.
 func (a *Agent) features() []string {
 	out := append([]string{}, Features...)
+	if a.NodeRootGo && a.node.ffprobe != "" {
+		out = append(out, FeatureNativeSourceProbe)
+	}
 	if a.nativeStreamControls() {
 		out = append(out, FeatureNativeStreamControls)
 	}

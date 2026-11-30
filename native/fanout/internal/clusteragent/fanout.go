@@ -296,6 +296,9 @@ func (a *Agent) localExec(next Executor) Executor {
 		if handled, ok, result := a.nativeStreamExec(ctx, cmd); handled {
 			return ok, result
 		}
+		if handled, ok, result := a.nativeProbeExec(ctx, cmd); handled {
+			return ok, result
+		}
 		if a.NodeRootGo && cmd.Type == "node.root" {
 			// A PHP-free node runs the essential node.root commands in Go instead
 			// of handing them to console.php cluster:exec (P6).

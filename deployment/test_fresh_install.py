@@ -1,5 +1,6 @@
 """Fresh release integrity, offline installation and private node TLS renewal."""
 import hashlib
+import gzip
 import io
 import json
 import pathlib
@@ -39,6 +40,8 @@ class FreshRelease(unittest.TestCase):
             archive(php, files); archive(tools, {'bin/xc_agent/xc_agent': b'agent', 'bin/xc_fanout/xc_fanout': b'fanout'})
             output = root / 'output'
             build.build(source, output, php, tools, 'v9.1')
+            with gzip.open(output / 'xc_agent-linux-amd64.gz', 'rb') as agent:
+                self.assertEqual(agent.read(), b'agent', 'The downloadable agent must match the embedded native binary')
             main = output / 'xcvm-independent-main-linux-amd64.tar.gz'
             with tarfile.open(main) as package:
                 validate_archive(package)

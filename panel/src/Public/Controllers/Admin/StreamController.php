@@ -101,6 +101,7 @@ class StreamController extends BaseAdminController {
 		)));
 
 		$this->setTitle('Stream');
+		$_SESSION['horus_iptv_csrf'] ??= bin2hex(random_bytes(32));
 		$this->render('stream', ['rStream' => $rStream, 'rEPGSources' => $rEPGSources, 'rStreamArguments' => $rStreamArguments, 'rTranscodeProfiles' => $rTranscodeProfiles, 'rOnDemand' => $rOnDemand, 'rEPGJS' => $rEPGJS, 'rServerTree' => $rServerTree, 'rAudioDevices' => $rAudioDevices, 'rVideoDevices' => $rVideoDevices, 'rStreamOptions' => $rStreamOptions, 'rStreamSys' => $rStreamSys]);
 	}
 }

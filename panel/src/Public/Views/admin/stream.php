@@ -147,6 +147,7 @@ $rTitle = $rIsEdit ? $rStream['stream_display_name'] : ($rIsImport ? 'Import Str
 
                 <?php if (!$rIsImport): ?>
                     <div class="tab-pane fade" id="tab-sources" role="tabpanel">
+                        <?php require MAIN_HOME . 'Public/Views/admin/partials/iptv_org.php'; ?>
                         <div id="sources-list">
                             <?php foreach ($rSources as $rSource): ?>
                                 <div class="source-row mb-2">
@@ -220,7 +221,7 @@ $rTitle = $rIsEdit ? $rStream['stream_display_name'] : ($rIsImport ? 'Import Str
                     </div>
                     <div class="row mb-6">
                         <div class="col-md-6"><label class="form-label" for="cookie">Cookie</label><input type="text" class="form-control" id="cookie" name="cookie" value="<?= htmlspecialchars($rArg('cookie', 17), ENT_QUOTES); ?>"></div>
-                        <div class="col-md-6"><label class="form-label" for="headers">Headers</label><input type="text" class="form-control" id="headers" name="headers" value="<?= htmlspecialchars($rArg('headers', 19), ENT_QUOTES); ?>"></div>
+                        <div class="col-md-6"><label class="form-label" for="headers">Headers</label><textarea class="form-control" id="headers" name="headers" rows="2"><?= htmlspecialchars($rArg('headers', 19), ENT_QUOTES); ?></textarea></div>
                     </div>
                     <div class="row g-3 mb-6">
                         <div class="col-md-6">

@@ -154,6 +154,14 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
         if role == 'node':
             node_package = {'path': 'deployment/node-package.tar.gz', 'asset': filename, 'version': version, 'sha256': digest}
     # Bootstrap utilities are usable without fetching any vendor installer.
+    # Ship the exact native agent alongside the embedded copy for verified fallback.
+    buffer = io.BytesIO()
+    with gzip.GzipFile(filename='', mode='wb', fileobj=buffer, compresslevel=9, mtime=0) as compressed:
+        compressed.write(runtime['panel/src/bin/xc_agent/xc_agent'])
+    agent_bytes = buffer.getvalue()
+    if native_manifest.get('sha256') and hashlib.sha256(agent_bytes).hexdigest() != native_manifest['sha256']:
+        raise ValueError('Compressed native agent must match native-agent.json')
+    (output / 'xc_agent-linux-amd64.gz').write_bytes(agent_bytes)
     for name in ['install.py', 'fetch_release.py', 'bootstrap-main-ip.sh']:
         shutil.copyfile(source / 'deployment' / name, output / name)
     files = sorted(path for path in output.iterdir() if path.is_file() and path.name != 'SHA256SUMS')

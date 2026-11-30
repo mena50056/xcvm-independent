@@ -53,6 +53,8 @@ python3 -c 'import subprocess,sys,urllib.request; u="https://raw.githubuserconte
 الأصول: حزمتا `xcvm-independent-main-linux-amd64.tar.gz` و
 `xcvm-independent-node-linux-amd64.tar.gz` و`SHA256SUMS` و`install.py` و
 `fetch_release.py` و`bootstrap-main-ip.sh`.
+وتشمل الحزمة `xc_agent-linux-amd64.gz` المطابق لبصمة الوكيل في
+`deployment/native-agent.json`، مع دعم فحص المصادر على اللود دون PHP.
 
 ```sh
 python3 install.py --role main --tag v0.1.0-lab.12 \

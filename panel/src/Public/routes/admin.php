@@ -1,6 +1,7 @@
 <?php
 
 $router->api('assistant', [\XcVm\Public\Controllers\Admin\AssistantController::class, 'index']);
+$router->api('iptv_org', [\XcVm\Public\Controllers\Admin\Ajax\IptvOrgAjaxController::class, 'index']);
 
 use XcVm\Public\Controllers\Admin\ActiveCodeController;
 use XcVm\Public\Controllers\Admin\ActiveCodeDetailsController;
