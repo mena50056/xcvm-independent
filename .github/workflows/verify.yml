@@ -96,6 +96,7 @@ jobs:
       - run: python3 deployment/test_packaging.py
       - run: python3 deployment/test_bootstrap.py
       - run: python3 deployment/test_fresh_install.py
+      - run: python3 deployment/test_service_units.py
       - run: python3 -m py_compile deployment/fresh_health.py deployment/finish_main.py deployment/finish_node.py deployment/node_tls.py deployment/node_ip_tls.py deployment/setup_updates.py
       - run: python3 deployment/test_cache_profile.py
       - run: python3 tests/static-assets.py

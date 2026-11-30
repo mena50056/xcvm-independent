@@ -87,7 +87,7 @@ extension=maxminddb.so
     raise SystemExit(0)
 
 
-def unit(name, command, after='', extra=''):
+def unit(name, command, after='', extra='', restart='on-failure'):
     write('/etc/systemd/system/' + name + '.service', f'''[Unit]
 Description=XCVM independent {name}
 After=network-online.target {after}
@@ -99,7 +99,7 @@ Environment=PHPRC={ROOT}/php.ini
 Environment=PHP_INI_SCAN_DIR=
 Environment=PHP_CLI_SERVER_WORKERS=8
 ExecStart={command}
-Restart=on-failure
+Restart={restart}
 RestartSec=3
 NoNewPrivileges=true
 {extra}
@@ -131,7 +131,12 @@ if role == 'main':
     geoip_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
     shutil.chown(geoip_dir, 'xcvm_lab', 'xcvm_lab')
     write_geoip_units(ROOT, '/etc/systemd/system')
-    unit('xcvm-independent-signals', f'{php} {SRC}/console.php signals')
+    # A failed initial database connection can exit PHP with status zero.
+    # Order the consumer after its dependencies and recover that clean exit;
+    # otherwise stream readiness remains stale until the minute cache rebuild.
+    unit('xcvm-independent-signals', f'{php} {SRC}/console.php signals',
+         'mariadb.service redis-server.service nginx.service xcvm-independent-lab.service',
+         restart='always')
     unit('xcvm-independent-fanout-sync', f'{php} {SRC}/console.php fanout_sync')
     write(ROOT / 'deployment/maintenance.sh', f'''#!/bin/sh
 set -eu

@@ -19,12 +19,14 @@ use XcVm\Core\Http\RequestManager;
 use XcVm\Core\Module\StreamFormRegistry;
 use XcVm\Domain\Bouquet\BouquetService;
 use XcVm\Domain\Stream\CategoryService;
+use XcVm\Domain\Stream\StreamService;
 use XcVm\Core\Util\LayoutRenderer;
 
 global $db;
 
 $rIsEdit   = isset($rStream['id']);
 $rIsImport = RequestManager::has('import');
+$rStreamArabic = str_starts_with(strtolower((string) ($rUserInfo['lang'] ?? 'en')), 'ar');
 $rStreamCat = $rIsEdit ? (json_decode((string) $rStream['category_id'], true) ?: []) : [];
 $rSources  = $rIsEdit ? (json_decode((string) $rStream['stream_source'], true) ?: ['']) : (RequestManager::has('url') ? [RequestManager::get('url')] : ['']);
 if (!is_array($rSources) || !$rSources) {
@@ -332,11 +334,12 @@ $rTitle = $rIsEdit ? $rStream['stream_display_name'] : ($rIsImport ? 'Import Str
                         <div class="alert alert-info" role="alert"><?= $language::get('custom_map_info'); ?></div>
                         <div>
                             <label class="form-label" for="custom_map"><?= $language::get('custom_map'); ?></label>
-                            <div class="d-flex gap-2">
-                                <input type="text" class="form-control" id="custom_map" name="custom_map" value="<?= $rIsEdit ? htmlspecialchars((string) $rStream['custom_map'], ENT_QUOTES) : ''; ?>">
+                            <div class="d-flex flex-wrap gap-2">
+                                <input type="text" class="form-control flex-grow-1" style="width:auto;min-width:0;flex-basis:16rem" id="custom_map" name="custom_map" value="<?= $rIsEdit ? htmlspecialchars((string) $rStream['custom_map'], ENT_QUOTES) : ($rIsImport ? '' : StreamService::DEFAULT_LIVE_MAP); ?>">
                                 <button type="button" class="btn btn-label-info text-nowrap" id="scan-map"><?= $language::get('scan_source'); ?></button>
                                 <button type="button" class="btn btn-label-secondary" id="clear-map"><?= $language::get('clear'); ?></button>
                             </div>
+                            <div class="form-text"><?= $rStreamArabic ? 'للإضافات الجديدة: مسار فيديو وصوت واحد لبدء أسرع. فعّل Stream All Codecs للاحتفاظ بكل المسارات، أو عدّل الخريطة حسب المصدر.' : 'New channels use one video and audio track for faster startup. Enable Stream All Codecs to keep every track, or adjust the map for your source.'; ?></div>
                             <div class="form-text"><?= $language::get('custom_map_scan_info'); ?></div>
                             <div id="map-result" class="mt-3"></div>
                         </div>

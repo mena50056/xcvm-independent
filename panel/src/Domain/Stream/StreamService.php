@@ -29,6 +29,8 @@ use XcVm\Infrastructure\Database\DatabaseAware;
  */
 
 class StreamService {
+	/** Explicit tee selection for a new channel; optional tracks cover radio/video-only sources. */
+	public const DEFAULT_LIVE_MAP = '-map 0:v:0? -map 0:a:0?';
 	use DatabaseAware;
 
 	/**
@@ -364,6 +366,13 @@ class StreamService {
 
 					if (!isset($rData['edit']) && !isset($rImportStream['id'])) {
 						$rImportArray['order'] = StreamRepository::getNextOrder();
+						// An empty tee map becomes `-map 0`, which pulls every HLS
+						// rendition and sparse metadata into one TS and delays startup.
+						// Set a default only when creating a channel. Existing edits,
+						// matched imports, explicit maps and Stream All stay unchanged.
+						if (trim((string) ($rImportArray['custom_map'] ?? '')) === '' && empty($rImportArray['stream_all'])) {
+							$rImportArray['custom_map'] = self::DEFAULT_LIVE_MAP;
+						}
 					}
 
 					$rImportArray['title_sync'] = ($rData['title_sync'] ?? null);
