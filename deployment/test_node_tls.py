@@ -10,6 +10,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location('trusted_node',pathlib.Path(__file__).with_name('trusted-node.py'))
 node=importlib.util.module_from_spec(spec);spec.loader.exec_module(node)
@@ -32,7 +33,7 @@ class NodeTLS(unittest.TestCase):
             binary='C:/Program Files/Git/usr/bin/openssl.exe'
         if not binary:raise RuntimeError('openssl is required for TLS integration tests')
         config=cls.root/'openssl.cnf';config.write_text('[req]\ndistinguished_name=dn\n[dn]\nCN=127.0.0.1\n')
-        for name,ip in [('good','127.0.0.1'),('other','127.0.0.2')]:
+        for name,ip in [('good','127.0.0.1'),('other','127.0.0.2'),('rotated','127.0.0.1')]:
             subprocess.run([binary,'req','-x509','-newkey','rsa:2048','-nodes','-days','1','-config',str(config),'-subj','/CN='+ip,'-addext','subjectAltName=IP:'+ip,'-keyout',str(cls.root/(name+'.key')),'-out',str(cls.root/(name+'.crt'))],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 
     @classmethod
@@ -57,6 +58,16 @@ class NodeTLS(unittest.TestCase):
     def test_certificate_for_different_ip_refused(self):
         with self.assertRaises(urllib.error.URLError):
             node.verify_main(self.server('other'),self.root/'other.crt')
+
+    def test_public_trust_remains_available_alongside_enrollment_certificate(self):
+        original=ssl.create_default_context
+        def system_trust(*args,**kwargs):
+            context=original(*args,**kwargs)
+            context.load_verify_locations(cafile=str(self.root/'rotated.crt'))
+            return context
+        with patch.object(node.ssl,'create_default_context',side_effect=system_trust) as create:
+            node.verify_main(self.server('rotated'),self.root/'good.crt')
+            create.assert_called_once_with()
 
 
 if __name__=='__main__':unittest.main()

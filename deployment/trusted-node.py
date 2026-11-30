@@ -40,7 +40,8 @@ def verify_main(plan, certificate):
     port = int(plan['main_port'])
     if not 1 <= port <= 65535:
         raise ValueError('Invalid MAIN HTTPS port')
-    context = ssl.create_default_context(cafile=str(certificate))
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=str(certificate))
     # check_hostname=True and CERT_REQUIRED are deliberately retained.
     with urllib.request.urlopen('https://' + plan['main_ip'] + ':' + str(port) + '/horus_xc/login', context=context, timeout=20) as response:
         if response.status != 200:
