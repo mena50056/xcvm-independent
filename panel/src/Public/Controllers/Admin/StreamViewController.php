@@ -2,6 +2,8 @@
 
 namespace XcVm\Public\Controllers\Admin;
 
+use XcVm\Domain\Stream\AdminPreview;
+
 use XcVm\Core\Cluster\ViewerKey;
 use XcVm\Core\Config\SettingsManager;
 use XcVm\Core\Http\RequestManager;
@@ -52,13 +54,8 @@ class StreamViewController extends BaseAdminController {
 				$rExpires = time() + 3600;
 				$rTokenData = ['session_id' => session_id(), 'expires' => $rExpires, 'stream_id' => intval(RequestManager::get('id')), 'ip' => NetworkUtils::getUserIP()];
 				$rUIToken = ViewerKey::mint(json_encode($rTokenData), ServerRepository::getAll(), (int) $rStream['vframes_server_id'], SettingsManager::getAll());
-				if (AdminHelpers::issecure()) {
-					$rVServer = ServerRepository::getAll()[$rStream['vframes_server_id']];
-					$rImage = 'https://' . (($rVServer['domain_name'] ? $rVServer['domain_name'] : $rVServer['server_ip'])) . ':' . intval($rVServer['https_broadcast_port']) . '/admin/thumb?uitoken=' . $rUIToken;
-				} else {
-					$rVServer = ServerRepository::getAll()[$rStream['vframes_server_id']];
-					$rImage = 'http://' . (($rVServer['domain_name'] ? $rVServer['domain_name'] : $rVServer['server_ip'])) . ':' . intval($rVServer['http_broadcast_port']) . '/admin/thumb?uitoken=' . $rUIToken;
-				}
+				$rPreviewRoute = AdminPreview::publicBase((int)$rStream['vframes_server_id'], ServerRepository::getAll(), AdminHelpers::issecure()?'https':'http');
+				$rImage = $rPreviewRoute ? $rPreviewRoute['base'].'admin/thumb?uitoken='.rawurlencode($rUIToken) : null;
 			}
 
 			$rAdaptiveLink = (json_decode($rStream['adaptive_link'], true) ?: []);

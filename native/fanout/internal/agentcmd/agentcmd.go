@@ -169,6 +169,7 @@ func Main(version string) {
 	tmpRoot := fs.String("tmp", "/home/xc_vm/tmp/", "run: the node's TMP_PATH; the agent runs the node-local log drains + tmp sweep off it (replaces the PHP cron:streams_logs/lines_logs/activity/errors/tmp); empty = off")
 	playlistDir := fs.String("playlist", "/home/xc_vm/content/playlists/", "run: PLAYLIST_PATH, pruned by the agent's tmp sweep per cache_playlists; empty = skip")
 	fanoutCtl := fs.String("fanout-ctl", "/home/xc_vm/bin/xc_fanout/sockets/control.sock", "run: xc_fanout's control socket, whose /events feed is followed while STREAMS is on; empty = off")
+	fanoutSock := fs.String("fanout-sock", "", "run: xc_fanout's media socket; default is http.sock beside -fanout-ctl")
 	seedFanout := fs.Bool("seed-fanout", false, "run: serve-only LB — register assigned restreams on the fanout from the replica (replaces PHP seedLocal); off leaves registration to PHP")
 	serveOnly := fs.Bool("serve-only", false, "run: serve-only LB — the Go agent is authoritative: no console.php cluster:apply (it materialises the whole replica itself and writes policy.json)")
 	gatewayPolicy := fs.String("gateway-policy", "/home/xc_vm/tmp/gateway/policy.json", "run: serve-only LB — the tmp/gateway/policy.json the agent writes from the sealed policy section (the file the fanout -gw-policy reads); only used with -serve-only")
@@ -318,6 +319,9 @@ func Main(version string) {
 	}
 
 	*interval = max(time.Second, min(3*time.Second, *interval))
+	if *fanoutSock == "" && *fanoutCtl != "" {
+		*fanoutSock = filepath.Join(filepath.Dir(*fanoutCtl), "http.sock")
+	}
 	sampler := clusteragent.NewSampler(*statePath)
 	stopSampler := make(chan struct{})
 	defer close(stopSampler)
@@ -330,7 +334,7 @@ func Main(version string) {
 	}
 	a := &clusteragent.Agent{Client: client, Version: version, Interval: *interval, Telemetry: sampler.Latest, FlowsFile: filepath.Join(filepath.Dir(*statePath), "flows.json"),
 		Exec: clusteragent.ExecViaPHP(*phpBin, *console, time.Minute), SpoolDir: filepath.Join(filepath.Dir(*statePath), "spool"),
-		SocketPath: filepath.Join(filepath.Dir(*statePath), "agent.sock"), FanoutCtl: *fanoutCtl, SeedFanout: *seedFanout, FfmpegBin: *ffmpegBin, LeaseFile: filepath.Join(filepath.Dir(*statePath), clusteragent.LeaseStateFile),
+		SocketPath: filepath.Join(filepath.Dir(*statePath), "agent.sock"), FanoutCtl: *fanoutCtl, FanoutSock: *fanoutSock, SeedFanout: *seedFanout, FfmpegBin: *ffmpegBin, LeaseFile: filepath.Join(filepath.Dir(*statePath), clusteragent.LeaseStateFile),
 		ReplicaDir: filepath.Join(filepath.Dir(*statePath), "replica"), Apply: applyFunc(*serveOnly, *phpBin, *console),
 		ArtefactDir: filepath.Join(filepath.Dir(*statePath), "artefacts"), Types: clusteragent.TypesViaPHP(*phpBin, *console, time.Minute),
 		RelayAddr: *relayAddr, RelayKeyDir: filepath.Dir(*statePath),

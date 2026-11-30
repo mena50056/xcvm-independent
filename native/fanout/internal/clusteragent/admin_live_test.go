@@ -128,7 +128,7 @@ func newLiveRig(t *testing.T, lf *liveFanout) *liveRig {
 	f, st := newFake(t) // ServerID 3
 	dir := t.TempDir()
 	sock := newLiveFanout(t, lf)
-	a := &Agent{Client: NewClient(st, "t"), Logf: t.Logf, ReplicaDir: dir, FanoutCtl: sock}
+	a := &Agent{Client: NewClient(st, "t"), Logf: t.Logf, ReplicaDir: dir, FanoutCtl: sock, FanoutSock: sock}
 	now := time.Now().Unix()
 	a.Client.setMainTime(now * 1000)
 
@@ -219,6 +219,28 @@ func TestAdminLiveReadyRunning(t *testing.T) {
 	}
 	if lf.ensures() != 0 {
 		t.Fatalf("a running stream must not be ensured (got %d)", lf.ensures())
+	}
+}
+
+func TestAdminLiveReadyExternalProducerWithoutPuller(t *testing.T) {
+	lf := &liveFanout{id: "42", running: false, hasData: true, playlist: []byte("#EXTM3U\n#EXTINF:2,\n1.ts\n")}
+	rg := newLiveRig(t, lf)
+	rg.writeStream(t, 0)
+	for _, hls := range []bool{false, true} {
+		if !rg.a.adminLiveReady(context.Background(), "42", hls) {
+			t.Fatalf("a fresh external ingest must be ready (HLS=%v)", hls)
+		}
+	}
+	recorder := httptest.NewRecorder()
+	rg.a.serveAdminLive(recorder, rg.uitokenReq(t, 42, ""))
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "/admin/live?extension=m3u8&segment=1&uitoken=") {
+		t.Fatal("external encoder preview did not serve the tokenized playlist")
+	}
+	lf.mu.Lock()
+	lf.hasData = false
+	lf.mu.Unlock()
+	if rg.a.adminLiveReady(context.Background(), "42", false) || lf.ensures() != 0 {
+		t.Fatal("no-data external producer was started or admitted without on-demand")
 	}
 }
 

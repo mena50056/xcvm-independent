@@ -126,7 +126,7 @@ class ProxyApplier:
             state=self.state();generation=hashlib.sha256((wire['revision']+'|'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m')).encode()).hexdigest()
             fingerprints=self.prepare_certificates(wire,generation)
             # Renderer generation also upgrades already acknowledged profiles.
-            effective=hashlib.sha256(json.dumps([wire['revision'],generation,fingerprints,3],sort_keys=True).encode()).hexdigest()
+            effective=hashlib.sha256(json.dumps([wire['revision'],generation,fingerprints,4],sort_keys=True).encode()).hexdigest()
             if state.get('effective_revision')==effective and self.health()==effective:return False
             config=self.root/'nginx.conf';old=config.read_text() if config.exists() else None;running=bool(self.health())
             system_ca=pathlib.Path('/etc/ssl/certs/ca-certificates.crt').read_text()

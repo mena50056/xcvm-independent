@@ -54,6 +54,9 @@ jobs:
       - run: php tests/server-proxy.php
       - run: php tests/remote-stream-controls.php
       - run: php tests/iptv-org-catalog.php
+      - run: php tests/admin-preview.php
+      - run: python3 tests/admin-preview-http.py
+      - run: node --check panel/src/Public/assets/admin/horus/admin-preview.js
       - run: python3 tests/iptv-org-http.py
       - run: node panel/tests/Support/iptv-org.mjs
       - run: node --check panel/src/Public/assets/admin/horus/iptv-org.js
@@ -115,5 +118,5 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.4'
-      - run: go test ./internal/clusteragent -run '^(TestSupervisionReceipt|TestNativeStream|TestNativeProbe|TestSeedFanoutRecord|TestAgentChecksEveryCommand|TestARefusedCommandLeavesTheHighWater|TestAKillDoesNotWaitBehindASlowCommand)' -count=1
+      - run: go test ./internal/clusteragent -run '^(TestAdmin|TestSupervisionReceipt|TestNativeStream|TestNativeProbe|TestSeedFanoutRecord|TestAgentChecksEveryCommand|TestARefusedCommandLeavesTheHighWater|TestAKillDoesNotWaitBehindASlowCommand)' -count=1
         working-directory: native/fanout

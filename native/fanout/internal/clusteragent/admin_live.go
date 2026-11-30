@@ -11,7 +11,7 @@ import (
 
 // admin_live.go ports Public/admin/live.php: the cross-node live relay source.
 // A relay/uitoken/password-admitted request (slice-1 admitAdmin) is served from
-// the in-process fanout Manager over the control socket — continuous TS by
+// the in-process fanout Manager over its media socket — continuous TS by
 // proxying GET /live/<id> (the Manager follows the ring's GOPs itself; we omit
 // the viewer uuid so no viewer connection or limit is recorded), and admin-HLS
 // by rewriting GET /hls/<id>/index.m3u8 with a named segment proxied from
@@ -25,13 +25,17 @@ var (
 	adminHLSPoll = 50 * time.Millisecond
 )
 
-// fanoutRequest issues method+path on the fanout control socket (http://fanout).
+// FeatureNativeAdminPreview includes readiness for supervised external producers.
+const FeatureNativeAdminPreview = "native_admin_preview"
+
+// fanoutRequest issues a media request on the fanout client socket. Status and
+// supervision continue to use FanoutCtl; its mux has no /live or /hls handlers.
 func (a *Agent) fanoutRequest(ctx context.Context, method, path string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, "http://fanout"+path, nil)
 	if err != nil {
 		return nil, err
 	}
-	return fanoutClient(a.FanoutCtl).Do(req)
+	return fanoutClient(a.FanoutSock).Do(req)
 }
 
 // adminLiveReady is live.php's readiness gate (lines 107–178) over the fanout
@@ -45,12 +49,14 @@ func (a *Agent) adminLiveReady(ctx context.Context, id string, wantHLS bool) boo
 	if !ok {
 		return false
 	}
-	if !running {
+	// `running` describes the fanout's puller, not an external FFmpeg ingest.
+	// Fresh published bytes are authoritative for either producer kind.
+	if !running && !hasData {
 		if !a.streamOnDemand(id) {
 			return false
 		}
 		a.fanoutEnsure(ctx, id)
-		if running, hasData, ok = a.fanoutStreamStatus(ctx, id); !ok || !running {
+		if running, hasData, ok = a.fanoutStreamStatus(ctx, id); !ok || (!running && !hasData) {
 			return false
 		}
 	}

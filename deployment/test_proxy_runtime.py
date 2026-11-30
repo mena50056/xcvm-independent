@@ -17,6 +17,17 @@ class Runtime(unittest.TestCase):
             protocol_version='HTTP/1.1'
             def log_message(self,*args):pass
             def do_GET(self):
+                if self.path.split('?')[0] in ['/admin/live','/admin/timeshift']:
+                    import urllib.parse
+                    token=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('uitoken',[''])[0]
+                    if token!='t'*64:
+                        self.send_response(404);self.send_header('Content-Length','0');self.end_headers();return
+                    if 'segment=' in self.path:
+                        body=b'fixture-media';mime='video/mp2t'
+                    else:
+                        handler=self.path.split('?')[0]
+                        body=('#EXTM3U\n#EXTINF:6,\n'+handler+'?segment=1&uitoken='+token+'\n').encode();mime='application/vnd.apple.mpegurl'
+                    self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
                 if self.path.split('?')[0]=='/playlist':
                     body=('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="/key/secret"\n#EXTINF:6,\n/hls/token\n'
                           '#EXT-X-MEDIA:URI="/hls/variant"\nhttps://external.example/hls/unchanged\n/'+('2'*32)+'/hls/already\n').encode()
@@ -85,6 +96,19 @@ class Runtime(unittest.TestCase):
                     self.assertIn('\n/'+('2'*32)+'/hls/already\n',text)
                     self.assertNotIn('/'+('2'*32)+'/'+('2'*32)+'/',text)
                     self.assertNotIn('Content-Length',headers)
+    def test_scoped_preview_media_and_segments_use_the_same_parent(self):
+        token='t'*64;route='2'*32
+        for tls,ports in [(False,self.http),(True,self.https)]:
+            for port in ports:
+                for handler in ['live','timeshift']:
+                    status,body,_=self.request('/'+route+'/admin/'+handler+'?uitoken='+token,port=port,tls=tls)
+                    self.assertEqual(status,200);segment=body.decode().splitlines()[-1]
+                    self.assertEqual(segment,'/'+route+'/admin/'+handler+'?segment=1&uitoken='+token)
+                    self.assertEqual(self.request(segment,port=port,tls=tls)[1],b'fixture-media')
+                for path in ['/admin/live','/'+route+'/admin/live?password=secret','/'+route+'/admin/live?uitoken=short',
+                             '/'+route+'/admin/live?uitoken='+('x'*64),'/'+route+'/admin/api?uitoken='+token,
+                             '/'+route+'/horus_xc/login?uitoken='+token,'/'+route+'/admin/live/other?uitoken='+token]:
+                    self.assertEqual(self.request(path,port=port,tls=tls)[0],404,path)
     def test_rollback_and_graceful_reload(self):
         old=self.applier.state();c=http.client.HTTPConnection('127.0.0.1',self.http[0],timeout=10);c.request('GET','/slow',headers={'Host':'alias.horus.test'});stream=c.getresponse();self.assertEqual(stream.read(1),b'x')
         changed=copy.deepcopy(self.wire);changed['profile']['read_timeout']=75;self.revision(changed);self.applier.apply(changed);self.assertEqual(stream.read(),b'x'*29);c.close()

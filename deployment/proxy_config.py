@@ -111,7 +111,13 @@ def render(wire,root,worker_user='www-data',effective_revision=None,certificate_
         # request_uri preserves escaped credentials and the original query string.
         lines.append(f'map $request_uri $horus_uri_{n["id"]} {{ ~^/{n["route"]}(/.*)$ $1; default $request_uri; }}')
     prefixes='|'.join(n['route'] for n in wire['parents'])
-    lines.append('map $uri $horus_deny_admin { default 0; ~^/(?:(?:'+prefixes+')/)?(?:horus_xc|admin|config|bin|horus-proxy)(?:/|$) 1; }')
+    # Only the four scoped media handlers may cross the admin-path boundary.
+    # The origin still authenticates expiry, IP and the per-node sealed token;
+    # a legacy password (or a token on a management path) cannot open this gate.
+    lines.append('map $arg_uitoken $horus_preview_token { default 0; "~^[A-Za-z0-9_-]{32,8192}$" 1; }')
+    lines.append('map "$uri:$horus_preview_token" $horus_deny_admin { default 0; '
+                 '~^/(?:(?:'+prefixes+')/)?admin/(?:live|vod|timeshift|thumb):1$ 0; '
+                 '~^/(?:(?:'+prefixes+')/)?(?:horus_xc|admin|config|bin|horus-proxy)(?:/|:|$) 1; }')
     lines.append(f'server {{ listen unix:{root}/run/status.sock; location = /health {{ default_type text/plain; return 200 "{effective}"; }} location = /nginx_status {{ stub_status; }} location / {{ return 404; }} }}')
 
     def listeners(default=False):
@@ -151,6 +157,9 @@ def render(wire,root,worker_user='www-data',effective_revision=None,certificate_
                    "sub_filter '\\n/hls/' '\\n/"+n['route']+"/hls/';",
                    "sub_filter 'URI=\"/hls/' 'URI=\"/"+n['route']+"/hls/';",
                    "sub_filter 'URI=\"/key/' 'URI=\"/"+n['route']+"/key/';"]
+        for handler in ['live','timeshift']:
+            result += ["sub_filter '\\n/admin/"+handler+"?' '\\n/"+n['route']+"/admin/"+handler+"?';",
+                       "sub_filter 'URI=\"/admin/"+handler+"?' 'URI=\"/"+n['route']+"/admin/"+handler+"?';"]
         if p.get('outbound_bind_ip'):result.append('proxy_bind '+p['outbound_bind_ip']+';')
         # Rewrite only known parents and configured proxy authorities, never external redirects.
         authorities=set()

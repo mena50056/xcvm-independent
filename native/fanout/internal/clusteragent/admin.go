@@ -434,6 +434,7 @@ func (a *Agent) admitAdmin(paramStreamID int64, r *http.Request, clientIP string
 	// A present uitoken is decided on its own — valid admits, invalid refuses; it
 	// never falls back to the RelayGuard arms (the handlers check it first).
 	if ui := q.Get("uitoken"); ui != "" {
+		clientIP = a.previewClientIP(r, clientIP)
 		keys, acceptLegacy, subnet, ok := a.viewerKeys()
 		if !ok {
 			return adminAdmission{}, false

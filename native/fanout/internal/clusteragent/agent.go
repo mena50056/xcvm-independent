@@ -99,6 +99,9 @@ type Agent struct {
 	// FanoutCtl is xc_fanout's control socket, whose GET /events the agent
 	// follows while STREAMS is on (fanout.go); "" leaves it off.
 	FanoutCtl string
+	// FanoutSock serves media (/live and /hls). The control socket deliberately
+	// does not expose these handlers. Both sockets remain local to the node.
+	FanoutSock string
 	// SeedFanout, on a serve-only LB, has the agent register each assigned
 	// restream with the fanout from the replica's runtime directive — the job
 	// PHP's seedLocal did (streamregister.go). Off leaves the fanout to PHP.
@@ -302,7 +305,7 @@ func (a *Agent) features() []string {
 		out = append(out, FeatureNativeSourceProbe)
 	}
 	if a.nativeStreamControls() {
-		out = append(out, FeatureNativeStreamControls)
+		out = append(out, FeatureNativeStreamControls, FeatureNativeAdminPreview)
 	}
 	if a.ReplicaDir != "" && (a.Exec != nil || a.run != nil) {
 		out = append(out, FeatureConfigChanged)
