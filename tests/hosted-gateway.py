@@ -1,6 +1,7 @@
 """Real HTTPS/session/gateway boundaries using two isolated fake MAIN instances."""
 import contextlib, hashlib, hmac, http.client, http.cookiejar, http.server, json, os, pathlib, secrets, socket, ssl, subprocess, tempfile, threading, time, urllib.error, urllib.request, uuid
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+subprocess.run(['php','-r','if (!extension_loaded("curl")) {fwrite(STDERR,"The hosted UI requires PHP curl.\\n");exit(1);}'],check=True)
 def port():
     with socket.socket() as sock: sock.bind(('127.0.0.1',0));return sock.getsockname()[1]
 def save(path,data): path.write_text(json.dumps(data));path.chmod(0o600)
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
                 try:
                     response=client.open(urllib.request.Request(origin+path,data=body,headers=headers),timeout=10);status=response.status;result=json.load(response)
                 except urllib.error.HTTPError as e:status=e.code;result=json.load(e)
-                check(status==expected,path+' status '+str(expected));return result.get('data',result)
+                check(status==expected,path+' expected '+str(expected)+', received '+str(status)+((' '+str(result.get('error'))) if status!=expected else ''));return result.get('data',result)
             alice=client();csrf=call(alice,'/api/session')['csrf'];request={'operation':'session.status','params':{},'request_id':str(uuid.uuid4())}
             call(alice,'/api/rpc',request,csrf,401);call(alice,'/api/login',{'username':'alice','password':password},'wrong',403)
             call(alice,'/api/login',{'username':'alice','password':password},csrf,403,'https://evil.example')
