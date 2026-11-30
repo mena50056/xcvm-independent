@@ -1,0 +1,25 @@
+# Use with PHP 8.3+ FPM (curl, mbstring, pdo_mysql are needed on MAIN;
+# the UI gateway only needs PHP/curl/session). Configure a real TLS certificate.
+server {
+    listen 443 ssl;
+    server_name ui.example.com;
+    ssl_certificate /etc/letsencrypt/live/ui.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ui.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    root /opt/horus-ui/hosted-ui/public;
+    client_max_body_size 1m;
+    gzip on;
+    gzip_comp_level 4;
+    gzip_vary on;
+    gzip_types text/css application/javascript application/json image/svg+xml text/plain;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location / {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /opt/horus-ui/hosted-ui/server/router.php;
+        fastcgi_param HTTPS on;
+        fastcgi_param HTTP_PROXY "";
+        fastcgi_read_timeout 125s;
+        fastcgi_pass unix:/run/php/php8.3-fpm-horus-ui.sock;
+    }
+}
+server { listen 80; server_name ui.example.com; return 308 https://ui.example.com$request_uri; }

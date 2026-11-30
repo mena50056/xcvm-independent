@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+// The opt-in management bridge authenticates before loading the panel or database.
+if (parse_url($_SERVER['REQUEST_URI']??'',PHP_URL_PATH)==='/horus-connect/v1/rpc') {require __DIR__.'/hosted-connect.php';return;}
 require_once __DIR__.'/bootstrap.php';
 if (!defined('MAIN_HOME')) define('MAIN_HOME',dirname(__DIR__).'/panel/src/');
 require_once MAIN_HOME.'vendor/autoload.php';

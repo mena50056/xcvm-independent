@@ -11,6 +11,12 @@ jobs:
         with:
           node-version: '22'
       - run: node --check panel/src/Public/assets/admin/xcvm/console-native.js
+      - run: node --check hosted-ui/public/assets/app.js
+      - run: php tests/hosted-connect.php
+      - run: python3 tests/hosted-bridge.py
+      - run: python3 tests/hosted-gateway.py
+      - run: python3 tests/hosted-package.py
+      - run: find hosted-ui/server -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: node panel/tests/Support/horus-firstpaint.mjs
       - run: node --check panel/src/Public/assets/admin/xcvm/horus-movies.js
       - run: node panel/tests/Support/horus-movies.mjs

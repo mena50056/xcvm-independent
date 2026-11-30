@@ -1,0 +1,14 @@
+Horus independent management interface, 2026.
+Project source: https://github.com/mena50056/xcvm-independent
+License: GNU AGPL-3.0; see LICENSE in the distribution and the repository.
+This interface uses the existing MAIN domain services derived from XC_VM.
+Original MAIN attribution: Vateron Media / Divarion_D, 2025-2026.
+See the repository NOTICE.md for full project and native-component terms.
+
+Video.js 8.23.4: Copyright Brightcove, Inc., Apache License 2.0.
+https://github.com/videojs/video.js/blob/main/LICENSE
+The original license header is retained in video.min.js.
+Cairo fonts: The Cairo Project Authors, SIL Open Font License 1.1.
+https://github.com/google/fonts/tree/main/ofl/cairo
+
+No customer integration keys, hosted accounts or passwords belong in this distribution.
