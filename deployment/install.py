@@ -1,5 +1,6 @@
 """Fresh-server installer. It refuses existing deployments on every host."""
 import argparse
+import hashlib
 import ipaddress
 import json
 import os
@@ -11,6 +12,72 @@ import tempfile
 from fetch_release import fetch_release
 
 ROOT = pathlib.Path('/opt/horus_xc')
+
+
+def check_fresh_host(root=ROOT, role='main', address=None):
+    """Read-only host checks, shared by CLI and authenticated LB installation."""
+    if os.geteuid() != 0:
+        raise ValueError('Run as root on a fresh server')
+    release = dict(line.split('=', 1) for line in pathlib.Path('/etc/os-release').read_text().splitlines() if '=' in line)
+    if release.get('ID', '').strip('"') != 'ubuntu' or release.get('VERSION_ID', '').strip('"') != '22.04' or os.uname().machine != 'x86_64':
+        raise ValueError('Ubuntu 22.04 amd64 is required')
+    markers = [root, '/home/horus_xc', '/home/xc_vm', '/opt/xcvm-independent-lab', '/home/xtreamcodes', '/home/xui', '/opt/xui', '/home/streamcreed', '/var/lib/mysql/xc_vm', '/var/lib/mysql/xcvm_lab_main', '/var/lib/mysql/xcvm_lab_migrate', '/var/lib/mysql/xtream_iptvpro', '/var/lib/mysql/xui', '/etc/systemd/system/xcvm-independent-lab.service', '/etc/systemd/system/xcvm-independent-agent.service', '/etc/systemd/system/xc_vm.service', '/etc/systemd/system/xui.service', '/etc/init.d/xc_vm', '/etc/init.d/xtreamcodes']
+    for name in markers:
+        path = pathlib.Path(name)
+        if path.exists() or path.is_symlink():
+            raise ValueError('Existing panel detected: ' + str(path))
+    for account in ['xcvm_lab', 'xc_vm']:
+        if subprocess.run(['id', account], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            raise ValueError('Existing panel service account detected')
+    ports = [80, 443, 8080, 18080] + ([3306, 6379] if role == 'main' else [])
+    expression = '( ' + ' or '.join('sport = :' + str(port) for port in ports) + ' )'
+    if subprocess.check_output(['ss', '-H', '-lnt', expression], text=True).strip():
+        raise ValueError('Required service ports are occupied; existing services will not be changed')
+    if address:
+        interfaces = json.loads(subprocess.check_output(['ip', '-j', '-4', 'address'], text=True))
+        if address not in [item['local'] for interface in interfaces for item in interface.get('addr_info', []) if item.get('family') == 'inet']:
+            raise ValueError('Requested server IP is not assigned to this host')
+
+
+def validate_tls(cert, key, host):
+    for name in [cert, key]:
+        if not pathlib.Path(name).is_file():
+            raise ValueError('TLS certificate/key file is missing')
+    def run(args):
+        return subprocess.run(['openssl', *map(str, args)], check=True, capture_output=True, timeout=10).stdout
+    run(['x509', '-in', cert, '-noout', '-checkend', '86400'])
+    try:
+        ipaddress.ip_address(host)
+        identity = '-verify_ip'
+    except ValueError:
+        identity = '-verify_hostname'
+    run(['verify', '-CAfile', cert, '-partial_chain', '-purpose', 'sslserver', identity, host, cert])
+    if run(['x509', '-in', cert, '-pubkey', '-noout']) != run(['pkey', '-in', key, '-pubout']):
+        raise ValueError('TLS certificate and private key do not match')
+
+
+def local_package(path, checksum_file):
+    path = pathlib.Path(path)
+    if not path.is_file() or path.is_symlink():
+        raise ValueError('A regular local package is required')
+    entries = {}
+    for line in pathlib.Path(checksum_file).read_text().splitlines():
+        digest, name = line.split(None, 1)
+        name = name.lstrip('* ')
+        if not re.fullmatch('[a-f0-9]{64}', digest) or name in entries:
+            raise ValueError('Invalid local checksum manifest')
+        entries[name] = digest
+    if entries.get(path.name) != hashlib.sha256(path.read_bytes()).hexdigest():
+        raise ValueError('Local package checksum mismatch')
+    return path
+
+
+def validate_runtime(archive, metadata):
+    for name, expected in metadata.get('runtime_sha256', {}).items():
+        if not name.startswith('panel/src/bin/') or not re.fullmatch('[a-f0-9]{64}', expected):
+            raise ValueError('Invalid runtime checksum metadata')
+        if hashlib.sha256(archive.extractfile(name).read()).hexdigest() != expected:
+            raise ValueError('Bundled runtime checksum mismatch: ' + name)
 
 
 def validate_archive(archive):
@@ -40,16 +107,34 @@ def main():
     p.add_argument('--enrollment-file')
     p.add_argument('--tls-cert')
     p.add_argument('--tls-key')
+    p.add_argument('--main-ca-file', help='Optional extra trust for a private MAIN certificate')
+    p.add_argument('--http-port', type=int, default=80)
+    p.add_argument('--https-port', type=int, default=443)
+    p.add_argument('--package-file', help='Use an already transferred, checksum-verified release bundle')
+    p.add_argument('--checksum-file')
     p.add_argument('--plan', action='store_true')
     p.add_argument('--allow-original-test-host', action='store_true', help='Legacy compatibility option; no longer required')
     a = p.parse_args()
     if bool(a.tls_cert) != bool(a.tls_key):
         raise SystemExit('Supply both --tls-cert and --tls-key')
+    if bool(a.package_file) != bool(a.checksum_file):
+        raise SystemExit('Supply both --package-file and --checksum-file')
+    if not 1 <= a.http_port <= 65535 or not 1 <= a.https_port <= 65535 or a.http_port == a.https_port:
+        raise SystemExit('Invalid or conflicting HTTP/HTTPS ports')
+    if a.role == 'main' and (a.http_port, a.https_port) != (80, 443):
+        raise SystemExit('MAIN uses public HTTP 80 and HTTPS 443')
     address = ipaddress.ip_address(a.server_ip)
     if address.version != 4:
         raise SystemExit('This experimental installer currently supports IPv4')
     if a.hostname and (not re.fullmatch(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', a.hostname) or a.hostname==str(address)):
         raise SystemExit('Invalid DNS hostname')
+    if a.role == 'main' and not a.tls_cert:
+        if a.hostname:
+            raise SystemExit('A DNS hostname requires --tls-cert and --tls-key')
+        if not address.is_global:
+            raise SystemExit('Public IP TLS needs a public IPv4; provide --tls-cert and --tls-key for a private network')
+    if a.role == 'node' and not a.tls_cert and address.is_global and a.http_port != 80:
+        raise SystemExit('Native node public IP TLS renewal requires HTTP port 80')
     if not a.plan:
         if os.geteuid() != 0:
             raise SystemExit('Run as root on a fresh server')
@@ -61,14 +146,18 @@ def main():
                       'root': str(ROOT), 'server_ip': str(address), 'existing_server': 'refused'}))
     if a.plan:
         return
+    check_fresh_host(ROOT, a.role, str(address))
+    if a.tls_cert:
+        validate_tls(a.tls_cert, a.tls_key, a.hostname or str(address))
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='xcvm-release-') as temp:
-        package = fetch_release(a.repository, a.tag, a.role, a.token_file, temp)
+        package = local_package(a.package_file, a.checksum_file) if a.package_file else fetch_release(a.repository, a.tag, a.role, a.token_file, temp)
         with tarfile.open(package) as archive:
             validate_archive(archive)
             metadata = json.load(archive.extractfile('release.json'))
             if metadata['role'] != a.role or metadata['version'] != a.tag or metadata['repository'] != a.repository:
                 raise ValueError('Release metadata mismatch')
+            validate_runtime(archive, metadata)
             ROOT.mkdir(mode=0o755)
             # Members were all validated as regular files; never extract links/devices.
             for member in archive.getmembers():

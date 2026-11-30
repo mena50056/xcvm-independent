@@ -93,6 +93,12 @@ else:print('2: eth0 inet '+ip+'/24 scope global eth0')
         self.assertEqual(1, code, output)
         self.assertIn('not assigned', output)
 
+    def test_explicit_private_ip_is_refused_before_package_changes(self):
+        self.env['FIXTURE_IP'] = '10.0.0.5'
+        code, output = self.run_bootstrap('--server-ip=10.0.0.5')
+        self.assertEqual(1, code, output)
+        self.assertIn('requires an assigned public IPv4', output)
+
     def test_former_host_auto_detects_and_still_refuses_existing_panel(self):
         self.env['FIXTURE_IP'] = '45.32.223.254'
         code, output = self.run_bootstrap()

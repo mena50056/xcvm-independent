@@ -11,9 +11,14 @@ source /etc/os-release
 if ss -H -lnt '( sport = :443 or sport = :18080 )' | grep -q .; then
   echo 'Required panel ports are occupied; refusing to alter existing services'; exit 1
 fi
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y ca-certificates ffmpeg libssl3 libonig5 libzip4 libsodium23 libmaxminddb0 libssh2-1 libxml2 libcurl3-gnutls libsqlite3-0 libpng16-16 libjpeg-turbo8 libfreetype6 libxslt1.1 libicu70 sudo python3 openssl
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a APT_LISTCHANGES_FRONTEND=none
+export PHP_INI_SCAN_DIR=
+apt_get() { apt-get -o DPkg::Lock::Timeout=180 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"; }
+apt_get -o APT::Update::Error-Mode=any update
+apt_get install -y ca-certificates ffmpeg libssl3 sudo python3 python3-venv openssl
+if [[ "$ROLE" == main ]]; then
+  apt_get install -y libonig5 libzip4 libsodium23 libmaxminddb0 libssh2-1 libxml2 libcurl3-gnutls libsqlite3-0 libpng16-16 libjpeg-turbo8 libfreetype6 libxslt1.1 libicu70 python3-venv
+fi
 id xcvm_lab >/dev/null 2>&1 || useradd --system --home-dir "$ROOT" --shell /usr/sbin/nologin xcvm_lab
 SRC="$ROOT/panel/src"
 mkdir -p "$SRC"/{config/cluster,tmp/{cache/{streams,series,lines},crons,logs,opened_cons,player,flood,gateway},signals,content/{streams,archive,vod,playlists},storage/images,backups,bin/xc_fanout/sockets,bin/nginx/conf/codes}
@@ -23,14 +28,28 @@ chmod 755 "$SRC/bin/xc_agent/xc_agent" "$SRC/bin/xc_fanout/xc_fanout"
 python3 "$ROOT/deployment/update_worker.py" isolate-vendor
 python3 "$ROOT/deployment/configure.py" "$ROLE"
 if [[ "$ROLE" == main ]]; then
-  apt-get install -y nginx mariadb-server redis-server
+  apt_get install -y nginx mariadb-server redis-server
   systemctl enable --now mariadb redis-server
   chmod 755 "$SRC/bin/php/bin/php"
   "$SRC/bin/php/bin/php" -c "$ROOT/php.ini" "$ROOT/deployment/provision-main.php"
 fi
 chown -R xcvm_lab:xcvm_lab "$ROOT"
+chown root:root "$ROOT"
+for path in "$ROOT/deployment" "$ROOT/runtime"; do
+  if [[ -d "$path" ]]; then
+    chown -R root:root "$path"
+    find "$path" -type d -exec chmod 755 {} +
+  fi
+done
+chown root:xcvm_lab "$ROOT/tls"
+chmod 750 "$ROOT/tls"
+chown -R root:xcvm_lab "$ROOT/tls"
+chmod 644 "$ROOT/tls/"*.crt
+chmod 640 "$ROOT/tls/server.key"
+if [[ -f "$ROOT/tls/node-ca.key" ]]; then chmod 600 "$ROOT/tls/node-ca.key"; fi
 chmod 700 "$ROOT/.runtime-state" 2>/dev/null || true
 if [[ "$ROLE" == main ]]; then
+  install -o xcvm_lab -g xcvm_lab -m 640 /dev/null "$ROOT/php-errors.log"
   # nginx workers use the supplemental xcvm_lab group for the fanout socket.
   for path in "$ROOT/panel" "$SRC" "$SRC/bin" "$SRC/bin/xc_fanout" "$SRC/bin/xc_fanout/sockets"; do
     chmod g+x "$path"
@@ -44,16 +63,27 @@ fi
 python3 "$ROOT/deployment/configure.py" services
 if [[ "$ROLE" == main ]]; then
   python3 "$ROOT/deployment/setup_assistant_install.py" "$ROOT"
+  python3 "$ROOT/deployment/setup_updates.py" "$ROOT"
 fi
 systemctl daemon-reload
 if [[ "$ROLE" == main ]]; then
+  if [[ -L /etc/nginx/sites-enabled/default && $(readlink -f /etc/nginx/sites-enabled/default) == /etc/nginx/sites-available/default ]]; then
+    unlink /etc/nginx/sites-enabled/default
+  fi
+  runuser -u xcvm_lab -- env XCVM_LAB_STATE="$ROOT/.runtime-state/main" PHP_INI_SCAN_DIR= "$SRC/bin/php/bin/php" -c "$ROOT/php.ini" "$SRC/console.php" cron:cache force
+  runuser -u xcvm_lab -- env XCVM_LAB_STATE="$ROOT/.runtime-state/main" PHP_INI_SCAN_DIR= "$SRC/bin/php/bin/php" -c "$ROOT/php.ini" "$SRC/console.php" cron:cache_engine
   nginx -t
   systemctl enable --now nginx
   systemctl reload nginx
-  systemctl enable --now xcvm-independent-lab xcvm-independent-fanout xcvm-independent-monitor xcvm-independent-fanout-sync xcvm-independent-signals xcvm-independent-maintenance.timer xcvm-independent-backups.timer xcvm-independent-connections.timer xcvm-independent-proxy-monitor.timer xcvm-independent-geoip.timer xcvm-assistant-install.timer
+  systemctl enable --now xcvm-independent-lab xcvm-independent-fanout xcvm-independent-monitor xcvm-independent-fanout-sync xcvm-independent-signals xcvm-independent-maintenance.timer xcvm-independent-backups.timer xcvm-independent-connections.timer xcvm-independent-proxy-monitor.timer xcvm-independent-geoip.timer xcvm-assistant-install.timer xcvm-independent-updates.timer
+  env XCVM_LAB_STATE="$ROOT/.runtime-state/main" PHP_INI_SCAN_DIR= "$SRC/bin/php/bin/php" -c "$ROOT/php.ini" "$SRC/console.php" ytdlp
+  python3 "$ROOT/deployment/finish_main.py"
   echo "MAIN installed. Private login details: $ROOT/.runtime-state/main/admin-login.json"
 else
   systemctl enable --now xcvm-independent-fanout xcvm-independent-agent
+  if [[ -f "$ROOT/tls/node-ca.crt" ]]; then systemctl enable --now xcvm-node-tls.timer; fi
+  python3 "$ROOT/deployment/finish_node.py"
   echo 'Node installed. Its enrollment identity belongs to this node only.'
 fi
+python3 "$ROOT/deployment/fresh_health.py"
 echo 'No original activation key or original xcvm_core extension was installed.'

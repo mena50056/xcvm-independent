@@ -56,6 +56,10 @@ def certificate_config(text, root, directory):
 
 
 class PublicMainIPTLS:
+    certificate_name = 'horus-main-ip'
+    unit_basename = 'horus-main-ip-tls'
+    hook_script = 'main_ip_tls.py'
+    component_name = 'MAIN'
     def __init__(self, root, ip, config='/etc/nginx/sites-available/xcvm-independent'):
         self.root = pathlib.Path(root)
         if not self.root.is_absolute() or '..' in self.root.parts or not re.fullmatch(r'/[A-Za-z0-9_./-]+', str(self.root)):
@@ -67,7 +71,7 @@ class PublicMainIPTLS:
         self.acme = self.root / 'acme/main-ip'
         self.webroot = self.acme / 'www'
         self.client = self.acme / 'venv/bin/certbot'
-        self.live = self.acme / 'production/config/live/horus-main-ip'
+        self.live = self.acme / 'production/config/live' / self.certificate_name
         self.ca_path = pathlib.Path('/etc/ssl/certs')
 
     def run(self, args, **kwargs):
@@ -121,6 +125,9 @@ class PublicMainIPTLS:
             atomic(directory / 'fullchain.pem', chain, 0o644)
             atomic(directory / 'privkey.pem', key, 0o600)
             changed = self.activate(certificate_config(self.config.read_text(), self.root, directory))
+            # Certificate only: the web/SSH installer can transfer current public
+            # trust without reading Certbot's private lineage or TLS private key.
+            atomic(self.root / 'tls/public-server.crt', chain, 0o644)
             print('MAIN public certificate validated; ' + ('nginx gracefully reloaded.' if changed else 'active certificate unchanged.'), flush=True)
 
     def renewal_units(self):
@@ -135,18 +142,18 @@ class PublicMainIPTLS:
             self.run(['/usr/bin/python3', '-m', 'venv', self.acme / 'venv'])
             self.run([self.acme / 'venv/bin/python', '-m', 'pip', 'install', CERTBOT])
         service, timer = self.renewal_units()
-        atomic('/etc/systemd/system/horus-main-ip-tls.service', service, 0o644)
-        atomic('/etc/systemd/system/horus-main-ip-tls.timer', timer, 0o644)
+        atomic('/etc/systemd/system/' + self.unit_basename + '.service', service, 0o644)
+        atomic('/etc/systemd/system/' + self.unit_basename + '.timer', timer, 0o644)
         self.run(['systemctl', 'daemon-reload'])
-        self.run(['systemctl', 'enable', '--now', 'horus-main-ip-tls.timer'])
-        hook = shlex.join(['/usr/bin/python3', str(self.root / 'deployment/main_ip_tls.py'), 'deploy', '--root', str(self.root), '--ip', self.ip, '--nginx-config', str(self.config)])
+        self.run(['systemctl', 'enable', '--now', self.unit_basename + '.timer'])
+        hook = shlex.join(['/usr/bin/python3', str(self.root / 'deployment' / self.hook_script), 'deploy', '--root', str(self.root), '--ip', self.ip, '--nginx-config', str(self.config)])
         for staging in [True, False]:
-            args = [self.client, 'certonly', *self.arguments(staging), '--non-interactive', '--agree-tos', '--register-unsafely-without-email', '--required-profile', 'shortlived', '--webroot', '--webroot-path', self.webroot, '--ip-address', self.ip, '--cert-name', 'horus-main-ip']
+            args = [self.client, 'certonly', *self.arguments(staging), '--non-interactive', '--agree-tos', '--register-unsafely-without-email', '--required-profile', 'shortlived', '--webroot', '--webroot-path', self.webroot, '--ip-address', self.ip, '--cert-name', self.certificate_name]
             args += ['--staging'] if staging else ['--deploy-hook', hook]
             self.run(args)
             print(('Staging' if staging else 'Trusted') + ' IP certificate request succeeded.', flush=True)
         self.deploy()
-        print('MAIN public HTTPS and automatic renewal are ready.', flush=True)
+        print(self.component_name + ' public HTTPS and automatic renewal are ready.', flush=True)
 
 
 def main():

@@ -21,18 +21,23 @@ options = json.loads((ROOT / '.install-options.json').read_text())
 role = options['role']
 stage = sys.argv[1]
 if stage != 'services':
-    write(ROOT / 'installed.json', json.dumps({'role': role, 'repository': options['repository'], 'version': options['tag']}))
+    release = json.loads((ROOT / 'release.json').read_text())
+    write(ROOT / 'installed.json', json.dumps({'role': role, 'repository': options['repository'], 'version': options['tag'], 'source_commit': release.get('source_commit'), 'server_ip': options['server_ip'], 'hostname': options.get('hostname'), 'http_port': options.get('http_port',80), 'https_port': options.get('https_port',443)}))
     config = {'prebuffer_max_sec': 60, 'hls_target_sec': 6, 'hls_window': 6, 'grace_sec': 10,
               'source_insecure': False, 'source_backend': 'auto', 'supervise': True}
     write(SRC / 'bin/xc_fanout/config.json', json.dumps(config))
     tls = ROOT / 'tls'
     tls.mkdir(mode=0o700, exist_ok=True)
     hostname = options.get('hostname') or options['server_ip']
-    san = ('DNS:' if options.get('hostname') else 'IP:') + hostname
-    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-days', '30',
+    san = 'IP:' + options['server_ip'] + (',DNS:' + hostname if options.get('hostname') else '')
+    if role == 'node' and not options.get('tls_cert'):
+        from node_tls import NodeTLS
+        NodeTLS(ROOT, options['server_ip'], options.get('hostname')).init()
+    else:
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-days', '365',
                     '-subj', '/CN=' + hostname, '-addext', 'subjectAltName=' + san,
                     '-keyout', str(tls / 'server.key'), '-out', str(tls / 'server.crt')], check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     (tls / 'server.key').chmod(0o600)
     if options.get('tls_cert'):
         shutil.copyfile(options['tls_cert'], tls / 'server.crt')
@@ -106,7 +111,10 @@ WantedBy=multi-user.target
 fan = SRC / 'bin/xc_fanout'
 cmd = f'{fan}/xc_fanout -sock {fan}/sockets/http.sock -ctl {fan}/sockets/control.sock -config {fan}/config.json -ffmpeg /usr/bin/ffmpeg -fileroots {SRC}/content'
 if role == 'node':
-    cmd += f' -front enabled -front-ports-http {SRC}/http.conf -front-ports-https {SRC}/https.conf -front-cert {ROOT}/tls/server.crt -front-key {ROOT}/tls/server.key -front-nginx http://127.0.0.1:1 -front-streams {SRC}/content/streams -gw {fan}/sockets/gw.sock -gw-policy {SRC}/tmp/gateway/policy.json -front-agent-sock {SRC}/config/cluster/agent.sock'
+    front = ROOT / 'tls/front/current'
+    certificate = front / 'fullchain.pem' if front.exists() else ROOT / 'tls/server.crt'
+    private = front / 'privkey.pem' if front.exists() else ROOT / 'tls/server.key'
+    cmd += f' -front enabled -front-ports-http {SRC}/http.conf -front-ports-https {SRC}/https.conf -front-cert {certificate} -front-key {private} -front-webroot {ROOT}/acme/node-ip/www -front-nginx http://127.0.0.1:1 -front-streams {SRC}/content/streams -gw {fan}/sockets/gw.sock -gw-policy {SRC}/tmp/gateway/policy.json -front-agent-sock {SRC}/config/cluster/agent.sock'
 unit('xcvm-independent-fanout', cmd, extra=('AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE' if role=='node' else ''))
 php = f'{SRC}/bin/php/bin/php -c {ROOT}/php.ini'
 if role == 'main':
@@ -171,3 +179,8 @@ else:
     sid = int((ROOT / 'node-id').read_text())
     ca = SRC / 'config/cluster/main-ca-bundle.crt'
     unit('xcvm-independent-agent', f'{SRC}/bin/xc_agent/xc_agent run -serve-only -seed-fanout -state {SRC}/config/cluster/agent.json -server-id {sid} -fanout-ctl {fan}/sockets/control.sock -fanout-binary {fan}/xc_fanout -ffmpeg /usr/bin/ffmpeg -ffprobe /usr/bin/ffprobe -selfheal-repo= -ffmpeg-repo= -streams {SRC}/content/streams/ -tmp {SRC}/tmp/ -signals {SRC}/signals/ -playlist {SRC}/content/playlists/ -logs {SRC}/tmp/logs/ -gateway-policy {SRC}/tmp/gateway/policy.json -flood-dir {SRC}/tmp/flood/', extra=(f'Environment=SSL_CERT_FILE={ca}' if ca.exists() else ''))
+    if (ROOT / 'tls/node-ca.crt').exists():
+        from node_tls import NodeTLS
+        service, timer = NodeTLS(ROOT, options['server_ip'], options.get('hostname')).units()
+        write('/etc/systemd/system/xcvm-node-tls.service', service)
+        write('/etc/systemd/system/xcvm-node-tls.timer', timer)

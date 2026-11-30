@@ -29,9 +29,12 @@ final class IndependentLbInstall {
             if(!$lock || !flock($lock,LOCK_EX|LOCK_NB))throw new \RuntimeException('Installation for this node is already running');
             set_time_limit(0);@cli_set_process_title('XCVM Independent Install['.$sid.']');
             $root=dirname(rtrim(MAIN_HOME,'/'),2);
-            $certificate=$root.'/tls/server.crt';self::validateMainCertificate($certificate,$main['server_ip']);
+            $release=self::releasePlan($root);
+            $certificate=is_readable($root.'/tls/public-server.crt')?$root.'/tls/public-server.crt':$root.'/tls/server.crt';
+            $mainHost=trim((string)SettingsManager::get('cluster_main_host'))?:$main['server_ip'];
+            self::validateMainCertificate($certificate,$mainHost);
             $mainPort=(int)($main['https_broadcast_port']??443);
-            $mainUrl='https://'.$main['server_ip'].':'.$mainPort.'/cluster/v1/';
+            $mainUrl='https://'.$mainHost.':'.$mainPort.'/cluster/v1/';
             echo "Connecting to the fresh load-balancer over SSH...\n";
             $conn=SshSession::open($node['server_ip'],$port,$error);
             if(!$conn)throw new \RuntimeException('SSH connection failed: '.$error);
@@ -59,9 +62,13 @@ final class IndependentLbInstall {
             if(!preg_match('~^/root/xcvm-node-install\.[A-Za-z0-9]{8}$~D',$remote))throw new \RuntimeException('Invalid private remote staging directory');
             foreach(['trusted-node.py','fetch_release.py','install.py','configure.py','native-agent.json'] as $file)self::send($conn,$sftp,$root.'/deployment/'.$file,$remote.'/'.$file);
             self::send($conn,$sftp,$certificate,$remote.'/main.crt');
-            $plan=['server_ip'=>$node['server_ip'],'main_ip'=>$main['server_ip'],'main_port'=>$mainPort,'main_url'=>$mainUrl,'http_port'=>80,'https_port'=>443,'version'=>'v0.1.0-lab.11'];
+            $plan=['server_ip'=>$node['server_ip'],'main_ip'=>$main['server_ip'],'main_host'=>$mainHost,'main_port'=>$mainPort,'main_url'=>$mainUrl,'http_port'=>80,'https_port'=>443,'version'=>$release['version']];
+            if(isset($release['package'])) {
+                self::send($conn,$sftp,$release['package'],$remote.'/node-package.tar.gz');
+                $plan['package_sha256']=$release['sha256'];
+            }
             $planFile=self::privateFile($plan,$temp);self::send($conn,$sftp,$planFile,$remote.'/plan.json');
-            echo "Checking MAIN TLS and downloading the node package from mena50056/xcvm-independent without a token...\n";
+            echo "Checking MAIN TLS and verifying the matching independent node package...\n";
             $result=self::run($conn,'python3 '.escapeshellarg($remote.'/trusted-node.py').' prepare',false);
             $keys=json_decode(trim($result['output']),true,512,JSON_THROW_ON_ERROR);
             foreach(['sign_pub','box_pub','eph_pub'] as $key)if(!is_string($keys[$key]??null) || !preg_match('/^[0-9a-f]{64}$/D',$keys[$key]))throw new \RuntimeException('Malformed node public keys');
@@ -79,7 +86,8 @@ final class IndependentLbInstall {
             if(!$online)throw new \RuntimeException('Node services started but MAIN has not received a fresh authenticated heartbeat; inspect the node agent log');
             $pdo->prepare('UPDATE servers SET status=1,enabled=1,serve_only=1,http_broadcast_port=80,https_broadcast_port=443,enable_https=1 WHERE id=?')->execute([$sid]);
             // Trust this public certificate through the already checked SSH channel.
-            $certStream=@fopen('ssh2.sftp://'.intval($sftp).'/opt/horus_xc/tls/server.crt','rb');
+            $certStream=@fopen('ssh2.sftp://'.intval($sftp).'/opt/horus_xc/tls/node-ca.crt','rb');
+            if(!$certStream)$certStream=@fopen('ssh2.sftp://'.intval($sftp).'/opt/horus_xc/tls/server.crt','rb');
             if(!$certStream)throw new \RuntimeException('Cannot read the installed node public TLS certificate');
             try{$nodeCertificate=stream_get_contents($certStream,65537);}finally{fclose($certStream);}
             \XcVm\Core\Proxy\ProxyUpstreamTls::remember(CONFIG_PATH.'horus_proxy_upstreams',$sid,(string)$nodeCertificate);
@@ -137,7 +145,34 @@ final class IndependentLbInstall {
         $certificate=openssl_x509_parse((string)file_get_contents($path));
         if(!$certificate || ($certificate['validTo_time_t']??0)<=time() || ($certificate['validFrom_time_t']??PHP_INT_MAX)>time())throw new \RuntimeException('MAIN HTTPS certificate is expired or not yet valid');
         $names=array_map('trim',explode(',',(string)($certificate['extensions']['subjectAltName']??'')));
-        if(!in_array('IP Address:'.$ip,$names,true))throw new \RuntimeException('MAIN certificate must contain its public IP in subjectAltName');
+        if(filter_var($ip,FILTER_VALIDATE_IP)) {
+            if(!in_array('IP Address:'.$ip,$names,true))throw new \RuntimeException('MAIN certificate must contain its public IP in subjectAltName');
+        } else {
+            if(!filter_var($ip,FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME))throw new \RuntimeException('Invalid MAIN TLS hostname');
+            $matched=false;
+            foreach($names as $name)if(str_starts_with($name,'DNS:')) {
+                $dns=substr($name,4);
+                if(strcasecmp($dns,$ip)===0 || (str_starts_with($dns,'*.') && preg_match('~^[^.]+\.'.preg_quote(substr($dns,2),'~').'$~i',$ip)))$matched=true;
+            }
+            if(!$matched)throw new \RuntimeException('MAIN certificate must contain its hostname in subjectAltName');
+        }
+    }
+
+    public static function releasePlan(string $root): array {
+        $repository=json_decode((string)file_get_contents($root.'/deployment/repository.json'),true,512,JSON_THROW_ON_ERROR);
+        $version=(string)($repository['release']??'');
+        if(($repository['repository']??'')!=='mena50056/xcvm-independent'||!preg_match('/^v[0-9][A-Za-z0-9_.-]*$/D',$version))throw new \RuntimeException('Invalid fresh installer release pin');
+        $result=['version'=>$version];
+        if(is_file($root.'/release.json')) {
+            $metadata=json_decode((string)file_get_contents($root.'/release.json'),true,512,JSON_THROW_ON_ERROR);
+            $package=$metadata['node_package']??null;
+            if(is_array($package)&&($package['version']??'')===$version) {
+                $path=$root.'/deployment/node-package.tar.gz';
+                if(($package['path']??'')!=='deployment/node-package.tar.gz'||!is_file($path)||is_link($path)||!is_readable($path)||!preg_match('/^[a-f0-9]{64}$/D',(string)($package['sha256']??''))||!hash_equals($package['sha256'],hash_file('sha256',$path)))throw new \RuntimeException('Bundled node package checksum mismatch');
+                $result+=['package'=>$path,'sha256'=>$package['sha256']];
+            }
+        }
+        return $result;
     }
 
     public static function issueEnrollment(int $sid,array $keys,array $main,string $mainUrl): array {

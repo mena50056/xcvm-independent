@@ -1,15 +1,18 @@
 """Build an allowlisted source checkout and separate MAIN/node release assets."""
 import argparse
 import hashlib
+import gzip
+import contextlib
 import io
 import json
 import pathlib
 import re
 import shutil
+import subprocess
 import tarfile
 
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
-FORBIDDEN_PARTS = {'private', '.runtime-state', '.test-state', '.git', 'node_modules', '__pycache__', '.cache'}
+FORBIDDEN_PARTS = {'private', '.runtime-state', '.test-state', '.tmp', '.git', 'node_modules', '__pycache__', '.cache'}
 FORBIDDEN_SUFFIXES = {'.log', '.enc', '.key', '.pem', '.sqlite', '.pyc'}
 
 
@@ -21,17 +24,27 @@ def add(archive, name, data, executable=False):
     archive.addfile(item, io.BytesIO(data))
 
 
+@contextlib.contextmanager
+def release_archive(path):
+    with path.open('wb') as raw:
+        with gzip.GzipFile(filename='', mode='wb', compresslevel=3, fileobj=raw, mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode='w') as archive:
+                yield archive
+
+
 def copy_source(destination):
     if destination.exists():
         raise ValueError('Build destination already exists; choose a new directory')
     destination.mkdir(parents=True)
-    for top in ['runtime', 'deployment', 'panel/src', 'panel/docs', 'native/fanout']:
+    for top in ['runtime', 'deployment', 'panel/src', 'panel/docs', 'native/fanout', 'tests', 'panel/tests']:
         for path in sorted((PROJECT / top).rglob('*')):
             rel = path.relative_to(PROJECT)
             parts = rel.parts
             if not path.is_file() or path.is_symlink() or set(parts) & FORBIDDEN_PARTS:
                 continue
             if path.suffix.lower() in FORBIDDEN_SUFFIXES:
+                continue
+            if path.name.endswith(('.phar', '.tar.gz', '.zip', '.sqlite-journal')):
                 continue
             if top == 'runtime' and path.name in ('test-source.py', 'hls-producer.py'):
                 continue
@@ -52,11 +65,6 @@ def copy_source(destination):
     workflow = destination / '.github/workflows/verify.yml'
     workflow.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(PROJECT / '.github/workflows/verify.yml', workflow)
-    # Only standalone tests with generated local fixtures are exported.
-    for filename in ['core.php', 'cluster-nodes.php', 'deployment-policy.php', 'lb-install-guards.php', 'vendor-disconnect.php', 'proxy-profiles.php', 'proxy-monitor.php', 'proxy-monitor-http.py', 'admin-sessions.php', 'run.sh']:
-        target = destination / 'tests' / filename
-        target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(PROJECT / 'tests' / filename, target)
     return destination
 
 
@@ -88,7 +96,10 @@ def runtime_files(php_archive, tools_archive):
 
 
 def build(source, output, php_archive, tools_archive, version, native_agent=None):
-    repository = json.loads((source / 'deployment/repository.json').read_text())['repository']
+    configuration = json.loads((source / 'deployment/repository.json').read_text())
+    repository = configuration['repository']
+    if configuration.get('release', version) != version:
+        raise ValueError('Fresh release version must match deployment/repository.json')
     output.mkdir(parents=True, exist_ok=True)
     runtime = runtime_files(php_archive, tools_archive)
     if native_agent is not None:
@@ -97,12 +108,29 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
     if hashlib.sha256(runtime['panel/src/bin/xc_agent/xc_agent']).hexdigest() != native_manifest['binary_sha256']:
         raise ValueError('The bundled agent must match the tested native-agent manifest')
 
-    sums = []
-    for role in ['main', 'node']:
+    required_extensions = {'igbinary.so', 'redis.so', 'ssh2.so', 'maxminddb.so', 'opcache.so'}
+    if not required_extensions <= {pathlib.PurePosixPath(name).name for name in runtime}:
+        raise ValueError('PHP runtime is missing a required Horus extension')
+    try:
+        revision = subprocess.check_output(['git', '-C', str(PROJECT), 'rev-parse', 'HEAD'], stderr=subprocess.DEVNULL, text=True).strip()
+        if subprocess.check_output(['git', '-C', str(PROJECT), 'status', '--porcelain'], text=True).strip():
+            revision = None
+    except subprocess.CalledProcessError:
+        revision = None
+    node_package = None
+    source_hash = hashlib.sha256()
+    for file in sorted(source.rglob('*')):
+        if file.is_file():
+            source_hash.update(file.relative_to(source).as_posix().encode() + b'\0' + hashlib.sha256(file.read_bytes()).digest())
+    for role in ['node', 'main']:
         filename = f'xcvm-independent-{role}-linux-amd64.tar.gz'
         target = output / filename
-        with tarfile.open(target, 'w:gz', compresslevel=3) as archive:
-            add(archive, 'release.json', json.dumps({'role': role, 'version': version, 'repository': repository, 'platform': 'ubuntu-22.04-amd64', 'experimental': True}).encode())
+        with release_archive(target) as archive:
+            binaries = {name: hashlib.sha256(data).hexdigest() for name, data in runtime.items() if role == 'main' or '/bin/php/' not in name}
+            metadata = {'schema': 2, 'role': role, 'version': version, 'repository': repository, 'platform': 'ubuntu-22.04-amd64', 'experimental': True, 'source_commit': revision, 'source_sha256': source_hash.hexdigest(), 'runtime_sha256': binaries}
+            if role == 'main':
+                metadata['node_package'] = node_package
+            add(archive, 'release.json', json.dumps(metadata, sort_keys=True).encode())
             for file in sorted(source.rglob('*')):
                 if not file.is_file():
                     continue
@@ -116,16 +144,20 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
                 if role == 'node' and '/bin/php/' in name:
                     continue
                 add(archive, name, data, '/bin/' in name or name.endswith(('.so', '.sh')))
+            if role == 'main':
+                add(archive, node_package['path'], (output / node_package['asset']).read_bytes())
         h=hashlib.sha256()
         with target.open('rb') as stream:
             while chunk := stream.read(1024*1024):
                 h.update(chunk)
         digest=h.hexdigest()
-        sums.append(digest + '  ' + filename)
-    (output / 'SHA256SUMS').write_text('\n'.join(sums) + '\n')
+        if role == 'node':
+            node_package = {'path': 'deployment/node-package.tar.gz', 'asset': filename, 'version': version, 'sha256': digest}
     # Bootstrap utilities are usable without fetching any vendor installer.
-    for name in ['install.py', 'fetch_release.py']:
+    for name in ['install.py', 'fetch_release.py', 'bootstrap-main-ip.sh']:
         shutil.copyfile(source / 'deployment' / name, output / name)
+    files = sorted(path for path in output.iterdir() if path.is_file() and path.name != 'SHA256SUMS')
+    (output / 'SHA256SUMS').write_text(''.join(hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + path.name + '\n' for path in files))
 
 
 def main():
@@ -135,7 +167,7 @@ def main():
     p.add_argument('--php-runtime', type=pathlib.Path, required=True)
     p.add_argument('--go-runtime', type=pathlib.Path, required=True)
     p.add_argument('--native-agent', type=pathlib.Path, help='Use the tested agent binary pinned in native-agent.json')
-    p.add_argument('--version', default='v0.1.0-lab.4')
+    p.add_argument('--version', required=True)
     a = p.parse_args()
     if not re.fullmatch(r'v[0-9][A-Za-z0-9_.-]*', a.version):
         raise SystemExit('Invalid version')

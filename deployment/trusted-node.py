@@ -15,24 +15,14 @@ import tarfile
 import urllib.request
 import uuid
 from fetch_release import fetch_release
-from install import validate_archive
+from install import validate_archive, validate_runtime, check_fresh_host
 
 ROOT = pathlib.Path('/opt/horus_xc')
 WORK = pathlib.Path(__file__).resolve().parent
 
 
-def fresh_host():
-    if os.geteuid() != 0:
-        raise ValueError('Root is required')
-    release = pathlib.Path('/etc/os-release').read_text()
-    if 'ID=ubuntu' not in release or 'VERSION_ID="22.04"' not in release:
-        raise ValueError('Ubuntu 22.04 is required')
-    for path in [ROOT, pathlib.Path('/opt/xcvm-independent-lab'), pathlib.Path('/home/horus_xc'), pathlib.Path('/home/xc_vm'), pathlib.Path('/home/xtreamcodes'), pathlib.Path('/home/xui')]:
-        if path.exists() or path.is_symlink():
-            raise ValueError('Existing panel refused: ' + str(path))
-    listeners = subprocess.check_output(['ss', '-H', '-lnt', '( sport = :80 or sport = :443 or sport = :8080 or sport = :18080 )'], text=True)
-    if listeners.strip():
-        raise ValueError('Required node ports are already occupied')
+def fresh_host(address=None):
+    check_fresh_host(ROOT, 'node', address)
 
 
 def verify_main(plan, certificate):
@@ -43,7 +33,10 @@ def verify_main(plan, certificate):
     context = ssl.create_default_context()
     context.load_verify_locations(cafile=str(certificate))
     # check_hostname=True and CERT_REQUIRED are deliberately retained.
-    with urllib.request.urlopen('https://' + plan['main_ip'] + ':' + str(port) + '/horus_xc/login', context=context, timeout=20) as response:
+    host = plan.get('main_host') or plan['main_ip']
+    if not re.fullmatch(r'[A-Za-z0-9.-]+', host):
+        raise ValueError('Invalid MAIN TLS hostname')
+    with urllib.request.urlopen('https://' + host + ':' + str(port) + '/horus_xc/login', context=context, timeout=20) as response:
         if response.status != 200:
             raise ValueError('MAIN login endpoint is not healthy')
 
@@ -64,6 +57,9 @@ def install_native_agent(payload):
         raise ValueError('Unexpected native agent source')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+', manifest['tag']):
         raise ValueError('Invalid native agent release tag')
+    target = payload / 'panel/src/bin/xc_agent/xc_agent'
+    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == manifest['binary_sha256']:
+        return
     url = 'https://github.com/' + manifest['repository'] + '/releases/download/' + manifest['tag'] + '/' + manifest['asset']
     with urllib.request.urlopen(url, timeout=60) as response:
         data = response.read(16 * 1024 * 1024 + 1)
@@ -73,7 +69,6 @@ def install_native_agent(payload):
         binary = archive.read(32 * 1024 * 1024 + 1)
     if len(binary) > 32 * 1024 * 1024 or hashlib.sha256(binary).hexdigest() != manifest['binary_sha256']:
         raise ValueError('Native agent binary checksum mismatch')
-    target = payload / 'panel/src/bin/xc_agent/xc_agent'
     target.write_bytes(binary)
     target.chmod(0o755)
 
@@ -84,16 +79,22 @@ def main():
     ipaddress.IPv4Address(plan['server_ip'])
     if plan['server_ip'] == plan['main_ip']:
         raise ValueError('Cannot install a load balancer on MAIN')
-    fresh_host()
+    fresh_host(plan['server_ip'])
     if sys.argv[1] == 'prepare':
         verify_main(plan, WORK / 'main.crt')
-        package = fetch_release('mena50056/xcvm-independent', plan['version'], 'node', None, WORK)
+        if plan.get('package_sha256'):
+            package = WORK / 'node-package.tar.gz'
+            if not package.is_file() or package.is_symlink() or not re.fullmatch(r'[a-f0-9]{64}', plan['package_sha256']) or hashlib.sha256(package.read_bytes()).hexdigest() != plan['package_sha256']:
+                raise ValueError('Transferred node package checksum mismatch')
+        else:
+            package = fetch_release('mena50056/xcvm-independent', plan['version'], 'node', None, WORK)
         payload = WORK / 'payload'
         payload.mkdir(mode=0o700)
         with tarfile.open(package) as archive:
             metadata = json.load(archive.extractfile('release.json'))
             if metadata['role'] != 'node' or metadata['version'] != plan['version'] or metadata['repository'] != 'mena50056/xcvm-independent':
                 raise ValueError('Unexpected node package metadata')
+            validate_runtime(archive, metadata)
             extract(archive, payload)
         install_native_agent(payload)
         result = subprocess.run([str(payload / 'panel/src/bin/xc_agent/xc_agent'), 'keygen', '-uuid', str(uuid.uuid4()), '-state', str(WORK / 'agent.json')], check=True, capture_output=True, text=True)

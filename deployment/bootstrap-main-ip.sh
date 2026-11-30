@@ -30,8 +30,8 @@ fi
 for path in /etc/systemd/system/xcvm-independent-lab.service /etc/systemd/system/xcvm-independent-agent.service /etc/systemd/system/xc_vm.service /etc/systemd/system/xui.service /etc/init.d/xc_vm /etc/init.d/xtreamcodes; do
   [[ ! -e "$path" && ! -L "$path" ]] || stop "Existing panel service found: $path"
 done
-listeners=$(ss -H -lnt '( sport = :80 or sport = :443 or sport = :18080 or sport = :8080 )')
-[[ -z "$listeners" ]] || stop 'A web/panel port is occupied (80, 443, 8080 or 18080)'
+listeners=$(ss -H -lnt '( sport = :80 or sport = :443 or sport = :18080 or sport = :8080 or sport = :3306 or sport = :6379 )')
+[[ -z "$listeners" ]] || stop 'A web/panel/database/cache port is occupied (80, 443, 8080, 18080, 3306 or 6379)'
 # Resolve only public addresses actually assigned to this host; no lookup service.
 if [[ -z "$SERVER_IP" ]]; then
   SERVER_IP=$(python3 - <<'PYIP'
@@ -58,6 +58,10 @@ fi
 for octet in ${SERVER_IP//./ }; do
   (( 10#$octet <= 255 )) || stop 'Invalid IPv4 address'
 done
+python3 - "$SERVER_IP" <<'PYPUBLIC' || stop 'The default MAIN installer requires an assigned public IPv4'
+import ipaddress,sys
+if not ipaddress.IPv4Address(sys.argv[1]).is_global:raise SystemExit(1)
+PYPUBLIC
 ip -o -4 addr show | awk '{split($4,a,"/"); print a[1]}' | grep -Fxq "$SERVER_IP" || stop 'Requested IP is not assigned to this server'
 echo "Selected MAIN IPv4: $SERVER_IP"
 if [[ "$CHECK_ONLY" == 1 ]]; then echo 'PASS: read-only fresh-host checks'; exit 0; fi
@@ -83,13 +87,13 @@ DPkg::Lock::Timeout "180";
 DPkg::Options { "--force-confdef"; "--force-confold"; };
 APT
 export APT_CONFIG="$work/apt.conf"
-apt-get update
+apt-get -o APT::Update::Error-Mode=any update
 apt-get install -y git python3 ca-certificates
-git -c credential.helper= -c core.askPass=/bin/false clone --depth 1 --branch installer-public-v12 \
+git -c credential.helper= -c core.askPass=/bin/false clone --depth 1 --branch installer-public-v13 \
   https://github.com/mena50056/xcvm-independent.git "$work/source"
-args=(--role main --repository mena50056/xcvm-independent --tag v0.1.0-lab.11 --server-ip "$SERVER_IP" --admin-user admin)
+version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release"])' "$work/source/deployment/repository.json")
+args=(--role main --repository mena50056/xcvm-independent --tag "$version" --server-ip "$SERVER_IP" --admin-user admin)
 python3 "$work/source/deployment/install.py" "${args[@]}"
-python3 "$work/source/deployment/enable_updates.py"
 # Allow nginx's supplemental xcvm_lab group to reach the fanout socket only.
 # The separate .runtime-state directory and local keys remain private.
 for path in /opt/horus_xc/panel /opt/horus_xc/panel/src /opt/horus_xc/panel/src/bin /opt/horus_xc/panel/src/bin/xc_fanout /opt/horus_xc/panel/src/bin/xc_fanout/sockets; do
@@ -108,9 +112,11 @@ for attempt in range(20):
         print('PASS local MAIN login endpoint: HTTP 200')
         root=pathlib.Path('/opt/horus_xc')
         options=json.loads((root/'installed.json').read_text())
-        assert options['version']=='v0.1.0-lab.4'
+        release=json.loads((root/'release.json').read_text())
+        assert options['version']==release['version']
         ip=sys.argv[1]
-        context=ssl.create_default_context(cafile=str(root/'tls/server.crt'))
+        context=ssl.create_default_context()
+        context.load_verify_locations(cafile=str(root/'tls/server.crt'))
         with urllib.request.urlopen('https://'+ip+'/horus_xc/login',context=context,timeout=5) as response:
             assert response.status==200
         manifest=json.loads((root/'deployment/native-agent.json').read_text())

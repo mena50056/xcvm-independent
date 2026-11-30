@@ -8,7 +8,7 @@ use XcVm\Domain\Cluster\{EnrolmentService,LeaseService};
 set_exception_handler(static function(Throwable $e):void{fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);});
 $o=getopt('', ['public-keys:','server-ip:','hostname:','main-url:','output:']);
 foreach(['public-keys','server-ip','main-url','output'] as $key)if(empty($o[$key]))throw new RuntimeException('Missing --'.$key);
-if(!filter_var($o['server-ip'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4) || $o['server-ip']==='45.32.223.254')throw new RuntimeException('Invalid or excluded node address');
+if(!filter_var($o['server-ip'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))throw new RuntimeException('Invalid node address');
 if(parse_url($o['main-url'],PHP_URL_SCHEME)!=='https' || !str_ends_with($o['main-url'],'/cluster/v1/'))throw new RuntimeException('Expected trusted HTTPS MAIN URL ending /cluster/v1/');
 if(file_exists($o['output']))throw new RuntimeException('Existing output refused');
 $k=json_decode(file_get_contents($o['public-keys']),true,512,JSON_THROW_ON_ERROR);
@@ -17,7 +17,7 @@ foreach(['sign_pub','box_pub','eph_pub'] as $key)if(preg_match('/^[0-9a-f]{64}$/
 XC_Bootstrap::boot(XC_Bootstrap::CONTEXT_CLI);$pdo=XC_VM::db_connect();
 $q=$pdo->prepare('SELECT id FROM servers WHERE server_ip=?');$q->execute([$o['server-ip']]);
 if($q->fetchColumn())throw new RuntimeException('Existing node address refused');
-$pdo->prepare("INSERT INTO servers (server_name,server_ip,is_main,enabled,serve_only,http_broadcast_port,https_broadcast_port,enable_https,status,server_type) VALUES (?, ?,0,1,1,8080,443,1,1,0)")->execute(['Independent node '.$o['server-ip'],$o['server-ip']]);
+$pdo->prepare("INSERT INTO servers (server_name,server_ip,is_main,enabled,serve_only,http_broadcast_port,https_broadcast_port,enable_https,status,server_type) VALUES (?, ?,0,1,1,80,443,1,1,0)")->execute(['Horus LB '.$o['server-ip'],$o['server-ip']]);
 $sid=(int)$pdo->lastInsertId();
 if(!empty($o['hostname'])){
     if(!\XcVm\Core\Cluster\ClusterSettings::validHostname($o['hostname']))throw new RuntimeException('Invalid node hostname');

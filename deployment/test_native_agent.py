@@ -43,6 +43,11 @@ class NativeAgentInstall(unittest.TestCase):
         self.assertEqual(self.binary, self.target.read_bytes())
         self.assertEqual('https://github.com/mena50056/xcvm-independent/releases/download/native-controls-v1/xc_agent-linux-amd64.gz', fetch.call_args.args[0])
 
+    def test_matching_bundled_agent_needs_no_second_download(self):
+        self.target.write_bytes(self.binary)
+        fetch = self.install()
+        fetch.assert_not_called()
+
     def test_corrupt_download_is_refused_before_replacement(self):
         with self.assertRaisesRegex(ValueError, 'download checksum'):
             self.install(self.compressed + b'tampered')
