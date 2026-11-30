@@ -1,10 +1,12 @@
 """Apply the independent LB-button adapter to an existing independent MAIN only."""
 import argparse
+import configparser
 import hashlib
 import json
 import os
 import pathlib
 import pwd
+import re
 import shutil
 import subprocess
 import tempfile
@@ -23,6 +25,35 @@ FILES=[
 ]
 
 
+def signal_unit(root, units=pathlib.Path('/etc/systemd/system')):
+    """Preserve a valid existing consumer, including its newer boot recovery policy."""
+    unit=units/'xcvm-independent-signals.service'
+    command=f'{root}/panel/src/bin/php/bin/php -c {root}/php.ini {root}/panel/src/console.php signals'
+    if unit.exists():
+        current=configparser.ConfigParser(interpolation=None,strict=False)
+        current.read_string(unit.read_text())
+        if current.get('Service','User',fallback='')!='xcvm_lab' or current.get('Service','ExecStart',fallback='')!=command:
+            raise ValueError('Unexpected existing MAIN signal service')
+        return False
+    unit.write_text(f'''[Unit]
+Description=Horus MAIN cache signal consumer
+After=network-online.target mariadb.service redis-server.service nginx.service xcvm-independent-lab.service
+[Service]
+User=xcvm_lab
+Group=xcvm_lab
+Environment=XCVM_LAB_STATE={root}/.runtime-state/main
+Environment=PHP_INI_SCAN_DIR=
+ExecStart={command}
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target
+''')
+    unit.chmod(0o644)
+    return True
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--source',type=pathlib.Path,help='Use an already downloaded, pinned source checkout')
@@ -34,7 +65,11 @@ def main():
     os.umask(0o077)
     account=pwd.getpwnam('xcvm_lab')
     backup=pathlib.Path(tempfile.mkdtemp(prefix='xcvm-lb-button-backup-',dir='/root'))
-    base='https://raw.githubusercontent.com/mena50056/xcvm-independent/independent-lb-button-v4/'
+    configuration=json.loads((args.source/'deployment/repository.json' if args.source else pathlib.Path(__file__).with_name('repository.json')).read_text())
+    revision=configuration['installer_ref']
+    if configuration['repository']!='mena50056/xcvm-independent' or not re.fullmatch(r'[A-Za-z0-9_.-]+',revision):
+        raise ValueError('Invalid pinned installer source')
+    base='https://raw.githubusercontent.com/mena50056/xcvm-independent/'+revision+'/'
     def read(name):
         if args.source:return (args.source/name).read_bytes()
         with urllib.request.urlopen(base+name,timeout=30) as response:return response.read()
@@ -59,19 +94,13 @@ def main():
             stage=staged[name];os.chown(stage,account.pw_uid,account.pw_gid);stage.chmod(0o644)
             stage.replace(ROOT/name)
         # MAIN must consume cache signals from the node's authenticated events.
-        monitor=pathlib.Path('/etc/systemd/system/xcvm-independent-monitor.service').read_text()
-        if 'User=xcvm_lab' not in monitor:raise ValueError('Unexpected MAIN monitor service')
-        signals=monitor.replace('xcvm-independent-monitor','xcvm-independent-signals').replace(str(ROOT/'runtime/monitor.php'),str(ROOT/'panel/src/console.php')+' signals')
-        if 'console.php signals' not in signals:raise ValueError('Cannot derive MAIN signal service')
-        unit=pathlib.Path('/etc/systemd/system/xcvm-independent-signals.service')
-        if unit.exists() and unit.read_text()!=signals:raise ValueError('Existing MAIN signal service differs')
-        unit.write_text(signals)
+        signal_unit(ROOT)
         subprocess.run(['systemctl','daemon-reload'],check=True)
         subprocess.run(['systemctl','enable','--now','xcvm-independent-signals'],check=True)
         subprocess.run(['systemctl','is-active','--quiet','xcvm-independent-signals'],check=True)
         with urllib.request.urlopen('http://127.0.0.1:18080/horus_xc/login',timeout=15) as response:
             if response.status!=200:raise RuntimeError('MAIN login health check failed')
-        (ROOT/'lb-button.json').write_text(json.dumps({'revision':'independent-lb-button-v4','installed_at':int(time.time()),'backup':str(backup)},indent=2))
+        (ROOT/'lb-button.json').write_text(json.dumps({'revision':revision,'installed_at':int(time.time()),'backup':str(backup)},indent=2))
         print('Independent LB button enabled; MAIN login HTTP 200. Backup: '+str(backup))
     except Exception:
         for name,saved in old.items():

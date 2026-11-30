@@ -55,6 +55,9 @@ python3 -c 'import subprocess,sys,urllib.request; u="https://raw.githubuserconte
 `fetch_release.py` و`bootstrap-main-ip.sh`.
 وتشمل الحزمة `xc_agent-linux-amd64.gz` المطابق لبصمة الوكيل في
 `deployment/native-agent.json`، مع دعم فحص المصادر على اللود دون PHP.
+الوكيل الحالي `0.16.0-independent.4` يدعم أيضًا المعاينة الداخلية وتوجيهها
+عبر البروكسي المربوط عند تفعيله، ويحافظ على عمليات البث المطابقة أثناء تحديث
+الوكيل. تُراجع الحزمة المدمجة وبصمتها مع MAIN قبل تنصيب أي لود جديد.
 
 ```sh
 python3 install.py --role main --tag v0.1.0-lab.12 \

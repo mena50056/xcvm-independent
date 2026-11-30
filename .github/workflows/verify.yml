@@ -105,6 +105,7 @@ jobs:
       - run: python3 tests/static-assets.py
       - run: python3 deployment/test_node_tls.py
       - run: python3 deployment/test_native_agent.py
+      - run: python3 deployment/test_installer_manifest.py
       - run: python3 -m compileall -q deployment
       - run: bash -n deployment/setup.sh
       - run: php -l deployment/provision-main.php && php -l deployment/enroll-node.php && php -l runtime/LocalCore.php
