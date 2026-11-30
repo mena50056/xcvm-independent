@@ -79,6 +79,9 @@ jobs:
       - run: sudo python3 -B deployment/test_proxy_runtime.py
       - run: sudo python3 -B deployment/test_proxy_monitor.py
       - run: python3 -B deployment/test_main_ip_tls.py
+      - run: sudo python3 deployment/proxy_nginx.py --root "$RUNNER_TEMP/horus-ip-nginx"
+      - run: HORUS_TEST_NEW_NGINX="$RUNNER_TEMP/horus-ip-nginx/bin/nginx" python3 deployment/test_proxy_ip_san.py
+      - run: sudo env HORUS_SYSTEMD_QA=1 HORUS_TEST_OLD_NGINX=/usr/sbin/nginx HORUS_TEST_NEW_NGINX="$RUNNER_TEMP/horus-ip-nginx/bin/nginx" python3 deployment/test_proxy_nginx_upgrade.py
       - run: python3 deployment/test_vendor_isolation.py
       - run: python3 deployment/test_horus_paths.py
       - run: python3 deployment/test_horus_home.py

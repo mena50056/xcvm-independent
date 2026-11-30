@@ -40,8 +40,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class ProxyApplier:
-    def __init__(self,root,nginx='/usr/sbin/nginx',systemd=True):
-        self.root=pathlib.Path(root);self.nginx=str(nginx);self.systemd=systemd
+    def __init__(self,root,nginx=None,systemd=True):
+        self.root=pathlib.Path(root);self.nginx=str(nginx or (self.root/'bin/nginx' if (self.root/'bin/nginx').is_file() else '/usr/sbin/nginx'));self.systemd=systemd
         self.root.mkdir(parents=True,exist_ok=True)
         self.root.chmod(0o755)
         for name in ['run','logs','tls']:(self.root/name).mkdir(exist_ok=True)
@@ -192,7 +192,7 @@ class ProxyApplier:
 
 
 class Agent:
-    def __init__(self,root,nginx='/usr/sbin/nginx',systemd=True):
+    def __init__(self,root,nginx=None,systemd=True):
         self.root=pathlib.Path(root);self.enrollment=json.loads((self.root/'enrollment.json').read_text());self.applier=ProxyApplier(root,nginx,systemd)
         if not self.enrollment['main_url'].startswith('https://'):raise ValueError('MAIN_REQUIRES_HTTPS')
         self.key=bytes.fromhex(self.enrollment['key']);self.error='';self.failed_revision='';self.attempted=0

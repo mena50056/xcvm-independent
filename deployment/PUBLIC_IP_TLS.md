@@ -13,6 +13,28 @@ The helper serves only the challenge directory over HTTP; other HTTP requests
 retain their existing HTTPS redirect. Existing custom Nginx certificate paths
 or an unrecognized redirect configuration are rejected for manual review.
 
+Existing proxies must run Nginx 1.31.7 or newer before MAIN switches to the public
+certificate: older Nginx verifies backend DNS names but does not support IP SAN
+identity verification. Fresh Horus proxy packages use the separately managed,
+checksum-pinned official Nginx binary through `proxy_nginx.py`; they do not start
+the distribution's default site. Keep `proxy_ssl_verify on`. An existing proxy
+can stage the binary without restarting its service; use Nginx's documented
+live executable upgrade and preserve service PID tracking while viewers drain.
+
+For an existing proxy whose old master runs `/usr/sbin/nginx`, stage and upgrade
+as root before activating MAIN's public certificate:
+
+```sh
+python3 /opt/horus_proxy/proxy_nginx.py --root /opt/horus_proxy
+python3 /opt/horus_proxy/proxy_nginx_upgrade.py --root /opt/horus_proxy
+```
+
+The upgrade helper verifies the current service PID and executable, backs up the
+distribution executable and any service override, validates the new binary,
+then uses USR2 and a systemd PID handoff. QUIT drains the old workers. The
+distribution binary is restored; the service and agent use the separate managed
+binary. No package maintainer scripts or default sites are executed by staging.
+
 Run as root, replacing the example IP with MAIN's public IPv4 address:
 
 ```sh

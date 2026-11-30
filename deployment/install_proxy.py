@@ -19,14 +19,16 @@ def main():
     policy=pathlib.Path('/usr/sbin/policy-rc.d');previous=policy.read_bytes() if policy.exists() else None;mode=policy.stat().st_mode&0o777 if policy.exists() else 0o755
     try:
         policy.write_text('#!/bin/sh\nexit 101\n');policy.chmod(0o755)
-        run('apt-get','update');run('apt-get','install','-y','nginx','openssl','ca-certificates','python3')
+        run('apt-get','update');run('apt-get','install','-y','nginx','openssl','ca-certificates','python3','libpcre2-8-0')
     finally:
         if previous is None:policy.unlink(missing_ok=True)
         else:policy.write_bytes(previous);policy.chmod(mode)
     run('systemctl','disable','--now','nginx.service')
     root.mkdir(mode=0o755,exist_ok=True)
-    for name in ['proxy_agent.py','proxy_config.py','proxy_ip_tls.py']:
+    for name in ['proxy_agent.py','proxy_config.py','proxy_ip_tls.py','proxy_nginx.py','proxy_nginx_upgrade.py']:
         shutil.copy2(source/name,root/name);(root/name).chmod(0o644)
+    from proxy_nginx import install
+    install(root)
     temporary=root/'enrollment.next';temporary.write_text(json.dumps(enrollment));temporary.chmod(0o600);temporary.replace(root/'enrollment.json')
     units={'horus-proxy-nginx.service':'''[Unit]
 Description=Horus streaming edge nginx
@@ -35,9 +37,9 @@ Wants=network-online.target
 [Service]
 Type=forking
 PIDFile=/opt/horus_proxy/run/nginx.pid
-ExecStartPre=/usr/sbin/nginx -t -c /opt/horus_proxy/nginx.conf
-ExecStart=/usr/sbin/nginx -c /opt/horus_proxy/nginx.conf
-ExecReload=/usr/sbin/nginx -t -c /opt/horus_proxy/nginx.conf
+ExecStartPre=/opt/horus_proxy/bin/nginx -t -c /opt/horus_proxy/nginx.conf
+ExecStart=/opt/horus_proxy/bin/nginx -c /opt/horus_proxy/nginx.conf
+ExecReload=/opt/horus_proxy/bin/nginx -t -c /opt/horus_proxy/nginx.conf
 ExecReload=/bin/kill -HUP $MAINPID
 ExecStop=/bin/kill -QUIT $MAINPID
 Restart=on-failure
