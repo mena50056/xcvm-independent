@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Horus graphical panel registry backup
+[Timer]
+OnCalendar=*-*-* 03:17:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=horus-ui-registry-backup.service
+[Install]
+WantedBy=timers.target

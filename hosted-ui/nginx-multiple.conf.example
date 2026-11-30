@@ -1,0 +1,17 @@
+# A separate UI server's existing, verified TLS virtual host.
+# Generate each prefix/socket fragment with deployment/setup_hosted_panel.py.
+server {
+    listen 443 ssl;
+    server_name _;
+    ssl_certificate /etc/horus-ui/tls/fullchain.pem;
+    ssl_certificate_key /etc/horus-ui/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 1m;
+    gzip on;
+    gzip_vary on;
+    gzip_comp_level 4;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    include /etc/nginx/horus-ui-panels/*.conf;
+    location = / { default_type text/plain; return 200 "Horus graphical panel hosting. Open your assigned panel address.\n"; }
+    location / { return 404; }
+}

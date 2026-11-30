@@ -1,5 +1,9 @@
 # Independent Horus management interface — Streams pilot
 
+For multiple independent panels at `https://UI_IP/SER1/`, `/SER2/`, etc., use
+[the central registry and hosting guide](REGISTRY.md). It covers per-panel
+initial logins, subscription periods, pairing, account recovery and backups.
+
 This optional interface runs on the vendor's hosting. The complete MAIN,
 MySQL/Redis, content, load balancers, proxy and playback remain on the customer
 infrastructure. The UI host keeps hosted account password hashes, subscription

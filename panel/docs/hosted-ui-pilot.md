@@ -78,3 +78,22 @@ MAIN readiness returned 200 and the signed management bridge remained usable.
 records and business data remain in MAIN. It supports restoring local routing.
 `python3 tests/management-mode.py` covers safe defaults, paired-UI prerequisites,
 GUI closure, origin validation, restoration and independent MAIN health routing.
+
+## Independent IP prefixes and central vendor registry
+
+The next QA phase added `/SER1/`, `/SER2/` and `/SER3/` with a central private
+SQLite registry. Real HTTPS requests to separate PHP workers proved that login,
+logout, CSRF tokens, cookies and MAIN signing keys are scoped to the selected
+panel. Disabling one subscription left the other panel active. Registry checks
+verified unique initial admin passwords, encrypted MAIN secrets, logged password
+recovery and database/master-key backup/restore with session invalidation.
+
+Headless Chrome kept SER1 and SER2 open in one browser simultaneously. SER1
+managed the real isolated MAIN/LB; SER2 showed its independent pending-MAIN page.
+The prefixed interface fit 1440, 390 and 320-pixel viewports, and the lazy-loaded
+player continued playing real media from the QA LB. There were no JS exceptions.
+
+The deployment helper prepares separate worker users, Unix sockets, snapshots
+and a dedicated UI FPM master. It does not reload AI, MAIN or shared nginx.
+See `hosted-ui/REGISTRY.md` for the vendor-only CLI, initial credential receipts,
+subscription updates, recovery and private daily backup instructions.

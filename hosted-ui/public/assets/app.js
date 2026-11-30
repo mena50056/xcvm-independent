@@ -1,5 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const basePath = $('meta[name="horus-ui-base"]')?.content || '';
+if (basePath) document.title = `حورس — ${basePath.slice(1)} — إدارة البث`;
 const state = { csrf: '', page: 1, limit: 25, selected: new Set(), items: [], options: null, identity: null, catalogPage: 1, previewTimer: null, player: null, loading: false };
 const messages = { INVALID_LOGIN: 'بيانات الدخول غير صحيحة أو اشتراك الواجهة غير نشط.', LOGIN_RATE_LIMIT: 'محاولات دخول كثيرة. انتظر 15 دقيقة.', LOGIN_OR_SUBSCRIPTION_REQUIRED: 'انتهت الجلسة أو اشتراك الواجهة. سجّل الدخول مجددًا.', INVALID_CSRF: 'انتهت صلاحية الجلسة. حدّث الصفحة ثم حاول مجددًا.', MAIN_UNREACHABLE_CHECK_STATE_BEFORE_RETRY: 'تعذر الاتصال بالمين. راجع حالة القناة قبل تكرار الإجراء.', PERMISSION_DENIED: 'حساب الأدمن لا يملك صلاحية هذا الإجراء.', OPERATION_FORBIDDEN: 'هذا الإجراء غير مفعّل في رابط المين.', ACTOR_DISABLED: 'تم تعطيل حساب الأدمن المرتبط.', STREAM_CONTROL_FAILED: 'لم يؤكد السيرفر قبول أمر التشغيل. راجع اتصال اللود.', STREAM_SAVE_REJECTED: 'رفض المين حفظ الإعدادات. راجع المصدر وتوزيع السيرفرات.', SOURCE_REQUIRED: 'أضف مصدرًا واحدًا على الأقل.', INVALID_SOURCE: 'راجع روابط مصادر القناة.', IMPORT_MAX_200: 'الحد الأقصى 200 قناة في الدفعة.', PROBE_NO_MEDIA: 'لم يعثر السيرفر على صوت أو صورة في المصدر.', CATALOG_NOT_READY: 'دليل المصادر غير جاهز. اضغط تحديث الدليل ثم انتظر.', RESULT_UNCERTAIN_REVIEW_STATE: 'نتيجة الطلب غير مؤكدة. راجع القنوات قبل تكراره.' };
 function human(error) { return messages[error.message] || `تعذر إتمام العملية (${error.message}).`; }
@@ -8,7 +10,7 @@ function notify(text) { const dialog = $$('dialog[open]').at(-1); if (dialog) { 
 function element(tag, text, className) { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (className) n.className = className; return n; }
 async function api(path, data) {
   const options = data === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf }, body: JSON.stringify(data), cache: 'no-store' };
-  let response; try { response = await fetch(path, options); } catch { throw new Error('MAIN_UNREACHABLE_CHECK_STATE_BEFORE_RETRY'); }
+  let response; try { response = await fetch(basePath + path, options); } catch { throw new Error('MAIN_UNREACHABLE_CHECK_STATE_BEFORE_RETRY'); }
   let result; try { result = await response.json(); } catch { throw new Error('INVALID_SERVER_RESPONSE'); }
   if (!response.ok || !result.ok) { if (response.status === 401 && path !== '/api/login') showLogin(); throw new Error(result.error || 'REQUEST_FAILED'); }
   return result.data;
@@ -19,9 +21,12 @@ async function busy(button, action, target) {
   try { await action(); } catch (error) { if (target) target.textContent = human(error); else notify(human(error)); } finally { button.disabled = was; button.removeAttribute('aria-busy'); }
 }
 function capable(op) { return state.identity?.capabilities.includes(op); }
-function showLogin() { $$('#workspace dialog[open]').forEach(d => d.close()); $$('dialog[open]').forEach(d => d.close()); $('#workspace').hidden = true; $('#login-view').hidden = false; state.identity = null; }
-async function openWorkspace() {
-  const [identity, options, session] = await Promise.all([rpc('session.status'), rpc('streams.options'), api('/api/session')]);
+function showLogin() { $$('dialog[open]').forEach(d => d.close()); $('#workspace').hidden = true; $('#pending-view').hidden = true; $('#login-view').hidden = false; state.identity = null; }
+async function openWorkspace(initialSession) {
+  const session = initialSession || await api('/api/session');
+  if (!session.paired) { $('#login-view').hidden = true; $('#workspace').hidden = true; $('#pending-view').hidden = false; $('#pending-panel').textContent = session.panel || 'حورس'; $('#pending-expiry').textContent = `اشتراك الواجهة حتى ${new Date(session.expires * 1000).toLocaleDateString('ar-EG')}`; state.identity = null; return; }
+  const [identity, options] = await Promise.all([rpc('session.status'), rpc('streams.options')]);
+  $('#pending-view').hidden = true;
   state.identity = identity; state.options = options; $('#account-expiry').textContent = `اشتراك الواجهة حتى ${new Date(session.expires * 1000).toLocaleDateString('ar-EG')}`;
   $('#login-view').hidden = true; $('#workspace').hidden = false; $('#instance').textContent = state.identity.instance;
   $('#account-name').textContent = state.identity.name; $('#connection').textContent = '● متصل بالمين'; $('#connection').classList.add('green');
@@ -116,9 +121,10 @@ async function preview(item) {
   }; await tick();
 }
 let videoPromise;
-function videoLibrary() { return videoPromise ||= new Promise((resolve, reject) => { const css = element('link'); css.rel = 'stylesheet'; css.href = '/assets/video-js.min.css'; document.head.append(css); const js = element('script'); js.src = '/assets/video.min.js'; js.onload = resolve; js.onerror = () => reject(new Error('PLAYER_LOAD_FAILED')); document.head.append(js); }); }
+function videoLibrary() { return videoPromise ||= new Promise((resolve, reject) => { const css = element('link'); css.rel = 'stylesheet'; css.href = basePath + '/assets/video-js.min.css'; document.head.append(css); const js = element('script'); js.src = basePath + '/assets/video.min.js'; js.onload = resolve; js.onerror = () => reject(new Error('PLAYER_LOAD_FAILED')); document.head.append(js); }); }
 $('#login-form').addEventListener('submit', e => { e.preventDefault(); $('#login-error').textContent = ''; busy($('button', e.target), async () => { const result = await api('/api/login', { username: e.target.elements.username.value, password: e.target.elements.password.value }); e.target.elements.password.value = ''; state.csrf = result.csrf; await openWorkspace(); }, $('#login-error')); });
 $('#logout').addEventListener('click', () => busy($('#logout'), async () => { await api('/api/logout', {}); showLogin(); await boot(); }));
+$('#pending-logout').addEventListener('click', e => busy(e.currentTarget, async () => { await api('/api/logout', {}); showLogin(); await boot(); }));
 $('#refresh').addEventListener('click', e => busy(e.currentTarget, load));
 $('#filters').addEventListener('submit', e => { e.preventDefault(); state.page = 1; load().catch(error => notify(human(error))); });
 $('#prev').addEventListener('click', () => { state.page--; load().catch(error => notify(human(error))); }); $('#next').addEventListener('click', () => { state.page++; load().catch(error => notify(human(error))); });
@@ -148,5 +154,5 @@ $('#menu-toggle').addEventListener('click', () => { const open = !document.body.
 document.addEventListener('click', e => { if (document.body.classList.contains('menu-open') && !e.target.closest('aside') && !e.target.closest('#menu-toggle')) setMenu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { setMenu(false); $('#menu-toggle').focus(); } });
 setInterval(() => { if (state.identity && !document.hidden && !$('dialog[open]') && !state.selected.size) load().catch(() => { $('#connection').textContent = 'تعذر تحديث الحالة'; }); }, 20000);
-async function boot() { try { const session = await api('/api/session'); state.csrf = session.csrf; if (session.authenticated) { $('#account-expiry').textContent = `اشتراك الواجهة حتى ${new Date(session.expires * 1000).toLocaleDateString('ar-EG')}`; await openWorkspace(); } else showLogin(); } catch (error) { showLogin(); $('#login-error').textContent = human(error); } finally { $('#boot-loader').hidden = true; } }
+async function boot() { try { const session = await api('/api/session'); state.csrf = session.csrf; if (session.authenticated) await openWorkspace(session); else showLogin(); } catch (error) { showLogin(); $('#login-error').textContent = human(error); } finally { $('#boot-loader').hidden = true; } }
 boot();

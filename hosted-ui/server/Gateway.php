@@ -1,15 +1,19 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__,2).'/runtime/ConnectProtocol.php';
+require_once __DIR__.'/PanelPath.php';
 
 /** Vendor-side session gateway. Holds UI accounts and a scoped MAIN link; no business database. */
 final class HorusHostedGateway {
     private array $config;
     private string $state;
+    private string $base;
     public function __construct() {
         $this->state=(string)getenv('HORUS_UI_STATE');
         if(!$this->state)throw new HorusConnectError(503,'UI_NOT_CONFIGURED');
         $this->config=HorusConnectProtocol::load($this->state.'/config.json');
+        $this->base=HorusPanelPath::configured();
+        if($this->base!==($this->config['base_path']??''))throw new HorusConnectError(503,'PANEL_ROUTE_MISMATCH');
         if(!preg_match('~^https://[^/]+$~D',(string)($this->config['origin']??'')))throw new HorusConnectError(503,'HTTPS_ORIGIN_REQUIRED');
     }
     public function run(string $path): void {
@@ -21,12 +25,12 @@ final class HorusHostedGateway {
         if(!$secure)throw new HorusConnectError(400,'HTTPS_REQUIRED');
         HorusConnectProtocol::directory($this->state.'/sessions');session_save_path($this->state.'/sessions');
         ini_set('session.use_strict_mode','1');ini_set('session.use_only_cookies','1');
-        session_name('__Host-horus_ui');session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);session_start();
+        session_name(HorusPanelPath::cookieName($this->base));session_set_cookie_params(['lifetime'=>0,'path'=>$this->base.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);session_start();
         $now=time();if(($_SESSION['seen']??0)<$now-1800||($_SESSION['created']??0)<$now-28800){$_SESSION=[];session_regenerate_id(true);$_SESSION['created']=$now;}
         $_SESSION['seen']=$now;$_SESSION['csrf']??=bin2hex(random_bytes(24));
         $method=$_SERVER['REQUEST_METHOD']??'';
         if($method==='GET'&&$path==='/api/session'){
-            $account=$this->account(false);$this->respond(['authenticated'=>(bool)$account,'csrf'=>$_SESSION['csrf'],'username'=>$account?$_SESSION['username']:null,'expires'=>$account['expires']??null]);return;
+            $account=$this->account(false);$paired=$account&&!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id']);$this->respond(['authenticated'=>(bool)$account,'csrf'=>$_SESSION['csrf'],'username'=>$account?$_SESSION['username']:null,'expires'=>$account['expires']??null,'paired'=>(bool)$paired,'panel'=>ltrim($this->base,'/')]);return;
         }
         if($method!=='POST')throw new HorusConnectError(405,'POST_REQUIRED');
         if(($_SERVER['HTTP_ORIGIN']??'')!==$this->config['origin']||!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))throw new HorusConnectError(403,'INVALID_CSRF');
@@ -36,7 +40,7 @@ final class HorusHostedGateway {
         try{$data=json_decode($raw,true,24,JSON_THROW_ON_ERROR);}catch(JsonException){throw new HorusConnectError(400,'INVALID_JSON');}
         if(!is_array($data))throw new HorusConnectError(400,'INVALID_REQUEST');
         if($path==='/api/login'){$this->login($data,$ip);$this->respond(['authenticated'=>true,'csrf'=>$_SESSION['csrf']]);return;}
-        if($path==='/api/logout'){$_SESSION=[];session_destroy();setcookie('__Host-horus_ui','',['expires'=>1,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);$this->respond(['authenticated'=>false]);return;}
+        if($path==='/api/logout'){$_SESSION=[];session_destroy();setcookie(HorusPanelPath::cookieName($this->base),'',['expires'=>1,'path'=>$this->base.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);$this->respond(['authenticated'=>false]);return;}
         if($path!=='/api/rpc')throw new HorusConnectError(404,'NOT_FOUND');
         $account=$this->account(true);$request=HorusConnectProtocol::request($raw);HorusConnectProtocol::authorize($account,$request['operation']);
         // Release the session lock before network I/O so a probe never blocks listing/logout.
@@ -44,7 +48,7 @@ final class HorusHostedGateway {
     }
     private function account(bool $required): ?array {
         $accounts=HorusConnectProtocol::load($this->state.'/accounts.json');$name=$_SESSION['username']??'';$account=$accounts[$name]??null;
-        if(!$account||empty($account['enabled'])||(int)($account['expires']??0)<=time()||!hash_equals((string)($account['session_version']??''),(string)($_SESSION['version']??'invalid'))){if($required)throw new HorusConnectError(401,'LOGIN_OR_SUBSCRIPTION_REQUIRED');return null;}
+        if(!$account||empty($account['enabled'])||(int)($account['starts']??0)>time()||(int)($account['expires']??0)<=time()||!hash_equals((string)($account['session_version']??''),(string)($_SESSION['version']??'invalid'))){if($required)throw new HorusConnectError(401,'LOGIN_OR_SUBSCRIPTION_REQUIRED');return null;}
         return $account;
     }
     private function login(array $data,string $ip): void {
@@ -60,7 +64,7 @@ final class HorusHostedGateway {
             $accounts=HorusConnectProtocol::load($this->state.'/accounts.json');$account=$accounts[$name]??[];
             $hash=$account['password_hash']??'$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
             $valid=password_verify($password,$hash);
-            if(!$valid||empty($account['enabled'])||($account['expires']??0)<=time())throw new HorusConnectError(401,'INVALID_LOGIN');
+            if(!$valid||empty($account['enabled'])||($account['starts']??0)>time()||($account['expires']??0)<=time())throw new HorusConnectError(401,'INVALID_LOGIN');
             session_regenerate_id(true);$_SESSION=['username'=>$name,'version'=>$account['session_version'],'created'=>time(),'seen'=>time(),'csrf'=>bin2hex(random_bytes(24))];
         }finally{flock($lock,LOCK_UN);fclose($lock);}
     }
