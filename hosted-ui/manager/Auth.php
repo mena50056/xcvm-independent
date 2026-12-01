@@ -28,7 +28,9 @@ final class Auth {
         try{return $work();}finally{flock($lock,LOCK_UN);fclose($lock);}
     }
     private function rate(string $purpose,callable $check): bool {
-        $dir=$this->state.'/limits';Common::directory($dir);$path=$dir.'/'.hash('sha256',$purpose.':'.($_SERVER['REMOTE_ADDR']??'')).'.json';$lock=fopen($path.'.lock','c');chmod($path.'.lock',0600);flock($lock,LOCK_EX);
+        // Factor guesses are bounded across the entire owner account, including different IPs.
+        $scope=$purpose==='factor'?'platform-owner':($_SERVER['REMOTE_ADDR']??'');
+        $dir=$this->state.'/limits';Common::directory($dir);$path=$dir.'/'.hash('sha256',$purpose.':'.$scope).'.json';$lock=fopen($path.'.lock','c');chmod($path.'.lock',0600);flock($lock,LOCK_EX);
         try{$r=is_file($path)?Common::read($path,8192):['since'=>time(),'failures'=>0];if($r['since']<time()-900)$r=['since'=>time(),'failures'=>0];if($r['failures']>=10)throw new \HorusConnectError(429,'LOGIN_RATE_LIMIT');$ok=(bool)$check();if($ok){if(is_file($path))unlink($path);}else{$r['failures']++;Common::write($path,$r);}return $ok;}
         finally{flock($lock,LOCK_UN);fclose($lock);}
     }

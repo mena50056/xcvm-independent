@@ -77,6 +77,8 @@ HMAC-SHA1, 30-second steps and a one-step clock window. Accepted time steps cann
 be reused, including across browsers or processes. Keep the GUI host clock synced.
 Password-only authentication then creates a five-minute verification challenge,
 with no access to panel data, receipts, security settings or the worker queue.
+Second-factor failures are limited across the owner account to ten per fifteen
+minutes; changing IP or repeating a successful password step does not reset it.
 
 Ten random 80-bit recovery codes are displayed once, with copy/download support.
 Each code is accepted once, **after the password**. Only hashes are persisted.

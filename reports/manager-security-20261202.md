@@ -33,8 +33,8 @@ Passed with the full GUI PHP 8.3 profile:
   no password-only access, recovery replacement, single/all/current revocation,
   password/MFA rotation, server-side expiry, legacy-session rejection, cancelled
   enrollment and expired challenges. Concurrent workers accept exactly one of
-  two requests using the same recovery code. Password retries do not reset the
-  factor throttle.
+  two requests using the same recovery code. Password retries and IP changes do
+  not reset the owner-wide factor throttle.
 - `python3 tests/manager-recovery.py`: real root CLI in a disposable tree,
   preserved MFA on password reset, explicit break-glass validation and private
   receipt/account permissions; no service or OS-account changes.

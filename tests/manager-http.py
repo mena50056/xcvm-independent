@@ -10,7 +10,8 @@ class OwnerHTTP(unittest.TestCase):
         cls.origin='https://127.0.0.1:'+str(cls.port);cls.password='owner-http-test-password-123';cls.cookies={}
         init="require "+repr(str(ROOT/'hosted-ui/manager/Store.php'))+";$web="+repr(str(cls.web))+";$store=new \\Horus\\Manager\\Store("+repr(str(cls.work/'worker'))+");\\Horus\\Manager\\Common::write($web.'/owner.json',['username'=>'owner','password_hash'=>password_hash('"+cls.password+"',PASSWORD_DEFAULT),'enabled'=>true,'version'=>bin2hex(random_bytes(16))]);\\Horus\\Manager\\Common::write($web.'/control.json',['origin'=>'"+cls.origin+"','base_path'=>'/manager','request_key'=>bin2hex(random_bytes(32)),'worker_public'=>$store->publicKey()]);"
         subprocess.run(['php','-r',init],check=True,capture_output=True)
-        router=cls.work/'router.php';router.write_text("<?php $_SERVER['HTTPS']='on';require "+repr(str(ROOT/'hosted-ui/manager/router.php'))+";")
+        # Loopback fixture only: simulate independent client networks without trusting proxy headers in production.
+        router=cls.work/'router.php';router.write_text("<?php $_SERVER['HTTPS']='on';if(isset($_SERVER['HTTP_X_FIXTURE_IP']))$_SERVER['REMOTE_ADDR']=$_SERVER['HTTP_X_FIXTURE_IP'];require "+repr(str(ROOT/'hosted-ui/manager/router.php'))+";")
         env=dict(os.environ,HORUS_MANAGER_STATE=str(cls.web),HORUS_MANAGER_BASE='/manager',PHP_CLI_SERVER_WORKERS='4');cls.log=(cls.work/'php.log').open('w');cls.process=subprocess.Popen(['php','-S','127.0.0.1:'+str(cls.port),str(router)],env=env,stdout=cls.log,stderr=cls.log,start_new_session=True)
         for _ in range(50):
             try:
@@ -30,8 +31,9 @@ class OwnerHTTP(unittest.TestCase):
     def totp(secret,step):
         mac=hmac.new(base64.b32decode(secret),struct.pack('>Q',step),hashlib.sha1).digest();offset=mac[-1]&15
         return str((struct.unpack('>I',mac[offset:offset+4])[0]&0x7fffffff)%1000000).zfill(6)
-    def request(self,path,data=None,csrf=None,origin=True,cookie=None):
+    def request(self,path,data=None,csrf=None,origin=True,cookie=None,ip=None):
         headers={'Cookie':cookie if cookie is not None else '; '.join(k+'='+v for k,v in self.cookies.items())}
+        if ip is not None:headers['X-Fixture-IP']=ip
         if data is not None:
             headers['Content-Type']='application/json';headers['X-CSRF-Token']=csrf or ''
             if origin:headers['Origin']=self.origin
@@ -120,6 +122,7 @@ class OwnerHTTP(unittest.TestCase):
         csrf,_=self.sign_in()
         for _ in range(9):self.assertEqual(self.request('challenge',{'code':'invalid'},csrf)[0],403)
         self.assertEqual(self.request('challenge',{'code':codes[1],'recovery':True},csrf)[0],429)
+        self.assertEqual(self.request('challenge',{'code':codes[1],'recovery':True},csrf,ip='198.51.100.10')[0],429,'Changing IP does not reset the owner factor throttle')
         csrf,_=self.sign_in();self.assertEqual(self.request('challenge',{'code':codes[1],'recovery':True},csrf)[0],429,'Repeating password login does not reset the factor throttle')
 
 if __name__=='__main__':unittest.main()
