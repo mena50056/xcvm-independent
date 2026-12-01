@@ -24,6 +24,7 @@ final class HorusUiRegistry {
             CREATE TABLE IF NOT EXISTS panels(id TEXT PRIMARY KEY,origin TEXT NOT NULL,base_path TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,starts INTEGER NOT NULL,expires INTEGER NOT NULL,main_url TEXT,key_id TEXT,secret_sealed TEXT,operations TEXT NOT NULL DEFAULT "[]",ca_pem TEXT,created INTEGER NOT NULL,updated INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 1,exported_revision INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS accounts(panel_id TEXT NOT NULL REFERENCES panels(id) ON DELETE CASCADE,username TEXT NOT NULL,password_hash TEXT NOT NULL,session_version TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(panel_id,username));
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,panel_id TEXT NOT NULL,action TEXT NOT NULL,subject TEXT);
+            CREATE TABLE IF NOT EXISTS panel_customers(panel_id TEXT PRIMARY KEY REFERENCES panels(id),name TEXT NOT NULL DEFAULT "",contact TEXT NOT NULL DEFAULT "",notes TEXT NOT NULL DEFAULT "");
             ');
         $columns=array_column($this->db->query('PRAGMA table_info(panels)')->fetchAll(),'name');
         if(!in_array('runtime_kind',$columns,true))$this->db->exec("ALTER TABLE panels ADD COLUMN runtime_kind TEXT NOT NULL DEFAULT 'gateway'");
@@ -86,6 +87,54 @@ final class HorusUiRegistry {
         $this->transaction(function()use($id,$main,$grant,$ca,$expectedRevision){$q=$this->query("UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations='[]',ca_pem=?,runtime_kind='full',main_code_id=? WHERE id=?".($expectedRevision===null?'':' AND revision=?'),array_merge([$main,$grant['key_id'],$this->seal($id,$grant['secret']),$ca,$grant['main_code_id'],$id],$expectedRevision===null?[]:[$expectedRevision]));if($q->rowCount()!==1)throw new RuntimeException('PANEL_CHANGED');$this->changed($id);$this->audit($id,'full_runtime_paired');});
     }
     public function listing(): array {return $this->query('SELECT id,origin,base_path,enabled,starts,expires,main_url,created,updated,revision,exported_revision FROM panels ORDER BY id')->fetchAll();}
+    /** Owner-console projection: no application grants, password hashes or database credentials. */
+    public function managerListing(): array {
+        return $this->query('SELECT p.id,p.origin,p.base_path,p.enabled,p.starts,p.expires,p.main_url,p.revision,p.exported_revision,COALESCE(c.name,\'\') AS customer,COALESCE(c.contact,\'\') AS contact,(SELECT username FROM accounts WHERE panel_id=p.id ORDER BY username LIMIT 1) AS username FROM panels p LEFT JOIN panel_customers c ON c.panel_id=p.id ORDER BY p.created DESC,p.id')->fetchAll();
+    }
+    public function managerDetail(string $id): array {$p=$this->panel($id);$q=$this->query('SELECT name AS customer,contact,notes FROM panel_customers WHERE panel_id=?',[$id])->fetch();return array_intersect_key($p,array_flip(['id','revision']))+($q?:['customer'=>'','contact'=>'','notes'=>'']);}
+    public function managerAudit(): array {return $this->query("SELECT at,panel_id,action,subject FROM audit WHERE panel_id<>'*' ORDER BY id DESC LIMIT 100")->fetchAll();}
+    /** A durable receipt makes retries after a worker crash safe, including password resets. */
+    public function managerApply(string $job,string $operation,string $id,array $data,string $actor): array {
+        if(!preg_match('/^[a-f0-9]{32}$/D',$job))throw new RuntimeException('INVALID_REQUEST');
+        HorusPanelPath::normalize('/'.$id);
+        $hash=hash('sha256',HorusConnectProtocol::json([$operation,$id,$data,$actor]));
+        return $this->transaction(function()use($job,$operation,$id,$data,$actor,$hash){
+            $key='manager:'.$job;$saved=$this->query('SELECT value FROM metadata WHERE name=?',[$key])->fetchColumn();
+            if($saved!==false){$saved=json_decode($saved,true,16,JSON_THROW_ON_ERROR);if(!hash_equals($saved['hash'],$hash))throw new RuntimeException('IDEMPOTENCY_CONFLICT');return isset($saved['sealed'])?json_decode($this->unseal($key,$saved['sealed']),true,16,JSON_THROW_ON_ERROR):['panel'=>$id,'acknowledged'=>true];}
+            if(!in_array($operation,['create','renew','period','suspend','activate','reset','customer'],true))throw new RuntimeException('INVALID_OPERATION');
+            $result=['panel'=>$id];
+            if($operation==='create'){
+                $origin=self::origin((string)($data['origin']??''));$days=$data['days']??0;if(!is_int($days))throw new RuntimeException('SUBSCRIPTION_DAYS_1_TO_3650');self::days($days);$username=(string)($data['username']??'admin');self::username($username);
+                if($this->query('SELECT 1 FROM panels WHERE id=?',[$id])->fetchColumn())throw new RuntimeException('PANEL_EXISTS');
+                $this->query('INSERT INTO panels(id,origin,base_path,starts,expires,created,updated) VALUES(?,?,?,?,?,?,?)',[$id,$origin,'/'.$id,time(),time()+$days*86400,time(),time()]);
+                $result['credentials']=$this->credentials($id,$username);$result['credentials']['url']=$origin.'/'.$id.'/control';
+            }else{
+                $p=$this->panel($id);
+                if(isset($data['revision'])&&(int)$data['revision']!==(int)$p['revision'])throw new RuntimeException('PANEL_CHANGED');
+                if(in_array($operation,['renew','period'],true)){
+                    $days=$data['days']??0;if(!is_int($days))throw new RuntimeException('SUBSCRIPTION_DAYS_1_TO_3650');self::days($days);$expiry=($operation==='renew'?max(time(),(int)$p['expires']):time())+$days*86400;
+                    if($expiry>time()+3650*86400)throw new RuntimeException('SUBSCRIPTION_DAYS_1_TO_3650');
+                    $this->query('UPDATE panels SET expires=? WHERE id=?',[$expiry,$id]);
+                }elseif(in_array($operation,['suspend','activate'],true))$this->query('UPDATE panels SET enabled=? WHERE id=?',[(int)($operation==='activate'),$id]);
+                elseif($operation==='reset'){
+                    $username=$this->query('SELECT username FROM accounts WHERE panel_id=? ORDER BY username LIMIT 1',[$id])->fetchColumn();if(!$username)throw new RuntimeException('ACCOUNT_NOT_FOUND');
+                    $result['credentials']=$this->credentials($id,$username);$result['credentials']['url']=$p['origin'].$p['base_path'].'/control';
+                }
+                $this->changed($id);
+            }
+            if(in_array($operation,['create','customer'],true)){
+                $values=[];foreach(['customer'=>240,'contact'=>320,'notes'=>4000] as $field=>$limit){$v=$data[$field]??'';if(!is_string($v)||strlen($v)>$limit||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f]/',$v))throw new RuntimeException('INVALID_CUSTOMER');$values[]=trim($v);}
+                $this->query('INSERT INTO panel_customers(panel_id,name,contact,notes) VALUES(?,?,?,?) ON CONFLICT(panel_id) DO UPDATE SET name=excluded.name,contact=excluded.contact,notes=excluded.notes',[$id,...$values]);
+            }
+            $this->audit($id,'manager_'.$operation,substr($actor,0,80));
+            $this->query('INSERT INTO metadata(name,value) VALUES(?,?)',[$key,HorusConnectProtocol::json(['hash'=>$hash,'sealed'=>$this->seal($key,HorusConnectProtocol::json($result))])]);
+            return $result;
+        });
+    }
+    public function managerAcknowledge(string $job): void {
+        if(!preg_match('/^[a-f0-9]{32}$/D',$job))throw new RuntimeException('INVALID_REQUEST');
+        $this->transaction(function()use($job){$key='manager:'.$job;$raw=$this->query('SELECT value FROM metadata WHERE name=?',[$key])->fetchColumn();if($raw!==false){$row=json_decode($raw,true,16,JSON_THROW_ON_ERROR);unset($row['sealed']);$this->query('UPDATE metadata SET value=? WHERE name=?',[HorusConnectProtocol::json($row),$key]);}});
+    }
     public function auditLog(string $id): array {return $this->query('SELECT at,panel_id,action,subject FROM audit WHERE panel_id=? ORDER BY id DESC LIMIT 100',[$id])->fetchAll();}
     public function configureLifecycle(string $workerPublic): void {
         if(strlen(base64_decode($workerPublic,true)?:'')!==32)throw new RuntimeException('INVALID_WORKER_PUBLIC_KEY');

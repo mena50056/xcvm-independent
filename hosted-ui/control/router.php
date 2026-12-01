@@ -3,6 +3,7 @@ declare(strict_types=1);
 header('Cache-Control: no-store');header('Referrer-Policy: no-referrer');header('X-Frame-Options: DENY');
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
 $controlPath=substr($path,strlen('/control'))?:'/';
+if(preg_match('~^/assets/i18n/(en|ar|fr|es)\.json$~D',$controlPath,$m)){header('Content-Type: application/json; charset=utf-8');readfile(__DIR__.'/i18n/'.$m[1].'.json');return;}
 if(str_starts_with($controlPath,'/api/')){
     require_once dirname(__DIR__).'/server/Gateway.php';
     try{(new HorusHostedGateway())->run($controlPath);}

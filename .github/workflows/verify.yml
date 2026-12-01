@@ -20,9 +20,13 @@ jobs:
         working-directory: native/management
       - run: for test in tests/ui-runtime-*.php; do php "$test"; done
       - run: python3 tests/ui-runtime-deployment.py
+      - run: php tests/manager.php
+      - run: python3 tests/manager-deployment.py
+      - run: python3 tests/manager-http.py
+      - run: php -l deployment/manage_manager.php
       - run: php tests/lifecycle.php
       - run: python3 tests/lifecycle-remote.py
-      - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php
       - run: php -l deployment/setup_lifecycle.php
       - run: python3 deployment/build_full_ui.py --output "$RUNNER_TEMP/horus-original-gui.tar.gz"
@@ -41,6 +45,7 @@ jobs:
       - run: node --check panel/src/Public/assets/admin/xcvm/console-native.js
       - run: node --check hosted-ui/public/assets/app.js
       - run: node --check hosted-ui/control/control.js
+      - run: node --check hosted-ui/manager/public/app.js
       - run: php tests/hosted-connect.php
       - run: python3 tests/hosted-bridge.py
       - run: python3 tests/management-mode.py

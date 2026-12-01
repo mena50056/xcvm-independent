@@ -2,6 +2,9 @@
 
 Each customer uses `/SER1/control` with their per-panel subscription/recovery
 account. This page works before a MAIN exists and while MAIN is unavailable.
+English is the default language. English, Arabic, French and Spanish are selectable,
+with a saved browser preference and RTL layout for Arabic. The platform owner can
+create panels and manage periods through [the owner console](MANAGER.md).
 An unpaired original GUI sends its first sign-in here. Once paired, the original
 panel stays unchanged; its account menu links to this setup center.
 

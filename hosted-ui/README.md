@@ -1,4 +1,11 @@
-# Independent Horus management interface — Streams pilot
+# Independent Horus management interfaces
+
+For the complete original PHP application running on the GUI server, use
+[the full GUI profile](FULL.md). Customers install or change their MAIN through
+[the setup center](LIFECYCLE.md); vendors create panels and manage subscriptions
+through [the platform owner console](MANAGER.md).
+
+The documentation below describes the older optional Streams pilot.
 
 To keep the **existing complete Horus panel** with its original menus, pages,
 forms and MAIN login, use [original panel compatibility mode](ORIGINAL.md).
