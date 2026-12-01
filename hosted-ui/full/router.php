@@ -29,7 +29,7 @@ try {
     define('HORUS_MAIN_CODE_ID',$codeId);define('HORUS_UI_PANEL_BASE',$base);
     $repo=json_decode((string)file_get_contents($root.'/deployment/repository.json'),true)['repository']??'';if(!preg_match('~^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$~D',$repo,$match))throw new RuntimeException('Repository metadata missing');define('GIT_OWNER',$match[1]);foreach(['GIT_REPO_MAIN','GIT_REPO_DEV','GIT_REPO_UPDATE','GIT_REPO_BIN','GIT_REPO_FANOUT','GIT_REPO_PROXY','GIT_REPO_FFMPEG'] as $key)define($key,$match[2]);
     ini_set('session.use_strict_mode','1');ini_set('session.use_only_cookies','1');ini_set('session.gc_maxlifetime','3600');session_save_path($state.'/sessions');session_name($panelBase===$base?'PHPSESSID':HorusPanelPath::cookieName($panelBase));session_set_cookie_params(['lifetime'=>0,'path'=>$panelBase.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);session_start();
-    $binding=hash('sha256',(string)$link['key_id']);if(isset($_SESSION['horus_binding'])&&!hash_equals($_SESSION['horus_binding'],$binding)){$_SESSION=[];session_regenerate_id(true);}$_SESSION['horus_binding']=$binding;
+    $binding=hash('sha256',(string)$link['key_id']);if(!isset($_SESSION['horus_binding'])||!hash_equals($_SESSION['horus_binding'],$binding)){$_SESSION=[];session_regenerate_id(true);}$_SESSION['horus_binding']=$binding;
     $_SERVER['XC_CODE']=ltrim($panelBase,'/');$_SERVER['XC_SCOPE']=$scope;
     $_SERVER['SERVER_PORT']=(string)(parse_url($config['origin'],PHP_URL_PORT)?:443);
     require_once MAIN_HOME.'vendor/autoload.php';
