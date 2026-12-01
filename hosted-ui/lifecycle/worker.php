@@ -18,7 +18,8 @@ try{
                 if(!preg_match('/^control-request-([a-f0-9]{32})\.json$/D',basename($file),$match)||is_link($file))continue;
                 $info=lstat($file);if(!$info||($info['mode']&0170000)!==0100000||$info['uid']!==$owner['uid']||$info['size']>262144)continue;
                 try{
-                    $request=$store->decode(HorusConnectProtocol::load($file),$registry->controlKey($panel['id']));
+                    $raw=(string)file_get_contents($file,false,null,0,262145);if(strlen($raw)>262144)throw new RuntimeException('INVALID_REQUEST');
+                    $request=$store->decode(json_decode($raw,true,20,JSON_THROW_ON_ERROR),$registry->controlKey($panel['id']));
                     if($request['id']!==$match[1])throw new RuntimeException('INVALID_REQUEST');
                     $engine->request($panel['id'],$request);
                 }catch(Throwable $e){

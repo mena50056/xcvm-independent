@@ -22,7 +22,7 @@ final class ClientQueue {
             if(is_link($keyfile)||(fileperms($keyfile)&0077)!==0||strlen($key=(string)file_get_contents($keyfile))!==SODIUM_CRYPTO_BOX_KEYPAIRBYTES)throw new \RuntimeException('CONTROL_CLIENT_KEY');
         }finally{flock($lock,LOCK_UN);fclose($lock);}
         $id=bin2hex(random_bytes(16));$request=['id'=>$id,'panel'=>$this->config['panel'],'actor'=>$actor,'version'=>$version,'operation'=>$operation,'data'=>$data,'at'=>time(),'result_key'=>base64_encode(sodium_crypto_box_publickey($key))];
-        $body=\HorusConnectProtocol::json($request);$sealed=sodium_crypto_box_seal($body,base64_decode($this->config['worker_public'],true));
+        $body=\HorusConnectProtocol::json($request);if(strlen($body)>65536)throw new \HorusConnectError(413,'REQUEST_TOO_LARGE');$sealed=sodium_crypto_box_seal($body,base64_decode($this->config['worker_public'],true));
         \HorusConnectProtocol::write($this->state.'/control-request-'.$id.'.json',['sealed'=>base64_encode($sealed),'mac'=>hash_hmac('sha256',$sealed,$this->config['request_key'])]);
         return $id;
     }

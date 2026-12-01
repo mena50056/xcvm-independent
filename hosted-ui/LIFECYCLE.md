@@ -16,8 +16,9 @@ databases, change public viewing URLs or reimage the VPS operating system.
    An isolated PHP pool seals the request to a separate root worker's public
    key. It executes no SSH or OS command itself.
 2. For a new SSH identity, only a handshake runs. The customer must approve its
-   fingerprint before the password is sent to that server. A known identity
-   must match its pin. Host authentication then precedes OS and installation
+   fingerprint before the password is sent to that server. A changed identity
+   displays its previous pin and requires a new explicit customer approval before
+   any password authentication. Host authentication then precedes OS and installation
    checks. The supported fresh platform remains Ubuntu 22.04 amd64.
 3. The customer reviews the plan and confirms it using their panel password.
    Reinstall requires `RESET <IP>` and is restricted to the panel's current MAIN.

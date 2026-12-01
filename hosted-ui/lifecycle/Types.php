@@ -24,7 +24,7 @@ final class Types {
         return (($job['needs_host_confirmation']??false)?'TRUST ':($job['action']==='reinstall'?'RESET ':'CONNECT ')).$job['ip'];
     }
     public static function projection(array $job): array {
-        $keys=['id','panel','action','ip','ssh_port','state','phase','created','updated','error','fingerprint','plan','main_url','expires','backup','rollback','needs_host_confirmation'];
+        $keys=['id','panel','action','ip','ssh_port','state','phase','created','updated','error','fingerprint','fingerprint_changed','previous_fingerprint','plan','main_url','expires','backup','rollback','needs_host_confirmation'];
         $out=array_intersect_key($job,array_flip($keys));if(isset($out['plan']))$out['plan']=array_intersect_key($out['plan'],array_flip(['os','installed','free_bytes','summary','streams','lines','runtime_ready']));return $out;
     }
 }

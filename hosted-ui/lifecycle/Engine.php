@@ -62,11 +62,10 @@ final class Engine {
             if((int)$this->panel($job['panel'])['revision']!==$job['revision'])throw new \RuntimeException('PANEL_CHANGED');
             if($job['phase']==='preflight'){
                 $job['fingerprint']=$this->driver->fingerprint($job);
-                if(empty($job['known_fingerprint'])){
-                    $job['state']='awaiting_confirmation';$job['phase']='host_key';$job['needs_host_confirmation']=true;$job['plan']=['summary'=>'لم تُرسل كلمة مرور SSH بعد. طابق البصمة مع سيرفرك ثم أكمل الفحص.'];
+                if(empty($job['known_fingerprint'])||!hash_equals($job['known_fingerprint'],$job['fingerprint'])){
+                    $job['state']='awaiting_confirmation';$job['phase']='host_key';$job['needs_host_confirmation']=true;$job['fingerprint_changed']=!empty($job['known_fingerprint']);if($job['fingerprint_changed'])$job['previous_fingerprint']=$job['known_fingerprint'];$job['plan']=['summary'=>'لم تُرسل كلمة مرور SSH بعد. طابق البصمة مع سيرفرك ثم أكمل الفحص.'];
                     $this->store->save($job);$this->publish($job['panel']);return;
                 }
-                if(!hash_equals($job['known_fingerprint'],$job['fingerprint']))throw new \RuntimeException('SSH_FINGERPRINT');
                 $job['phase']='inspect';
             }
             $password=$this->store->open($job['ssh_secret']);
@@ -101,8 +100,8 @@ final class Engine {
     public function publish(string $panel,?string $error=null): void {
         $state=rtrim($this->snapshots,'/').'/'.$panel;$job=$this->store->latest($panel);$p=$this->panel($panel);$out=['ready'=>(bool)$p['main_url'],'main_url'=>$p['main_url'],'job'=>$job?Types::projection($job):null];
         if($job&&$job['state']==='awaiting_confirmation'&&$job['expires']<time()){$job['state']='cancelled';$job['phase']='cancelled';$job['error']='PLAN_EXPIRED';unset($job['ssh_secret']);$this->store->save($job);$out['job']=Types::projection($job);}
-        if($error===null&&is_file($state.'/control-status.json')){try{$previous=\HorusConnectProtocol::load($state.'/control-status.json');}catch(\Throwable){$previous=[];}if(isset($previous['error']))$out['error']=$previous['error'];}if($error)$out['error']=$error;if(!empty($job['credentials_sealed']))$out['credentials_sealed']=$job['credentials_sealed'];
-        $body=\HorusConnectProtocol::json($out);$owner=stat($state);$path=$state.'/control-status.json';if(is_file($path)&&file_get_contents($path)===$body)return;$tmp=$state.'/.control-'.bin2hex(random_bytes(8));$f=fopen($tmp,'x');chmod($tmp,0600);
+        if($error===null&&is_file($state.'/control-status.json')&&!is_link($state.'/control-status.json')){try{$previous=json_decode((string)file_get_contents($state.'/control-status.json',false,null,0,262144),true,16,JSON_THROW_ON_ERROR);}catch(\Throwable){$previous=[];}if(is_array($previous)&&is_string($previous['error']??null)&&preg_match('/^[A-Z0-9_]{1,80}$/D',$previous['error']))$out['error']=$previous['error'];}if($error)$out['error']=$error;if(!empty($job['credentials_sealed']))$out['credentials_sealed']=$job['credentials_sealed'];
+        $body=\HorusConnectProtocol::json($out);$owner=stat($state);$path=$state.'/control-status.json';if(is_file($path)&&!is_link($path)&&filesize($path)===strlen($body)&&file_get_contents($path,false,null,0,262144)===$body)return;$tmp=$state.'/.control-'.bin2hex(random_bytes(8));$f=fopen($tmp,'x');chmod($tmp,0600);
         try{fwrite($f,$body);fflush($f);fsync($f);chown($tmp,$owner['uid']);chgrp($tmp,$owner['gid']);fclose($f);$f=null;if(!rename($tmp,$path))throw new \RuntimeException('CONTROL_STATUS');}
         finally{if(is_resource($f))fclose($f);if(is_file($tmp))unlink($tmp);}
     }
