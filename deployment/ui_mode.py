@@ -1,6 +1,14 @@
 """Read MAIN's local routing mode without contacting the hosted management UI."""
 import json
 import pathlib
+import urllib.parse
+import re
+
+def ui_origin(value):
+    if not isinstance(value,str) or re.search(r'[\x00-\x20\x7f]',value):raise ValueError('HTTPS UI origin required')
+    url=urllib.parse.urlsplit(value)
+    if url.scheme!='https' or not url.hostname or url.username is not None or url.password is not None or url.path not in ('','/') or url.query or url.fragment or (url.port is not None and not 1<=url.port<=65535):raise ValueError('HTTPS UI origin required')
+    return value.rstrip('/')
 
 
 def management_mode(root):

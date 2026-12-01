@@ -50,6 +50,7 @@ class AuthRepository {
 	 * @return string[] Access-code names (config filenames without extension, excluding 'default').
 	 */
 	public static function getActiveCodes(string $rMainHome) {
+		if (defined('HORUS_FULL_UI')) return \Horus\Ui\Frontend\Runtime::invoke(self::class, __FUNCTION__, func_get_args())['result'];
 		$rCodes = [];
 		$rFiles = scandir($rMainHome . 'bin/nginx/conf/codes/');
 
@@ -135,6 +136,7 @@ class AuthRepository {
 	 * @return void
 	 */
 	public static function updateCodes() {
+		if (defined('HORUS_FULL_UI')) return \Horus\Ui\Frontend\Runtime::invoke(self::class, __FUNCTION__, func_get_args())['result'];
 		$rMainHome = MAIN_HOME;
 		$rServerId = SERVER_ID;
 		$rTemplate = file_get_contents($rMainHome . 'bin/nginx/conf/codes/template');
@@ -209,6 +211,12 @@ class AuthRepository {
 	 */
 	public static function getCurrentCode(bool $rInfo = false) {
 		global $db;
+		// The hosted route prefix is independent of the MAIN access-code record.
+		if (defined('HORUS_MAIN_CODE_ID')) {
+			$db->query('SELECT * FROM `access_codes` WHERE `id` = ? AND `enabled` = 1;', HORUS_MAIN_CODE_ID);
+			$row = $db->get_row();
+			return $rInfo ? ($row ?: null) : ($row['code'] ?? '');
+		}
 		// Front Controller передаёт XC_CODE через fastcgi_param.
 		// Без FC — определяем из PHP_SELF (legacy поведение).
 		$rCode = !empty($_SERVER['XC_CODE'])

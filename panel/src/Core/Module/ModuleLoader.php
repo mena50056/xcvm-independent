@@ -566,6 +566,7 @@ class ModuleLoader {
 	 * Overrides can disable modules, override class names, or provide other module-specific settings.
 	 */
 	protected function loadOverrides(): void {
+		if (defined('HORUS_FULL_UI')) {$this->overrides=\XcVm\Domain\Management\Jobs::moduleOverrides();return;}
 		$overridesPath = defined('CONFIG_PATH')
 			? CONFIG_PATH . 'modules.php'
 			: dirname(__DIR__, 2) . '/config/modules.php';

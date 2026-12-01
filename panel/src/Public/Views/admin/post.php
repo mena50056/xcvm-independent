@@ -761,7 +761,7 @@ if (1 < $rICount) { ?>
 				}
 
 				if (isset($rData['force_epg_update'])) {
-					shell_exec(PHP_BIN . ' ' . MAIN_HOME . 'console.php cron:epg > /dev/null 2>/dev/null &');
+					if (!\XcVm\Domain\Management\Jobs::dispatch('epg.refresh')) throw new \RuntimeException('EPG_START_FAILED');
 					echo json_encode(array('result' => true, 'status' => STATUS_SUCCESS));
 					exit();
 				}
@@ -1033,7 +1033,7 @@ if (1 < $rICount) { ?>
 				}
 
 				if (isset($rData['delete_duplicates'])) {
-					shell_exec(PHP_BIN . ' ' . MAIN_HOME . 'console.php tools duplicates > /dev/null 2>/dev/null &');
+					if (!\XcVm\Domain\Management\Jobs::dispatch('tools.duplicates')) throw new \RuntimeException('DUPLICATE_JOB_START_FAILED');
 					echo json_encode(array('result' => true, 'status' => STATUS_SUCCESS));
 					exit();
 				}
@@ -1378,6 +1378,7 @@ if (1 < $rICount) { ?>
 
 				if ($rReturn['status'] == STATUS_SUCCESS) {
 					if (AuthRepository::getCurrentCode() == $rReturn['data']['orig_code']) {
+						if (defined('HORUS_FULL_UI')) { echo json_encode(['result'=>true,'location'=>'codes?status='.intval($rReturn['status']),'status'=>$rReturn['status']]); exit(); }
 						echo json_encode(array('result' => true, 'location' => AdminHelpers::getProtocol() . '://' . $rServers[SERVER_ID]['server_ip'] . ':' . $_SERVER['SERVER_PORT'] . '/' . $rReturn['data']['new_code'] . '/codes?status=' . intval($rReturn['status']), 'status' => $rReturn['status']));
 
 						exit();

@@ -3,6 +3,26 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  full-gui-runtime:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_mysql, pdo_sqlite, igbinary, dom, xml, simplexml, gd, zip, sodium
+          coverage: none
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache-dependency-path: native/management/go.mod
+      - run: go test -race ./...
+        working-directory: native/management
+      - run: for test in tests/ui-runtime-*.php; do php "$test"; done
+      - run: python3 tests/ui-runtime-deployment.py
+      - run: find hosted-ui/full runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php -l deployment/manage_ui_runtime.php
+      - run: python3 deployment/build_full_ui.py --output "$RUNNER_TEMP/horus-original-gui.tar.gz"
   horus-ui:
     runs-on: ubuntu-22.04
     steps:

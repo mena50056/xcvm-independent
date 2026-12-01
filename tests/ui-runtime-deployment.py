@@ -1,0 +1,27 @@
+"""Full GUI/backend boundaries and packaging, without touching running services."""
+import hashlib,importlib.util,io,json,pathlib,sys,tarfile,tempfile,unittest
+ROOT=pathlib.Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'deployment'))
+import setup_full_ui,setup_main_management,build_headless_main,ui_mode
+class RuntimeDeployment(unittest.TestCase):
+    def test_local_renderer_and_isolated_state(self):
+        a=setup_full_ui.configuration('SER1','/opt/horus-ui/full-app','/var/lib/horus-ui/panels');b=setup_full_ui.configuration('SER2','/opt/horus-ui/full-app','/var/lib/horus-ui/panels')
+        self.assertNotEqual(a['user'],b['user']);self.assertNotEqual(a['state'],b['state']);self.assertIn('hosted-ui/full/router.php',a['nginx_location']);self.assertNotIn('proxy_pass',a['nginx_location']);self.assertIn('fastcgi_next_upstream off',a['nginx_location']);self.assertIn('proc_open',a['pool']);self.assertIn('posix_kill',a['pool']);self.assertIn('128m',a['nginx_location'])
+    def test_main_transport_is_private_and_not_retried(self):
+        c=setup_main_management.configuration('/opt/horus_xc','/private/main','/opt/php','192.0.2.1','xc_vm');self.assertIn('127.0.0.1:19081',c['service_unit']);self.assertIn('allow 192.0.2.1;',c['nginx_location']);self.assertIn('deny all;',c['nginx_location']);self.assertIn('proxy_next_upstream off',c['nginx_location']);self.assertIn('X-Horus-Transport-Peer $remote_addr',c['nginx_location']);self.assertNotIn('ollama',c['service_unit'])
+        for kwargs in [{'peer':'any'},{'root':'/opt/root;bad'},{'workers':65},{'user':'root\nanything'}]:
+            args=dict(root='/opt/horus_xc',state='/private/main',php='/opt/php',peer='192.0.2.1',user='xc_vm');args.update(kwargs)
+            with self.assertRaises(ValueError):setup_main_management.configuration(**args)
+    def test_headless_archive_keeps_media_and_pins_service(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=pathlib.Path(directory);source=root/'main.tgz';output=root/'headless.tgz';binary=root/'management';binary.write_bytes(b'\x7fELF\x02'+bytes(13)+b'\x3e\x00'+b'fixture')
+            files={'release.json':json.dumps({'role':'main','version':'fixture'}).encode(),'runtime/ui-main/worker.php':b'backend','panel/src/Public/Controllers/Admin/SettingsController.php':b'admin','panel/src/Public/Views/reseller/login.php':b'GUI','panel/src/Public/Controllers/Reseller/ResellerLoginController.php':b'GUI','panel/src/Public/routes/reseller.php':b'GUI','panel/src/Public/Views/admin/login.php':b'GUI','panel/src/Public/routes/admin.php':b'admin-routes','panel/src/Public/Controllers/Api/PlayerApiController.php':b'player','runtime/router.php':b'media'}
+            with tarfile.open(source,'w:gz') as archive:
+                for name,data in files.items():item=tarfile.TarInfo(name);item.size=len(data);archive.addfile(item,io.BytesIO(data))
+            build_headless_main.build(source,output,binary)
+            with tarfile.open(output) as archive:
+                names=archive.getnames();self.assertIn('panel/src/Public/Controllers/Api/PlayerApiController.php',names);self.assertIn('runtime/router.php',names);self.assertFalse(any('/Controllers/Admin/' in n or '/Views/admin/' in n or '/Controllers/Reseller/' in n or '/Views/reseller/' in n or n.endswith('/routes/reseller.php') or n.endswith('/routes/admin.php') for n in names));metadata=json.load(archive.extractfile('release.json'));self.assertEqual(metadata['management_profile'],'hosted-full');self.assertEqual(metadata['runtime_sha256']['runtime/bin/horus-management'],hashlib.sha256(binary.read_bytes()).hexdigest())
+    def test_headless_ui_origin_validation(self):
+        self.assertEqual(ui_mode.ui_origin('https://192.0.2.1/'),'https://192.0.2.1')
+        for value in [None,'http://192.0.2.1','https://user@192.0.2.1','https://192.0.2.1/path','https://192.0.2.1\n']:
+            with self.assertRaises(ValueError):ui_mode.ui_origin(value)
+if __name__=='__main__':unittest.main()

@@ -209,6 +209,7 @@ class Translator {
 	 * @return array<string, string>|null null when no directory has the language
 	 */
 	public static function load(string $lang): ?array {
+		if (defined('HORUS_FULL_UI')) return \XcVm\Domain\Management\Jobs::language($lang);
 		$shipped = self::shipped($lang);
 		$custom = self::customDir() !== '' ? self::readFile(self::customDir() . $lang . '.ini') : null;
 
@@ -230,6 +231,7 @@ class Translator {
 	 * @return string[]
 	 */
 	public static function scanAvailableLanguages(): array {
+		if (defined('HORUS_FULL_UI')) return \XcVm\Domain\Management\Jobs::languages();
 		$languages = [];
 		$files = glob(self::$langsDir . '*.ini') ?: [];
 		if (self::customDir() !== '') {

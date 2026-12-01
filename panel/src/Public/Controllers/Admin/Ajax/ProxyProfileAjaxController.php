@@ -59,6 +59,7 @@ final class ProxyProfileAjaxController extends BaseAjaxController {
             }
             if($action==='enrollment') {
                 if(!Authorization::isFullAdmin()){$this->fail(['error'=>'ADMIN_REQUIRED']);}
+                if(defined('HORUS_FULL_UI'))$this->ok(\XcVm\Domain\Management\Jobs::proxyPackage($id));
                 $root=dirname(MAIN_HOME,2);$urlFile=CONFIG_PATH.'proxy_main_url';
                 $url=is_file($urlFile)?trim((string)file_get_contents($urlFile)):'';
                 if($url==='')foreach($profiles->parents() as $row)if((int)$row['is_main']===1){$ip=$row['server_ip'];$url='https://'.(str_contains($ip,':')?'['.$ip.']':$ip).':'.(int)$row['https_broadcast_port'].'/horus-proxy/v1/sync';break;}

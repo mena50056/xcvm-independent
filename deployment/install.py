@@ -103,6 +103,7 @@ def main():
     p.add_argument('--token-file', help='Optional: private repositories only')
     p.add_argument('--server-ip', required=True)
     p.add_argument('--admin-user', default='admin')
+    p.add_argument('--ui-origin', help='Required by an optional hosted-full MAIN archive')
     p.add_argument('--hostname')
     p.add_argument('--enrollment-file')
     p.add_argument('--tls-cert')
@@ -158,6 +159,9 @@ def main():
             if metadata['role'] != a.role or metadata['version'] != a.tag or metadata['repository'] != a.repository:
                 raise ValueError('Release metadata mismatch')
             validate_runtime(archive, metadata)
+            if metadata.get('management_profile')=='hosted-full':
+                from ui_mode import ui_origin
+                a.ui_origin=ui_origin(a.ui_origin)
             ROOT.mkdir(mode=0o755)
             # Members were all validated as regular files; never extract links/devices.
             for member in archive.getmembers():

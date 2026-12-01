@@ -8,6 +8,8 @@ use XcVm\Core\Diagnostics\DiagnosticsService;
 use XcVm\Core\Http\RequestManager;
 use XcVm\Core\Util\AdminHelpers;
 use XcVm\Public\Controllers\Admin\TableController;
+use XcVm\Core\Filesystem\MainData;
+use XcVm\Domain\Management\Jobs;
 
 /**
  * Admin-ajax controller for the "Backups, Logs & Reports" group.
@@ -99,13 +101,15 @@ class BackupAjaxController extends BaseAjaxController {
             header('Cache-Control: no-store');
             header('X-Content-Type-Options: nosniff');
             header('Content-Length: ' . filesize($file));
+            // Do not accumulate a SQL export in the GUI's framework buffers.
+            while (ob_get_level() > 0) ob_end_clean();
             readfile($file); exit();
         }
         $this->requireXhr();
         if ($sub === 'status') {
             $offsite=\XcVm\Domain\Backup\OffsiteBackup::status();
             if (\XcVm\Domain\Backup\BackupTargets::enabled()===[]) $offsite=['state'=>'not_configured'];
-            elseif (in_array($offsite['state']??'', ['', 'not_configured'],true)) $offsite=['state'=>\XcVm\Domain\Backup\RecoveryBundle::passphrase()===null?'blocked':'pending'];
+            elseif (in_array($offsite['state']??'', ['', 'not_configured'],true)) $offsite=['state'=>\XcVm\Domain\Backup\RecoveryBundle::configured()?'pending':'blocked'];
             $this->ok(['status'=>\XcVm\Core\Backup\BackupIntegrity::status(), 'offsite'=>$offsite]);
         }
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !hash_equals((string) ($_SESSION['horus_backup_csrf'] ?? ''), (string) RequestManager::get('csrf')) || empty($_SESSION['horus_backup_csrf'])) $this->fail();
@@ -135,7 +139,7 @@ class BackupAjaxController extends BaseAjaxController {
             $file = $this->localBackup($name);
             $temp = null;
             if ($file === null && (string) ($rSettings['dropbox_token'] ?? '') !== '') {
-                $temp = tempnam(MAIN_HOME . 'tmp/', 'horus-remote-restore-');
+                $temp = MainData::temporary(TMP_PATH, 'horus-remote-restore-');
                 if ($temp && BackupService::downloadRemote('/' . $name, $temp)) $file = $temp;
             }
             if ($file === null) { if ($temp) @unlink($temp); $this->fail(); }
@@ -144,13 +148,13 @@ class BackupAjaxController extends BaseAjaxController {
             $this->json(['result'=>$result === true, 'error'=>$result === null ? 'safety_dump' : null]);
         }
         if ($sub !== 'backup') $this->fail();
-        shell_exec(escapeshellarg(PHP_BIN) . ' ' . escapeshellarg(MAIN_HOME . 'console.php') . ' cron:backups 1 > /dev/null 2>/dev/null &');
+        if (!Jobs::dispatch('backups.create')) $this->fail(['error'=>'backup_start_failed']);
         $this->ok();
     }
 
     private function localBackup(string $name): ?string {
         if ($name !== basename($name) || !preg_match('/^[A-Za-z0-9_.:-]+\.sql$/D', $name)) return null;
-        $file = MAIN_HOME . 'backups/' . $name;
+        $file = MainData::path('backups/' . $name);
         return is_file($file) && !is_link($file) ? $file : null;
     }
 

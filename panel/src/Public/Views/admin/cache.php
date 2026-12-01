@@ -61,7 +61,7 @@ $phpCache = \XcVm\Core\Cache\PhpCacheStatus::snapshot();
                         $db->query('SELECT `id` FROM `lines`;');
                         $rLineCount = $db->result->rowCount();
                         // Every row of `streams` is cached, episodes and movies included: one tile per type so the total is not read as live channels only.
-                        $rCachedIDs = array_flip(array_map(static fn(string $rPath): string => substr(basename($rPath), 7), glob(STREAMS_TMP_PATH . 'stream_*') ?: []));
+                        $rCachedIDs = array_flip(array_map(static fn(string $rPath): string => substr(basename($rPath), 7), \XcVm\Core\Filesystem\MainData::glob(STREAMS_TMP_PATH . 'stream_*') ?: []));
                         $rStreamTypes = [1 => [0, 0], 2 => [0, 0], 5 => [0, 0]];
                         $db->query('SELECT `id`, `type` FROM `streams`;');
                         foreach ($db->get_rows() as $rRow) {
@@ -72,9 +72,10 @@ $phpCache = \XcVm\Core\Cache\PhpCacheStatus::snapshot();
                         ksort($rStreamTypes);
                         $db->query('SELECT `id` FROM `streams_series`;');
                         $rSeriesCount = $db->result->rowCount();
-                        $rLineCountR = count(glob(LINES_TMP_PATH . 'line_i_*'));
-                        $rSeriesCountR = max(count(glob(SERIES_TMP_PATH . 'series_*')) - 2, 0);
-                        $rFreeCache = 100 - (int) (disk_free_space(MAIN_HOME . 'tmp') / disk_total_space(MAIN_HOME . 'tmp') * 100);
+                        $rLineCountR = count(\XcVm\Core\Filesystem\MainData::glob(LINES_TMP_PATH . 'line_i_*') ?: []);
+                        $rSeriesCountR = max(count(\XcVm\Core\Filesystem\MainData::glob(SERIES_TMP_PATH . 'series_*') ?: []) - 2, 0);
+                        $rVolume=\XcVm\Core\Filesystem\MainData::volume('tmp');
+                        $rFreeCache = $rVolume['total']>0 ? 100 - (int) ($rVolume['free'] / $rVolume['total'] * 100) : 100;
                         ?>
                         <?php if ($rFreeCache >= 90): ?>
                             <div class="alert alert-danger" role="alert">Your cache tmpfs mount is <strong><?= $rFreeCache; ?>% full</strong>! This can stop new lines and streams from caching. <strong>Increase the tmpfs size in /etc/fstab and reboot.</strong></div>

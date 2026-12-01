@@ -21,7 +21,7 @@ class TicketController extends BaseAdminController {
 	public function index() {
 		$this->requirePermission();
 
-		$rTicket = TicketRepository::getById(RequestManager::get('id'));
+		$rTicket = TicketRepository::getById(intval(RequestManager::get('id')));
 		if (!$rTicket) {
 			$this->redirect('tickets');
 			return;

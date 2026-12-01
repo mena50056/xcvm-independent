@@ -42,7 +42,7 @@ if (!RequestManager::has('update')):
     if (file_exists(TMP_PATH . '.migration.status') && file_exists(TMP_PATH . '.migration.pid')) {
         $rPID = file_get_contents(TMP_PATH . '.migration.pid');
 
-        if (file_exists('/proc/' . $rPID)) {
+        if (defined('HORUS_FULL_UI') ? \XcVm\Domain\Management\Jobs::migrationRunning() : file_exists('/proc/' . $rPID)) {
             $rMigrating = true;
         }
     }
@@ -57,6 +57,9 @@ if (!RequestManager::has('update')):
         }
 
         if (count($rMigrateOptions) != 0) {
+            if (defined('HORUS_FULL_UI')) {
+                if (!\XcVm\Domain\Management\Jobs::migrate($rMigrateOptions)) throw new \RuntimeException('MAIN_MIGRATION_START_FAILED');
+            } else {
             if (file_exists(TMP_PATH . '.migration.pid')) {
                 $rPID = intval(file_get_contents(TMP_PATH . '.migration.pid'));
                 exec('kill -9 ' . $rPID);
@@ -67,6 +70,7 @@ if (!RequestManager::has('update')):
             unlink(TMP_PATH . '.migration.pid');
             unlink(TMP_PATH . '.migration.log');
             shell_exec(PHP_BIN . ' ' . MAIN_HOME . 'console.php migrate > ' . TMP_PATH . '.migration.log 2>&1 &');
+            }
             $rMigrating = true;
         } else {
             header('Location: ./setup');

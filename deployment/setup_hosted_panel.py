@@ -69,7 +69,7 @@ WantedBy=multi-user.target
 
 def install(config,app,panel,nginx_fragments):
     if os.geteuid()!=0:raise ValueError('Root is required to install an isolated pool')
-    if not pathlib.Path(app,'hosted-ui/server/router.php').is_file():raise ValueError('Deploy the verified UI source before creating a pool')
+    if not pathlib.Path(app,config.get('router','hosted-ui/server/router.php')).is_file():raise ValueError('Deploy the verified UI source before creating a pool')
     state=pathlib.Path(config['state']);parent=state.parent;parent.mkdir(mode=0o711,parents=True,exist_ok=True)
     if parent.is_symlink() or parent.stat().st_mode&0o022:raise ValueError('Use a protected panel-state container')
     try:user=pwd.getpwnam(config['user'])

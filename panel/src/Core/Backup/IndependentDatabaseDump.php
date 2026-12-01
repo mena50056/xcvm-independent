@@ -62,8 +62,10 @@ final class IndependentDatabaseDump {
             self::run([...$argv,$name],$stage,$error);
             clearstatcache(true,$stage);
             if(!filesize($stage)||file_put_contents($stage,"\n-- HORUS_XC_BACKUP_COMPLETE\n",FILE_APPEND)===false)throw new \RuntimeException('Empty database dump');
+            BackupIntegrity::sync($stage);
             if(!rename($stage,$filename))throw new \RuntimeException('Cannot publish completed backup');
             $published=true;$stage=null;clearstatcache(true,$filename);
+            BackupIntegrity::sync($directory);
             BackupIntegrity::seal($filename);
             if (BackupIntegrity::inspect($filename) !== 'verified') throw new \RuntimeException('Backup verification failed');
             return true;

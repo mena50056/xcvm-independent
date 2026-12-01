@@ -172,7 +172,7 @@ class DashboardController extends BaseAdminController {
 			self::proxiesCheck($servers),
 			self::clockCheck($servers),
 			self::schemaCheck((string) SettingsManager::get('status_uuid'), XC_VM_VERSION, $bin),
-			self::cronCheck(file_exists($signals) ? filemtime($signals) : null, $now, $bin),
+			self::cronCheck(defined('HORUS_FULL_UI') ? \XcVm\Core\Filesystem\MainData::status()['signals_last'] : (file_exists($signals) ? filemtime($signals) : null), $now, $bin),
 			// A proxy's watchdog blob is its own: the daemon runs on streaming servers.
 			self::fanoutCheck(FanoutMode::enabled(), array_filter($servers, static fn(array $rServer): bool => (int) ($rServer['server_type'] ?? 0) === 0), $now, $bin),
 			self::clusterCheck($rClusterOn, $rNodes, $rPending, $bin),
@@ -222,6 +222,7 @@ class DashboardController extends BaseAdminController {
 
 	/** @return array{0: int, 1: float}|null used % as the Cache page computes it, and free bytes */
 	private static function usage(string $rPath): ?array {
+		if (defined('HORUS_FULL_UI')) { $volume=\XcVm\Core\Filesystem\MainData::volume($rPath===MAIN_HOME?'panel':'tmp'); $rTotal=$volume['total'];$rFree=$volume['free'];return $rTotal>0?[(int)round(100*(1-$rFree/$rTotal)),(float)$rFree]:null; }
 		$rTotal = @disk_total_space($rPath);
 		$rFree = @disk_free_space($rPath);
 		if (!$rTotal || $rFree === false) {

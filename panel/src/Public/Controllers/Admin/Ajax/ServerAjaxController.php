@@ -449,6 +449,7 @@ class ServerAjaxController extends BaseAjaxController {
 	public function installStatus(): never {
 		$this->requireXhr();
 		$this->gateAny([['adv', 'add_server'], ['adv', 'edit_server']]);
+		if (defined('HORUS_FULL_UI')) { $status=\XcVm\Domain\Management\Jobs::installStatus(intval(RequestManager::get('server_id'))); if ($status===null) $this->fail(); $this->ok($status); }
 
 		$rServers = ServerRepository::getAll(true);
 		$rServerID = intval(RequestManager::get('server_id'));
@@ -470,6 +471,7 @@ class ServerAjaxController extends BaseAjaxController {
 	public function reinstallServer(): never {
 		$this->requireXhr();
 		$this->gateAny([['adv', 'add_server'], ['adv', 'edit_server']]);
+		if (defined('HORUS_FULL_UI')) { if (!\XcVm\Domain\Management\Jobs::reinstall(intval(RequestManager::get('server_id')),(string)RequestManager::get('root_password'),(string)RequestManager::get('expected_hostkey'),!empty(RequestManager::get('forget_hostkey')))) $this->fail(); $this->ok(); }
 
 		global $db, $rServers;
 		$rServerID = intval(RequestManager::get('server_id'));

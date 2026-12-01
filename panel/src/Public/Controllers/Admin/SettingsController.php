@@ -37,6 +37,7 @@ class SettingsController extends BaseAdminController {
 
 		$rUpdate = json_decode((string) ($rSettings['update_data'] ?? ''), true) ?: [];
         $rHorusVersions = SystemVersions::collect();
+        if (defined('HORUS_FULL_UI')) $rHorusVersions=\Horus\Ui\Frontend\Runtime::versions($rHorusVersions);
 
         $this->setTitle('Settings');
         $this->render('settings', ['rSettings' => $rSettings, 'rStreamArguments' => $rStreamArguments,

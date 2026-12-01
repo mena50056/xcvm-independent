@@ -119,6 +119,12 @@ unit('xcvm-independent-fanout', cmd, extra=('AmbientCapabilities=CAP_NET_BIND_SE
 php = f'{SRC}/bin/php/bin/php -c {ROOT}/php.ini'
 if role == 'main':
     unit('xcvm-independent-lab', f'{php} -S 127.0.0.1:18080 -t {SRC}/Public {ROOT}/runtime/router.php', 'mariadb.service redis-server.service')
+    release=json.loads((ROOT/'release.json').read_text())
+    if release.get('management_profile')=='hosted-full':
+        from ui_mode import ui_origin
+        mode=ROOT/'.runtime-state/main/management.json'
+        write(mode,json.dumps({'mode':'hosted','ui_origin':ui_origin(options.get('ui_origin'))}),0o600)
+        shutil.chown(mode,'xcvm_lab','xcvm_lab')
     unit('xcvm-independent-monitor', f'{php} {ROOT}/runtime/monitor.php')
     from setup_backups import write_units
     write_units(ROOT, '/etc/systemd/system')

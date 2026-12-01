@@ -3822,10 +3822,10 @@ class TableController extends BaseAdminController {
 			if (isset($rRemoteBackups[$rBackup["filename"]])) {
 				$rRemote = "yes";
 				unset($rRemoteBackups[$rBackup["filename"]]);
-			} elseif (file_exists(MAIN_HOME . "backups/" . $rBackup["filename"] . ".error")) {
+			} elseif (file_exists(\XcVm\Core\Filesystem\MainData::path("backups/" . $rBackup["filename"] . ".error"))) {
 				$rRemote = "error";
-				$rRemoteMsg = (string) file_get_contents(MAIN_HOME . "backups/" . $rBackup["filename"] . ".error");
-			} elseif (file_exists(MAIN_HOME . "backups/" . $rBackup["filename"] . ".uploading") && time() - filemtime(MAIN_HOME . "backups/" . $rBackup["filename"] . ".uploading") < 600) {
+				$rRemoteMsg = (string) file_get_contents(\XcVm\Core\Filesystem\MainData::path("backups/" . $rBackup["filename"] . ".error"));
+			} elseif (file_exists(\XcVm\Core\Filesystem\MainData::path("backups/" . $rBackup["filename"] . ".uploading")) && time() - filemtime(\XcVm\Core\Filesystem\MainData::path("backups/" . $rBackup["filename"] . ".uploading")) < 600) {
 				$rRemote = "uploading";
 			}
 			$rLocalFiles[] = $rBackup["filename"];
@@ -3834,7 +3834,7 @@ class TableController extends BaseAdminController {
 				"filename" => $rBackup["filename"],
 				"size" => ceil($rBackup["filesize"] / 1024 / 1024) . " MB",
 				"local" => true,
-                    "integrity" => \XcVm\Core\Backup\BackupIntegrity::inspect(MAIN_HOME . "backups/" . $rBackup["filename"]),
+                    "integrity" => \XcVm\Core\Backup\BackupIntegrity::inspect(\XcVm\Core\Filesystem\MainData::path("backups/" . $rBackup["filename"])),
 				"remote" => $rRemote,
 				"remote_msg" => $rRemoteMsg,
 			];

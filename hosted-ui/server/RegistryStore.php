@@ -18,13 +18,17 @@ final class HorusUiRegistry {
         if(is_link($keyFile)||(fileperms($keyFile)&0077)!==0)throw new RuntimeException('PRIVATE_MASTER_KEY_REQUIRED');
         $this->key=(string)file_get_contents($keyFile);if(strlen($this->key)!==32)throw new RuntimeException('INVALID_MASTER_KEY');
         $this->db=new PDO('sqlite:'.$directory.'/registry.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);chmod($directory.'/registry.sqlite',0600);
-        if((int)$this->db->query('PRAGMA user_version')->fetchColumn()>1)throw new RuntimeException('NEWER_REGISTRY_SCHEMA_REQUIRES_NEWER_CODE');
+        if((int)$this->db->query('PRAGMA user_version')->fetchColumn()>2)throw new RuntimeException('NEWER_REGISTRY_SCHEMA_REQUIRES_NEWER_CODE');
         $this->db->exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
         $this->db->exec('CREATE TABLE IF NOT EXISTS metadata(name TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS panels(id TEXT PRIMARY KEY,origin TEXT NOT NULL,base_path TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,starts INTEGER NOT NULL,expires INTEGER NOT NULL,main_url TEXT,key_id TEXT,secret_sealed TEXT,operations TEXT NOT NULL DEFAULT "[]",ca_pem TEXT,created INTEGER NOT NULL,updated INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 1,exported_revision INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS accounts(panel_id TEXT NOT NULL REFERENCES panels(id) ON DELETE CASCADE,username TEXT NOT NULL,password_hash TEXT NOT NULL,session_version TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(panel_id,username));
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,panel_id TEXT NOT NULL,action TEXT NOT NULL,subject TEXT);
-            PRAGMA user_version=1');
+            ');
+        $columns=array_column($this->db->query('PRAGMA table_info(panels)')->fetchAll(),'name');
+        if(!in_array('runtime_kind',$columns,true))$this->db->exec("ALTER TABLE panels ADD COLUMN runtime_kind TEXT NOT NULL DEFAULT 'gateway'");
+        if(!in_array('main_code_id',$columns,true))$this->db->exec('ALTER TABLE panels ADD COLUMN main_code_id INTEGER');
+        $this->db->exec('PRAGMA user_version=2');
         $this->query('INSERT OR IGNORE INTO metadata(name,value) VALUES(?,?)',['master_key_id',hash('sha256',$this->key)]);
         if(!hash_equals($this->query('SELECT value FROM metadata WHERE name=?',['master_key_id'])->fetchColumn(),hash('sha256',$this->key)))throw new RuntimeException('REGISTRY_KEY_MISMATCH');
     }
@@ -73,7 +77,13 @@ final class HorusUiRegistry {
         $this->panel($id);$main=self::origin($main);
         if(!preg_match('/^[a-f0-9]{24}$/D',(string)($grant['key_id']??''))||!preg_match('/^[a-f0-9]{64}$/D',(string)($grant['secret']??''))||!is_array($grant['operations']??null)||array_diff($grant['operations'],HorusConnectProtocol::OPERATIONS))throw new RuntimeException('INVALID_INTEGRATION_EXPORT');
         if($ca!==''&&(!openssl_x509_read($ca)||strlen($ca)>131072))throw new RuntimeException('INVALID_MAIN_CA');
-        $this->transaction(function()use($id,$main,$grant,$ca){$this->query('UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations=?,ca_pem=? WHERE id=?',[$main,$grant['key_id'],$this->seal($id,$grant['secret']),HorusConnectProtocol::json($grant['operations']),$ca,$id]);$this->changed($id);$this->audit($id,'main_paired');});
+        $this->transaction(function()use($id,$main,$grant,$ca){$this->query("UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations=?,ca_pem=?,runtime_kind='gateway',main_code_id=NULL WHERE id=?",[$main,$grant['key_id'],$this->seal($id,$grant['secret']),HorusConnectProtocol::json($grant['operations']),$ca,$id]);$this->changed($id);$this->audit($id,'main_paired');});
+    }
+    public function pairRuntime(string $id,string $main,array $grant,string $ca=''): void {
+        $panel=$this->panel($id);$main=self::origin($main);
+        if(($grant['protocol']??'')!=='horus-ui-core-v1'||($grant['origin']??'')!==$panel['origin']||($grant['base_path']??'')!==$panel['base_path']||!preg_match('/^[a-f0-9]{24}$/D',(string)($grant['key_id']??''))||!preg_match('/^[a-f0-9]{64}$/D',(string)($grant['secret']??''))||!is_int($grant['main_code_id']??null)||$grant['main_code_id']<1)throw new RuntimeException('INVALID_RUNTIME_PAIRING');
+        if($ca!==''&&(!openssl_x509_read($ca)||strlen($ca)>131072))throw new RuntimeException('INVALID_MAIN_CA');
+        $this->transaction(function()use($id,$main,$grant,$ca){$this->query("UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations='[]',ca_pem=?,runtime_kind='full',main_code_id=? WHERE id=?",[$main,$grant['key_id'],$this->seal($id,$grant['secret']),$ca,$grant['main_code_id'],$id]);$this->changed($id);$this->audit($id,'full_runtime_paired');});
     }
     public function listing(): array {return $this->query('SELECT id,origin,base_path,enabled,starts,expires,main_url,created,updated,revision,exported_revision FROM panels ORDER BY id')->fetchAll();}
     public function auditLog(string $id): array {return $this->query('SELECT at,panel_id,action,subject FROM audit WHERE panel_id=? ORDER BY id DESC LIMIT 100',[$id])->fetchAll();}
@@ -102,6 +112,8 @@ final class HorusUiRegistry {
         foreach($this->query('SELECT * FROM accounts WHERE panel_id=? ORDER BY username',[$id])->fetchAll() as $a)$accounts[$a['username']]=['password_hash'=>$a['password_hash'],'session_version'=>$a['session_version'],'enabled'=>(bool)($a['enabled']&&$p['enabled']),'starts'=>(int)$p['starts'],'expires'=>(int)$p['expires'],'main_url'=>$p['main_url'],'ca_file'=>$p['ca_pem']?$dir.'/main-ca.crt':null,'key_id'=>$p['key_id'],'secret'=>$secret,'operations'=>$operations];
         self::snapshot($dir.'/config.json',HorusConnectProtocol::json(['origin'=>$p['origin'],'base_path'=>$p['base_path'],'trusted_proxies'=>[]]),$u?:null);
         if($p['ca_pem'])self::snapshot($dir.'/main-ca.crt',$p['ca_pem'],$u?:null);self::snapshot($dir.'/accounts.json',HorusConnectProtocol::json($accounts),$u?:null);
+        if($p['runtime_kind']==='full')self::snapshot($dir.'/runtime.json',HorusConnectProtocol::json(['protocol'=>'horus-ui-core-v1','origin'=>$p['origin'],'base_path'=>$p['base_path'],'main_url'=>$p['main_url'],'key_id'=>$p['key_id'],'secret'=>$secret,'main_code_id'=>(int)$p['main_code_id'],'ca_file'=>$p['ca_pem']?$dir.'/main-ca.crt':null,'subscription_account'=>array_key_first($accounts)]),$u?:null);
+        elseif(is_file($dir.'/runtime.json'))unlink($dir.'/runtime.json');
         if($u){foreach([$dir,$dir.'/config.json',$dir.'/accounts.json',$dir.'/main-ca.crt'] as $file)if(file_exists($file)&&(!chown($file,$u['uid'])||!chgrp($file,$u['gid'])))throw new RuntimeException('SNAPSHOT_OWNERSHIP_FAILED');}
         $this->query('UPDATE panels SET exported_revision=? WHERE id=? AND revision=?',[$p['revision'],$id,$p['revision']]);return $dir;
     }
@@ -116,7 +128,7 @@ final class HorusUiRegistry {
         if(file_exists($destination))throw new RuntimeException('RESTORE_REQUIRES_NEW_DIRECTORY');
         if(!is_file($backup)||!is_file($keyFile)||strlen((string)file_get_contents($keyFile))!==32)throw new RuntimeException('INVALID_BACKUP');
         $db=new PDO('sqlite:'.$backup,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::SQLITE_ATTR_OPEN_FLAGS=>PDO::SQLITE_OPEN_READONLY]);
-        if($db->query('PRAGMA integrity_check')->fetchColumn()!=='ok'||(int)$db->query('PRAGMA user_version')->fetchColumn()!==1)throw new RuntimeException('INVALID_REGISTRY_BACKUP');
+        if($db->query('PRAGMA integrity_check')->fetchColumn()!=='ok'||!in_array((int)$db->query('PRAGMA user_version')->fetchColumn(),[1,2],true))throw new RuntimeException('INVALID_REGISTRY_BACKUP');
         if(!hash_equals($db->query("SELECT value FROM metadata WHERE name='master_key_id'")->fetchColumn(),hash_file('sha256',$keyFile)))throw new RuntimeException('REGISTRY_KEY_MISMATCH');
         HorusConnectProtocol::directory($destination);copy($backup,$destination.'/registry.sqlite');copy($keyFile,$destination.'/master.key');chmod($destination.'/registry.sqlite',0600);chmod($destination.'/master.key',0600);
         $r=new self($destination);foreach($r->db->query('SELECT id,secret_sealed FROM panels WHERE secret_sealed IS NOT NULL')->fetchAll() as $p)$r->unseal($p['id'],$p['secret_sealed']);

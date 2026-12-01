@@ -10,8 +10,10 @@ try {
     $config=['mode'=>$mode];
     if($mode==='hosted'){
         $config['ui_origin']=HorusManagementMode::origin($a['ui-origin']??'');
-        $grants=HorusConnectProtocol::load($state.'/connect/grants.json');$ready=false;
+        $grants=is_file($state.'/connect/grants.json')?HorusConnectProtocol::load($state.'/connect/grants.json'):[];$ready=false;
         foreach($grants as $grant)if(!empty($grant['enabled'])&&(!isset($grant['expires'])||$grant['expires']>time())&&in_array('session.status',$grant['operations']??[],true)&&in_array('streams.list',$grant['operations']??[],true))$ready=true;
+        $runtimeGrants=is_file($state.'/ui-runtime/grants.json')?HorusConnectProtocol::load($state.'/ui-runtime/grants.json'):[];
+        foreach($runtimeGrants as $grant)if(!empty($grant['enabled'])&&(!isset($grant['expires'])||!$grant['expires']||$grant['expires']>time())&&($grant['origin']??'')===$config['ui_origin']&&in_array('ui.application',$grant['capabilities']??[],true))$ready=true;
         if(!$ready)throw new RuntimeException('Pair and verify the independent UI before disabling local management');
     }
     HorusConnectProtocol::write($state.'/management.json',$config);

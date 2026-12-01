@@ -3,15 +3,27 @@ declare(strict_types=1);
 namespace XcVm\Core\Backup;
 
 final class BackupIntegrity {
+    /** Persist bytes before publishing success, including a newly renamed entry. */
+    public static function sync(string $path): void {
+        $handle = fopen($path, 'r');
+        if (!$handle) throw new \RuntimeException('Cannot open backup for durable storage');
+        try {
+            if (!fsync($handle)) throw new \RuntimeException('Cannot synchronize backup storage');
+        } finally { fclose($handle); }
+    }
+
     public static function writeJson(string $path, array $data): void {
         $temp = tempnam(dirname($path), '.backup-meta-');
         if ($temp === false) throw new \RuntimeException('Cannot stage backup metadata');
         try {
             chmod($temp, 0600);
             $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-            if (file_put_contents($temp, $json) !== strlen($json) || !rename($temp, $path)) {
+            if (file_put_contents($temp, $json) !== strlen($json)) {
                 throw new \RuntimeException('Cannot save backup metadata');
             }
+            self::sync($temp);
+            if (!rename($temp, $path)) throw new \RuntimeException('Cannot publish backup metadata');
+            self::sync(dirname($path));
         } finally { if (is_file($temp)) unlink($temp); }
     }
 

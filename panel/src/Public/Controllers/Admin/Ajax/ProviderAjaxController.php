@@ -34,7 +34,7 @@ class ProviderAjaxController extends BaseAjaxController {
 		}
 
 		if ($rSub == 'reload') {
-			shell_exec(PHP_BIN . ' ' . MAIN_HOME . 'console.php cron:providers "' . intval(RequestManager::get('id')) . '" > /dev/null 2>/dev/null &');
+			if (!\XcVm\Domain\Management\Jobs::dispatch('providers.refresh',['id'=>intval(RequestManager::get('id'))])) $this->fail();
 			$this->ok();
 		}
 

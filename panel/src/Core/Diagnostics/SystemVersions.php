@@ -10,6 +10,13 @@ use XcVm\Infrastructure\Redis\RedisManager;
 /** Local inventory only. No release checks, downloads, inference or remote node probes. */
 final class SystemVersions {
     use DatabaseAware;
+    public const INTERFACE_FILES = [
+        'Public/Views/admin/settings.php', 'Public/Views/admin/settings_versions.php',
+        'Public/Controllers/Admin/SettingsController.php', 'Core/Localization/lang/ar.ini', 'Core/Localization/lang/en.ini',
+        'Core/Diagnostics/SystemVersions.php', 'Public/assets/admin/horus/settings-versions.css',
+        'Public/assets/admin/xcvm/console-native.css', 'Public/assets/admin/xcvm/console-native.js',
+        'Public/assets/admin/xcvm/assistant.js', 'Public/assets/admin/horus/proxy-monitor.js',
+    ];
 
     public static function collect(): array {
         $root = dirname(rtrim(MAIN_HOME, '/'), 2);
@@ -36,13 +43,7 @@ final class SystemVersions {
         $release = isset($installed['version']) && preg_match('/^v\d+\.\d+\.\d+(?:-lab\.\d+)?$/D', (string) $installed['version'])
             ? $installed['version'] : null;
         $home = $root . '/panel/src/';
-        $interface = [
-            'Public/Views/admin/settings.php', 'Public/Views/admin/settings_versions.php',
-            'Public/Controllers/Admin/SettingsController.php', 'Core/Localization/lang/ar.ini', 'Core/Localization/lang/en.ini',
-            'Core/Diagnostics/SystemVersions.php', 'Public/assets/admin/horus/settings-versions.css',
-            'Public/assets/admin/xcvm/console-native.css', 'Public/assets/admin/xcvm/console-native.js',
-            'Public/assets/admin/xcvm/assistant.js', 'Public/assets/admin/horus/proxy-monitor.js',
-        ];
+        $interface = self::INTERFACE_FILES;
         $hash = hash_init('sha256');
         $found = 0;
         foreach ($interface as $file) {

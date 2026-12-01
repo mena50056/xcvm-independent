@@ -36,7 +36,7 @@ def copy_source(destination):
     if destination.exists():
         raise ValueError('Build destination already exists; choose a new directory')
     destination.mkdir(parents=True)
-    for top in ['runtime', 'deployment', 'panel/src', 'panel/docs', 'native/fanout', 'tests', 'panel/tests', 'hosted-ui']:
+    for top in ['runtime', 'deployment', 'panel/src', 'panel/docs', 'native/fanout', 'native/management', 'tests', 'panel/tests', 'hosted-ui']:
         for path in sorted((PROJECT / top).rglob('*')):
             rel = path.relative_to(PROJECT)
             parts = rel.parts

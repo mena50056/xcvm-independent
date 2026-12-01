@@ -23,7 +23,7 @@ class CacheAjaxController extends BaseAjaxController {
 		$this->requireXhr();
 		$this->gate('adv', 'database');
 
-		shell_exec(PHP_BIN . ' ' . MAIN_HOME . 'console.php cron:cache_engine "force"');
+		if (!\XcVm\Domain\Management\Jobs::cache('regenerate')) $this->fail();
 
 		$this->ok();
 	}
@@ -32,6 +32,7 @@ class CacheAjaxController extends BaseAjaxController {
 	public function enableCache(): never {
 		$this->requireXhr();
 		$this->gate('adv', 'database');
+		if (defined('HORUS_FULL_UI')) { if (!\XcVm\Domain\Management\Jobs::cache('enableCache')) $this->fail(); $this->ok(); }
 
 		global $db;
 		$db->query('UPDATE `settings` SET `enable_cache` = 1;');
@@ -54,6 +55,7 @@ class CacheAjaxController extends BaseAjaxController {
 	public function disableCache(): never {
 		$this->requireXhr();
 		$this->gate('adv', 'database');
+		if (defined('HORUS_FULL_UI')) { if (!\XcVm\Domain\Management\Jobs::cache('disableCache')) $this->fail(); $this->ok(); }
 
 		global $db;
 		$db->query('UPDATE `settings` SET `enable_cache` = 0;');
@@ -71,6 +73,7 @@ class CacheAjaxController extends BaseAjaxController {
 	public function enableHandler(): never {
 		$this->requireXhr();
 		$this->gate('adv', 'database');
+		if (defined('HORUS_FULL_UI')) { if (!\XcVm\Domain\Management\Jobs::cache('enableHandler')) $this->fail(); $this->ok(); }
 
 		global $db;
 		// Off until now: what Redis holds is then its snapshot from when it was
@@ -103,6 +106,7 @@ class CacheAjaxController extends BaseAjaxController {
 	public function disableHandler(): never {
 		$this->requireXhr();
 		$this->gate('adv', 'database');
+		if (defined('HORUS_FULL_UI')) { if (!\XcVm\Domain\Management\Jobs::cache('disableHandler')) $this->fail(); $this->ok(); }
 
 		global $db;
 		$db->query('UPDATE `settings` SET `redis_handler` = 0;');

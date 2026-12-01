@@ -47,7 +47,7 @@ class BackupTargetAjaxController extends BaseAjaxController {
 	/** action=backup_verify_now: cron:backup_verify in the background (a restore outlasts a request). */
 	public function verifyNow(): never {
 		$this->guard();
-		$this->json(['result' => ProcessRunner::start([PHP_BIN, MAIN_HOME . 'console.php', 'cron:backup_verify'])]);
+		$this->json(['result' => \XcVm\Domain\Management\Jobs::dispatch('backups.verify')]);
 	}
 
 	private function guard(): void {

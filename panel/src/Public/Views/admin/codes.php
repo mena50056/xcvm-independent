@@ -69,11 +69,11 @@ $rTypeBadges = [
                             <i class="icon-base ti tabler-square-filled <?= $rCode['enabled'] ? 'text-success' : 'text-body-secondary'; ?>"></i>
                         </td>
                         <td class="text-center text-nowrap">
-                            <?php if ($rCode['enabled']): ?>
-                                <a href="/<?= htmlspecialchars((string) $rCode['code'], ENT_QUOTES); ?>/" target="_blank" class="btn btn-sm btn-icon btn-label-info me-1" title="Open Portal / Access Link">
+                            <?php if ($rCode['enabled']): $rAccessHref=defined('HORUS_FULL_UI')?\Horus\Ui\Frontend\Runtime::codeUrl($rCode):'/'.rawurlencode((string)$rCode['code']).'/'; ?>
+                                <a href="<?= htmlspecialchars($rAccessHref, ENT_QUOTES); ?>" target="_blank" class="btn btn-sm btn-icon btn-label-info me-1" title="Open Portal / Access Link">
                                     <i class="icon-base ti tabler-external-link"></i>
                                 </a>
-                                <button type="button" class="btn btn-sm btn-icon btn-label-secondary js-copy-link me-1" data-code="<?= htmlspecialchars((string) $rCode['code'], ENT_QUOTES); ?>" title="Copy Full URL">
+                                <button type="button" class="btn btn-sm btn-icon btn-label-secondary js-copy-link me-1" data-url="<?= htmlspecialchars($rAccessHref, ENT_QUOTES); ?>" title="Copy Full URL">
                                     <i class="icon-base ti tabler-copy"></i>
                                 </button>
                             <?php endif; ?>
@@ -176,8 +176,7 @@ LayoutRenderer::renderFooter('admin');
         }
 
         jQuery('#codes-table tbody').on('click', '.js-copy-link', function() {
-            var code = this.getAttribute('data-code');
-            var fullUrl = window.location.origin + '/' + encodeURIComponent(code) + '/';
+            var fullUrl = new URL(this.getAttribute('data-url'), window.location.origin).href;
             copyToClipboard(fullUrl).then(function() {
                 xcToast('Access URL copied to clipboard!', 'success');
             }).catch(function() {

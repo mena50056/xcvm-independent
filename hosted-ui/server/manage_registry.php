@@ -15,6 +15,7 @@ try {
     }elseif($command==='subscription')$registry->subscription($id,(int)($a['days']??30),!isset($a['disabled']));
     elseif($command==='rehost')$registry->rehost($id,$a['origin']??'');
     elseif($command==='pair')$registry->pair($id,$a['main']??'',HorusConnectProtocol::load($a['grant']??''),isset($a['ca'])?(string)file_get_contents($a['ca']):'');
+    elseif($command==='pair-runtime')$registry->pairRuntime($id,$a['main']??'',HorusConnectProtocol::load($a['grant']??''),isset($a['ca'])?(string)file_get_contents($a['ca']):'');
     elseif($command==='list'){echo HorusConnectProtocol::json($registry->listing()).PHP_EOL;exit;}
     elseif($command==='audit'){echo HorusConnectProtocol::json($registry->auditLog($id)).PHP_EOL;exit;}
     elseif($command==='backup'){$registry->backup($a['out']??'');echo "Private registry and separate master-key backup written.\n";exit;}

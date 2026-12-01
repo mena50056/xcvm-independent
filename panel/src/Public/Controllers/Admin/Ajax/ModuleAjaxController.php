@@ -72,6 +72,11 @@ class ModuleAjaxController extends BaseAjaxController {
 			$this->fail(['message' => 'The archive was not uploaded.']);
 		}
 		// The job runs in another process, after this request has removed its upload.
+		if (defined('HORUS_FULL_UI')) {
+			$job=\XcVm\Domain\Management\Jobs::moduleUpload(\Horus\Ui\Frontend\Runtime::mainUpload('module_zip'));
+			if ($job===null) $this->fail(['message'=>'Another module action is still running.','job'=>ModuleJob::view()]);
+			$this->ok(['job'=>$job]);
+		}
 		$rPath = CACHE_TMP_PATH . 'module_upload_' . bin2hex(random_bytes(8));
 		if (!move_uploaded_file((string) $rFile['tmp_name'], $rPath)) {
 			$this->fail(['message' => 'The archive could not be kept for installing.']);

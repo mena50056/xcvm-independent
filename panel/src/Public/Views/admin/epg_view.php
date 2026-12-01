@@ -210,9 +210,11 @@ LayoutRenderer::renderFooter('admin');
             window.XC_VM.Listings.Category = <?php echo intval(RequestManager::get('category')); ?>;
         <?php } ?>
 
-        XC_VM.Listings.Settings.init();
-        XC_VM.Listings.Grid.init();
-        XC_VM.Listings.Nav.init();
+        if (document.querySelector('.js-listings-wrapper')) {
+            XC_VM.Listings.Settings.init();
+            XC_VM.Listings.Grid.init();
+            XC_VM.Listings.Nav.init();
+        }
 
         <?php if (SettingsManager::get('enable_search')): ?>
             if (typeof initSearch === 'function') {

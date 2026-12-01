@@ -40,6 +40,9 @@ final class RecoveryBundle {
 		return is_string($rPass) && strlen(trim($rPass)) >= self::MIN_LENGTH ? trim($rPass) : null;
 	}
 
+    /** The GUI needs a readiness flag, never MAIN's stored recovery secret. */
+    public static function configured(): bool { return self::passphrase() !== null; }
+
 	/** Set (or with '', clear) the passphrase. False: too short. */
 	public static function setPassphrase(string $rPass): bool {
 		$rPass = trim($rPass);

@@ -13,7 +13,7 @@ use XcVm\Domain\Backup\BackupVerifier;
 use XcVm\Domain\Backup\RecoveryBundle;
 
 $rTargets = array_map([BackupTargets::class, 'forPage'], BackupTargets::all());
-$rBundleOn = RecoveryBundle::passphrase() !== null;
+$rBundleOn = RecoveryBundle::configured();
 $rVerify = BackupVerifier::last((string) ($rSettings['backup_verify'] ?? ''));
 $rBackupText = static fn($ar,$en) => \XcVm\Core\Localization\Translator::isRtl() ? $ar : $en;
 $rTargetFields = [
