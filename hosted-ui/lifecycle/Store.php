@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+namespace Horus\Lifecycle;
+require_once __DIR__.'/Types.php';
+require_once dirname(__DIR__,2).'/runtime/ConnectProtocol.php';
+
+/** Private vendor state. Secrets stay sealed; SQL backups never enter this store. */
+final class Store {
+    private \PDO $db;
+    private string $key;
+    public function __construct(public readonly string $directory) {
+        \HorusConnectProtocol::directory($directory);
+        if(is_file($directory.'/jobs.sqlite')&&(!is_file($directory.'/master.key')||!is_file($directory.'/worker.key')))throw new \RuntimeException('CONTROL_MASTER_KEY_MISSING');
+        foreach(['master.key'=>32,'worker.key'=>SODIUM_CRYPTO_BOX_KEYPAIRBYTES] as $name=>$size){
+            $path=$directory.'/'.$name;
+            if(!is_file($path)){$f=fopen($path,'x');chmod($path,0600);fwrite($f,$name==='worker.key'?sodium_crypto_box_keypair():random_bytes(32));fclose($f);}
+            if(is_link($path)||(fileperms($path)&0077)!==0||filesize($path)!==$size)throw new \RuntimeException('PRIVATE_CONTROL_KEY_REQUIRED');
+        }
+        $this->key=(string)file_get_contents($directory.'/master.key');
+        $this->db=new \PDO('sqlite:'.$directory.'/jobs.sqlite',null,null,[\PDO::ATTR_ERRMODE=>\PDO::ERRMODE_EXCEPTION]);chmod($directory.'/jobs.sqlite',0600);
+        $this->db->exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,panel TEXT NOT NULL,document TEXT NOT NULL); CREATE TABLE IF NOT EXISTS consumed(id TEXT PRIMARY KEY,at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS bindings(panel TEXT PRIMARY KEY,ip TEXT UNIQUE NOT NULL,document TEXT NOT NULL)');
+        $columns=array_column($this->db->query('PRAGMA table_info(jobs)')->fetchAll(\PDO::FETCH_ASSOC),'name');if(!in_array('state',$columns,true)){$this->db->exec("ALTER TABLE jobs ADD COLUMN state TEXT; UPDATE jobs SET state=json_extract(document,'$.state')");}
+        $this->db->exec('CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state); CREATE INDEX IF NOT EXISTS jobs_panel ON jobs(panel)');
+    }
+    public function publicKey(): string {return base64_encode(sodium_crypto_box_publickey((string)file_get_contents($this->directory.'/worker.key')));}
+    public function decode(array $envelope,string $macKey): array {
+        $cipher=base64_decode($envelope['sealed']??'',true);
+        if($cipher===false||strlen($cipher)>131072||!hash_equals(hash_hmac('sha256',$cipher,$macKey),(string)($envelope['mac']??'')))throw new \RuntimeException('INVALID_CONTROL_ENVELOPE');
+        $plain=sodium_crypto_box_seal_open($cipher,(string)file_get_contents($this->directory.'/worker.key'));
+        if($plain===false)throw new \RuntimeException('INVALID_CONTROL_ENVELOPE');
+        $request=json_decode($plain,true,20,JSON_THROW_ON_ERROR);Types::id($request['id']??null);
+        if(abs(time()-(int)($request['at']??0))>300)throw new \RuntimeException('CONTROL_REQUEST_EXPIRED');
+        return $request;
+    }
+    public function once(string $id): bool {
+        $q=$this->db->prepare('INSERT OR IGNORE INTO consumed VALUES(?,?)');$q->execute([Types::id($id),time()]);return $q->rowCount()===1;
+    }
+    public function seal(string $value): string {$n=random_bytes(24);return base64_encode($n.sodium_crypto_secretbox($value,$n,$this->key));}
+    public function open(string $value): string {$b=base64_decode($value,true);$v=$b!==false&&strlen($b)>=40?sodium_crypto_secretbox_open(substr($b,24),substr($b,0,24),$this->key):false;if($v===false)throw new \RuntimeException('CONTROL_SECRET');return $v;}
+    public function save(array $job): void {$job['updated']=time();$q=$this->db->prepare('INSERT INTO jobs(id,panel,document,state) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET document=excluded.document,state=excluded.state');$q->execute([Types::id($job['id']),$job['panel'],\HorusConnectProtocol::json($job),$job['state']]);}
+    public function job(string $id): array {$q=$this->db->prepare('SELECT document FROM jobs WHERE id=?');$q->execute([Types::id($id)]);$s=$q->fetchColumn();if(!$s)throw new \RuntimeException('JOB_NOT_FOUND');return json_decode($s,true,32,JSON_THROW_ON_ERROR);}
+    public function latest(string $panel): ?array {$q=$this->db->prepare('SELECT document FROM jobs WHERE panel=? ORDER BY rowid DESC LIMIT 1');$q->execute([$panel]);$s=$q->fetchColumn();return $s?json_decode($s,true,32,JSON_THROW_ON_ERROR):null;}
+    public function pending(bool $plans=false): array {$states=$plans?"'queued','running','recovering','awaiting_confirmation','needs_attention'":"'queued','running','recovering'";return array_map(static fn($r)=>json_decode($r[0],true,32,JSON_THROW_ON_ERROR),$this->db->query("SELECT document FROM jobs WHERE state IN ($states) ORDER BY rowid")->fetchAll(\PDO::FETCH_NUM));}
+    public function binding(string $panel): ?array {$q=$this->db->prepare('SELECT document FROM bindings WHERE panel=?');$q->execute([$panel]);$s=$q->fetchColumn();return $s?json_decode($s,true,32,JSON_THROW_ON_ERROR):null;}
+    public function reserve(string $panel,string $ip): void {$q=$this->db->prepare('SELECT panel FROM bindings WHERE ip=?');$q->execute([$ip]);$owner=$q->fetchColumn();if($owner!==false&&$owner!==$panel)throw new \RuntimeException('SERVER_ALREADY_ASSIGNED');}
+    public function bind(string $panel,array $binding): void {$this->reserve($panel,$binding['ip']);$q=$this->db->prepare('INSERT INTO bindings VALUES(?,?,?) ON CONFLICT(panel) DO UPDATE SET ip=excluded.ip,document=excluded.document');$q->execute([$panel,$binding['ip'],\HorusConnectProtocol::json($binding)]);}
+}

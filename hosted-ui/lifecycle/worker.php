@@ -1,0 +1,40 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+require dirname(__DIR__).'/server/RegistryStore.php';require __DIR__.'/Engine.php';require __DIR__.'/SshDriver.php';
+require __DIR__.'/Configuration.php';
+$args=getopt('',['config:','once']);
+try{
+    $config=\Horus\Lifecycle\Configuration::load((string)($args['config']??''));$store=new \Horus\Lifecycle\Store($config['state']);$registry=new HorusUiRegistry($config['registry']);
+    $lock=fopen($config['state'].'/worker.lock','c');chmod($config['state'].'/worker.lock',0600);if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))exit;
+    $driver=new \Horus\Lifecycle\SshDriver($config,$registry);$engine=new \Horus\Lifecycle\Engine($store,$registry,$driver,$config['policy']??[],$config['snapshots']);
+    $children=[];
+    do{
+        foreach($children as $id=>$process){if(!proc_get_status($process)['running']){proc_close($process);unset($children[$id]);}}
+        foreach($registry->listing() as $panel){
+            $state=rtrim($config['snapshots'],'/').'/'.$panel['id'];if(!is_dir($state)||is_link($state))continue;
+            $owner=stat($state);
+            foreach(glob($state.'/control-request-*.json')?:[] as $file){
+                if(!preg_match('/^control-request-([a-f0-9]{32})\.json$/D',basename($file),$match)||is_link($file))continue;
+                $info=lstat($file);if(!$info||($info['mode']&0170000)!==0100000||$info['uid']!==$owner['uid']||$info['size']>262144)continue;
+                try{
+                    $request=$store->decode(HorusConnectProtocol::load($file),$registry->controlKey($panel['id']));
+                    if($request['id']!==$match[1])throw new RuntimeException('INVALID_REQUEST');
+                    $engine->request($panel['id'],$request);
+                }catch(Throwable $e){
+                    $safe=['BUSY','INVALID_SERVER','SERVER_ADDRESS_NOT_ALLOWED','SERVER_ALREADY_ASSIGNED','CURRENT_MAIN_REQUIRED','CONFIRMATION_REQUIRED','PLAN_EXPIRED','PANEL_CHANGED'];
+                    $code=in_array($e->getMessage(),$safe,true)?$e->getMessage():'CONTROL_REQUEST_FAILED';$engine->publish($panel['id'],$code);
+                    error_log('Horus control request '.json_encode(['panel'=>$panel['id'],'code'=>$code]));
+                }finally{unlink($file);}
+            }
+            $engine->publish($panel['id']);
+        }
+        foreach($store->pending() as $job){
+            if(($job['retry_at']??0)>time()||isset($children[$job['id']])||count($children)>=(int)($config['max_workers']??2))continue;
+            if(array_key_exists('once',$args)){$engine->tick($job);continue;}
+            $process=proc_open([PHP_BINARY,'-c',php_ini_loaded_file(),__DIR__.'/job_worker.php','--config',(string)$args['config'],'--id',$job['id']],[0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file',$config['state'].'/worker-errors.log','a']],$pipes);
+            if(is_resource($process))$children[$job['id']]=$process;
+        }
+        if(!array_key_exists('once',$args))sleep(2);
+    }while(!array_key_exists('once',$args));
+}catch(Throwable $e){error_log('Horus control worker stopped: '.get_class($e));exit(1);}

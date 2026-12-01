@@ -20,8 +20,11 @@ jobs:
         working-directory: native/management
       - run: for test in tests/ui-runtime-*.php; do php "$test"; done
       - run: python3 tests/ui-runtime-deployment.py
-      - run: find hosted-ui/full runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php tests/lifecycle.php
+      - run: python3 tests/lifecycle-remote.py
+      - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php
+      - run: php -l deployment/setup_lifecycle.php
       - run: python3 deployment/build_full_ui.py --output "$RUNNER_TEMP/horus-original-gui.tar.gz"
   horus-ui:
     runs-on: ubuntu-22.04
@@ -30,13 +33,14 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: curl, mbstring, pdo_sqlite
+          extensions: curl, mbstring, pdo_sqlite, sodium
           coverage: none
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node --check panel/src/Public/assets/admin/xcvm/console-native.js
       - run: node --check hosted-ui/public/assets/app.js
+      - run: node --check hosted-ui/control/control.js
       - run: php tests/hosted-connect.php
       - run: python3 tests/hosted-bridge.py
       - run: python3 tests/management-mode.py

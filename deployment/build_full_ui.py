@@ -4,7 +4,7 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 DATA={'config','tmp','content','signals','storage','backups','bin','modules_archives','.module_backups'}
 FORBIDDEN={'.git','node_modules','private','.runtime-state','__pycache__'}
 def sources():
-    for folder in ['panel/src','hosted-ui/full','runtime/ui-shared']:
+    for folder in ['panel/src','hosted-ui/full','hosted-ui/control','hosted-ui/lifecycle','runtime/ui-shared']:
         base=ROOT/folder
         for directory,dirs,names in os.walk(base,followlinks=False):
             dirs[:]=sorted(d for d in dirs if d not in FORBIDDEN and not (folder=='panel/src' and pathlib.Path(directory)==base and d in DATA) and not (pathlib.Path(directory)/d).is_symlink())
@@ -12,7 +12,7 @@ def sources():
                 file=pathlib.Path(directory)/name;rel=file.relative_to(ROOT)
                 if file.is_symlink() or not file.is_file() or file.suffix.lower() in {'.key','.enc','.pem','.log','.sqlite','.pyc','.sql'}:continue
                 yield rel.as_posix(),file
-    for name in ['hosted-ui/server/PanelPath.php','hosted-ui/server/RegistryStore.php','hosted-ui/server/manage_registry.php','runtime/StaticAssets.php','runtime/ConnectProtocol.php','deployment/repository.json','deployment/setup_full_ui.py','deployment/setup_hosted_panel.py','hosted-ui/FULL.md','NOTICE.md']:
+    for name in ['hosted-ui/server/Gateway.php','hosted-ui/server/PanelPath.php','hosted-ui/server/RegistryStore.php','hosted-ui/server/manage_registry.php','runtime/StaticAssets.php','runtime/ConnectProtocol.php','deployment/repository.json','deployment/setup_full_ui.py','deployment/setup_hosted_panel.py','hosted-ui/FULL.md','hosted-ui/LIFECYCLE.md','deployment/lifecycle_remote.py','deployment/setup_lifecycle.php','hosted-ui/public/assets/horus.svg','hosted-ui/public/assets/cairo-panel-400.woff2','hosted-ui/public/assets/cairo-panel-700.woff2','hosted-ui/public/assets/Cairo-OFL.txt','NOTICE.md']:
         yield name,ROOT/name
     yield 'LICENSE',ROOT/'LICENSE' if (ROOT/'LICENSE').is_file() else ROOT/'panel/LICENSE'
 def build(output,php='php'):

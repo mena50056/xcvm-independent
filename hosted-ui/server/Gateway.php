@@ -32,6 +32,7 @@ final class HorusHostedGateway {
         if($method==='GET'&&$path==='/api/session'){
             $account=$this->account(false);$paired=$account&&!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id']);$this->respond(['authenticated'=>(bool)$account,'csrf'=>$_SESSION['csrf'],'username'=>$account?$_SESSION['username']:null,'expires'=>$account['expires']??null,'paired'=>(bool)$paired,'panel'=>ltrim($this->base,'/')]);return;
         }
+        if($method==='GET'&&$path==='/api/control/status'){ $account=$this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$this->respond((new \Horus\Lifecycle\ClientQueue($this->state))->status()+['expires'=>$account['expires']]);return;}
         if($method!=='POST')throw new HorusConnectError(405,'POST_REQUIRED');
         if(($_SERVER['HTTP_ORIGIN']??'')!==$this->config['origin']||!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))throw new HorusConnectError(403,'INVALID_CSRF');
         if(strtolower(explode(';',$_SERVER['CONTENT_TYPE']??'')[0])!=='application/json')throw new HorusConnectError(415,'JSON_REQUIRED');
@@ -41,6 +42,16 @@ final class HorusHostedGateway {
         if(!is_array($data))throw new HorusConnectError(400,'INVALID_REQUEST');
         if($path==='/api/login'){$this->login($data,$ip);$this->respond(['authenticated'=>true,'csrf'=>$_SESSION['csrf']]);return;}
         if($path==='/api/logout'){$_SESSION=[];session_destroy();setcookie(HorusPanelPath::cookieName($this->base),'',['expires'=>1,'path'=>$this->base.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);$this->respond(['authenticated'=>false]);return;}
+        if($path==='/api/control/request'){
+            $this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';
+            $op=$data['operation']??'';$input=$data['data']??null;
+            if(!is_string($op)||!is_array($input))throw new HorusConnectError(400,'INVALID_REQUEST');
+            if($op==='confirm'){
+                $this->confirmPassword($data['account_password']??null,$ip);
+            }
+            $queue=new \Horus\Lifecycle\ClientQueue($this->state);$id=$queue->send($op,$input,$_SESSION['username'],$_SESSION['version']);
+            $this->respond(['request_id'=>$id]);return;
+        }
         if($path!=='/api/rpc')throw new HorusConnectError(404,'NOT_FOUND');
         $account=$this->account(true);$request=HorusConnectProtocol::request($raw);HorusConnectProtocol::authorize($account,$request['operation']);
         // Release the session lock before network I/O so a probe never blocks listing/logout.
@@ -66,6 +77,16 @@ final class HorusHostedGateway {
             $valid=password_verify($password,$hash);
             if(!$valid||empty($account['enabled'])||($account['starts']??0)>time()||($account['expires']??0)<=time())throw new HorusConnectError(401,'INVALID_LOGIN');
             session_regenerate_id(true);$_SESSION=['username'=>$name,'version'=>$account['session_version'],'created'=>time(),'seen'=>time(),'csrf'=>bin2hex(random_bytes(24))];
+        }finally{flock($lock,LOCK_UN);fclose($lock);}
+    }
+    private function confirmPassword(mixed $password,string $ip): void {
+        $dir=$this->state.'/control-limits';HorusConnectProtocol::directory($dir);$file=$dir.'/'.hash('sha256',$ip.':'.$_SESSION['username']).'.json';$lock=fopen($file.'.lock','c');chmod($file.'.lock',0600);flock($lock,LOCK_EX);
+        try{
+            $limit=is_file($file)?HorusConnectProtocol::load($file):['since'=>time(),'count'=>0];if($limit['since']<time()-900)$limit=['since'=>time(),'count'=>0];
+            if($limit['count']>=10)throw new HorusConnectError(429,'LOGIN_RATE_LIMIT');
+            $accounts=HorusConnectProtocol::load($this->state.'/accounts.json');
+            if(!is_string($password)||strlen($password)>1024||!password_verify($password,$accounts[$_SESSION['username']]['password_hash'])){++$limit['count'];HorusConnectProtocol::write($file,$limit);throw new HorusConnectError(403,'CONFIRM_PASSWORD_REQUIRED');}
+            if(is_file($file))unlink($file);
         }finally{flock($lock,LOCK_UN);fclose($lock);}
     }
     private function relay(array $account,string $body,string $ip): array {

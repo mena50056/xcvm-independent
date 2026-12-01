@@ -289,6 +289,9 @@ $xmIsRtl       = \XcVm\Core\Localization\Translator::isRtl($xmCurrentLang);
                                                         </li>
                                                         <?php
                                                         $_profileItems = [];
+                                                        if (defined('HORUS_FULL_UI')): ?>
+                                                            <li><a class="dropdown-item" href="<?= htmlspecialchars(HORUS_UI_PANEL_BASE . '/control', ENT_QUOTES); ?>"><i class="icon-base ti tabler-server-cog me-2"></i><span>إعداد وإدارة المين</span></a></li>
+                                                        <?php endif;
                                                         foreach (NavbarRegistry::getChildren('profile') as $_pi) {
                                                             if (_xc_nav_visible($_pi, $rMobile, $rSettings)) $_profileItems[] = $_pi;
                                                         }

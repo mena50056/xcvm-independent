@@ -79,14 +79,28 @@ final class HorusUiRegistry {
         if($ca!==''&&(!openssl_x509_read($ca)||strlen($ca)>131072))throw new RuntimeException('INVALID_MAIN_CA');
         $this->transaction(function()use($id,$main,$grant,$ca){$this->query("UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations=?,ca_pem=?,runtime_kind='gateway',main_code_id=NULL WHERE id=?",[$main,$grant['key_id'],$this->seal($id,$grant['secret']),HorusConnectProtocol::json($grant['operations']),$ca,$id]);$this->changed($id);$this->audit($id,'main_paired');});
     }
-    public function pairRuntime(string $id,string $main,array $grant,string $ca=''): void {
+    public function pairRuntime(string $id,string $main,array $grant,string $ca='',?int $expectedRevision=null): void {
         $panel=$this->panel($id);$main=self::origin($main);
         if(($grant['protocol']??'')!=='horus-ui-core-v1'||($grant['origin']??'')!==$panel['origin']||($grant['base_path']??'')!==$panel['base_path']||!preg_match('/^[a-f0-9]{24}$/D',(string)($grant['key_id']??''))||!preg_match('/^[a-f0-9]{64}$/D',(string)($grant['secret']??''))||!is_int($grant['main_code_id']??null)||$grant['main_code_id']<1)throw new RuntimeException('INVALID_RUNTIME_PAIRING');
         if($ca!==''&&(!openssl_x509_read($ca)||strlen($ca)>131072))throw new RuntimeException('INVALID_MAIN_CA');
-        $this->transaction(function()use($id,$main,$grant,$ca){$this->query("UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations='[]',ca_pem=?,runtime_kind='full',main_code_id=? WHERE id=?",[$main,$grant['key_id'],$this->seal($id,$grant['secret']),$ca,$grant['main_code_id'],$id]);$this->changed($id);$this->audit($id,'full_runtime_paired');});
+        $this->transaction(function()use($id,$main,$grant,$ca,$expectedRevision){$q=$this->query("UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations='[]',ca_pem=?,runtime_kind='full',main_code_id=? WHERE id=?".($expectedRevision===null?'':' AND revision=?'),array_merge([$main,$grant['key_id'],$this->seal($id,$grant['secret']),$ca,$grant['main_code_id'],$id],$expectedRevision===null?[]:[$expectedRevision]));if($q->rowCount()!==1)throw new RuntimeException('PANEL_CHANGED');$this->changed($id);$this->audit($id,'full_runtime_paired');});
     }
     public function listing(): array {return $this->query('SELECT id,origin,base_path,enabled,starts,expires,main_url,created,updated,revision,exported_revision FROM panels ORDER BY id')->fetchAll();}
     public function auditLog(string $id): array {return $this->query('SELECT at,panel_id,action,subject FROM audit WHERE panel_id=? ORDER BY id DESC LIMIT 100',[$id])->fetchAll();}
+    public function configureLifecycle(string $workerPublic): void {
+        if(strlen(base64_decode($workerPublic,true)?:'')!==32)throw new RuntimeException('INVALID_WORKER_PUBLIC_KEY');
+        $this->query('INSERT INTO metadata VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value',['lifecycle_worker',$workerPublic]);
+    }
+    public function controlKey(string $id): string {$this->panel($id);return hash_hmac('sha256','HORUS-LIFECYCLE:'.$id,$this->key);}
+    public function controlAccount(string $id,string $username,string $version): bool {
+        $p=$this->panel($id);$a=$this->query('SELECT enabled,session_version FROM accounts WHERE panel_id=? AND username=?',[$id,$username])->fetch();
+        return $a&&(bool)$a['enabled']&&(bool)$p['enabled']&&(int)$p['starts']<=time()&&(int)$p['expires']>time()&&hash_equals($a['session_version'],$version);
+    }
+    /** Root worker only; the central registry is never accessible to PHP pools. */
+    public function controlBinding(string $id): ?array {
+        $p=$this->panel($id);if($p['runtime_kind']!=='full'||!$p['secret_sealed'])return null;
+        return ['main_url'=>$p['main_url'],'origin'=>$p['origin'],'base_path'=>$p['base_path'],'key_id'=>$p['key_id'],'secret'=>$this->unseal($id,$p['secret_sealed']),'main_code_id'=>(int)$p['main_code_id'],'ca_pem'=>$p['ca_pem'],'revision'=>(int)$p['revision']];
+    }
     private static function snapshot(string $file,string $data,?array $owner): void {
         $tmp=$file.'.'.bin2hex(random_bytes(8));$f=fopen($tmp,'x');chmod($tmp,0600);
         try {
@@ -114,6 +128,8 @@ final class HorusUiRegistry {
         if($p['ca_pem'])self::snapshot($dir.'/main-ca.crt',$p['ca_pem'],$u?:null);self::snapshot($dir.'/accounts.json',HorusConnectProtocol::json($accounts),$u?:null);
         if($p['runtime_kind']==='full')self::snapshot($dir.'/runtime.json',HorusConnectProtocol::json(['protocol'=>'horus-ui-core-v1','origin'=>$p['origin'],'base_path'=>$p['base_path'],'main_url'=>$p['main_url'],'key_id'=>$p['key_id'],'secret'=>$secret,'main_code_id'=>(int)$p['main_code_id'],'ca_file'=>$p['ca_pem']?$dir.'/main-ca.crt':null,'subscription_account'=>array_key_first($accounts)]),$u?:null);
         elseif(is_file($dir.'/runtime.json'))unlink($dir.'/runtime.json');
+        $worker=$this->query('SELECT value FROM metadata WHERE name=?',['lifecycle_worker'])->fetchColumn();
+        if($worker)self::snapshot($dir.'/control.json',HorusConnectProtocol::json(['panel'=>$id,'worker_public'=>$worker,'request_key'=>$this->controlKey($id)]),$u?:null);
         if($u){foreach([$dir,$dir.'/config.json',$dir.'/accounts.json',$dir.'/main-ca.crt'] as $file)if(file_exists($file)&&(!chown($file,$u['uid'])||!chgrp($file,$u['gid'])))throw new RuntimeException('SNAPSHOT_OWNERSHIP_FAILED');}
         $this->query('UPDATE panels SET exported_revision=? WHERE id=? AND revision=?',[$p['revision'],$id,$p['revision']]);return $dir;
     }

@@ -73,8 +73,12 @@ def local_package(path, checksum_file):
 
 
 def validate_runtime(archive, metadata):
+    hosted = metadata.get('role') == 'main' and metadata.get('management_profile') == 'hosted-full'
+    if hosted and 'runtime/bin/horus-management' not in metadata.get('runtime_sha256', {}):
+        raise ValueError('Hosted MAIN management binary checksum is required')
     for name, expected in metadata.get('runtime_sha256', {}).items():
-        if not name.startswith('panel/src/bin/') or not re.fullmatch('[a-f0-9]{64}', expected):
+        permitted = name.startswith('panel/src/bin/') or (hosted and name == 'runtime/bin/horus-management')
+        if not permitted or not re.fullmatch('[a-f0-9]{64}', expected):
             raise ValueError('Invalid runtime checksum metadata')
         if hashlib.sha256(archive.extractfile(name).read()).hexdigest() != expected:
             raise ValueError('Bundled runtime checksum mismatch: ' + name)

@@ -1,7 +1,7 @@
 """Full GUI/backend boundaries and packaging, without touching running services."""
 import hashlib,importlib.util,io,json,pathlib,sys,tarfile,tempfile,unittest
 ROOT=pathlib.Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'deployment'))
-import setup_full_ui,setup_main_management,build_headless_main,ui_mode
+import setup_full_ui,setup_main_management,build_headless_main,build_lifecycle_catalog,ui_mode,install
 class RuntimeDeployment(unittest.TestCase):
     def test_local_renderer_and_isolated_state(self):
         a=setup_full_ui.configuration('SER1','/opt/horus-ui/full-app','/var/lib/horus-ui/panels');b=setup_full_ui.configuration('SER2','/opt/horus-ui/full-app','/var/lib/horus-ui/panels')
@@ -19,9 +19,20 @@ class RuntimeDeployment(unittest.TestCase):
                 for name,data in files.items():item=tarfile.TarInfo(name);item.size=len(data);archive.addfile(item,io.BytesIO(data))
             build_headless_main.build(source,output,binary)
             with tarfile.open(output) as archive:
-                names=archive.getnames();self.assertIn('panel/src/Public/Controllers/Api/PlayerApiController.php',names);self.assertIn('runtime/router.php',names);self.assertFalse(any('/Controllers/Admin/' in n or '/Views/admin/' in n or '/Controllers/Reseller/' in n or '/Views/reseller/' in n or n.endswith('/routes/reseller.php') or n.endswith('/routes/admin.php') for n in names));metadata=json.load(archive.extractfile('release.json'));self.assertEqual(metadata['management_profile'],'hosted-full');self.assertEqual(metadata['runtime_sha256']['runtime/bin/horus-management'],hashlib.sha256(binary.read_bytes()).hexdigest())
+                names=archive.getnames();self.assertIn('panel/src/Public/Controllers/Api/PlayerApiController.php',names);self.assertIn('runtime/router.php',names);self.assertFalse(any('/Controllers/Admin/' in n or '/Views/admin/' in n or '/Controllers/Reseller/' in n or '/Views/reseller/' in n or n.endswith('/routes/reseller.php') or n.endswith('/routes/admin.php') for n in names));metadata=json.load(archive.extractfile('release.json'));self.assertEqual(metadata['management_profile'],'hosted-full');self.assertEqual(metadata['runtime_sha256']['runtime/bin/horus-management'],hashlib.sha256(binary.read_bytes()).hexdigest());install.validate_runtime(archive,metadata)
     def test_headless_ui_origin_validation(self):
         self.assertEqual(ui_mode.ui_origin('https://192.0.2.1/'),'https://192.0.2.1')
         for value in [None,'http://192.0.2.1','https://user@192.0.2.1','https://192.0.2.1/path','https://192.0.2.1\n']:
             with self.assertRaises(ValueError):ui_mode.ui_origin(value)
+    def test_catalog_pins_the_embedded_installer_before_deriving_an_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=pathlib.Path(directory);source=root/'main.tgz';binary=root/'management';binary.write_bytes(b'\x7fELF\x02'+bytes(13)+b'\x3e\x00'+b'fixture')
+            def package(installer):
+                with tarfile.open(source,'w:gz') as archive:
+                    for name,data in {'release.json':json.dumps({'role':'main','version':'fixture'}).encode(),'runtime/ui-main/worker.php':b'backend','deployment/install.py':installer}.items():
+                        member=tarfile.TarInfo(name);member.size=len(data);archive.addfile(member,io.BytesIO(data))
+            package(b'old installer')
+            with self.assertRaisesRegex(ValueError,'matching MAIN release'):build_lifecycle_catalog.catalog(source,binary,root/'old')
+            self.assertFalse((root/'old').exists())
+            package((ROOT/'deployment/install.py').read_bytes());result=build_lifecycle_catalog.catalog(source,binary,root/'valid');self.assertEqual(result['profile'],'hosted-full');self.assertEqual(result['sha256'],hashlib.sha256(pathlib.Path(result['package']).read_bytes()).hexdigest())
 if __name__=='__main__':unittest.main()

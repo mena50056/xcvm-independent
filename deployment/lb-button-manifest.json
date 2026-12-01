@@ -2,7 +2,7 @@
   "deployment/trusted-node.py": "931459cc63668eb3299b3cda0448690f6bef42de556749152a4e575d3df82f38",
   "deployment/configure.py": "7d46218a8208c46d87531a03336ee69e15316b02bb62fe9ecda062844da41f01",
   "deployment/fetch_release.py": "c9f52e0201cf051f55be8ee7b3bebe1834a604f1f4c6297f45f3bebbf1bac9e3",
-  "deployment/install.py": "2fa5a5abaf3300aeefe5c45112424f7e24a1860ba2544202479224a4939932e8",
+  "deployment/install.py": "faa00d217b05571a85852b7973f94d522d716e6c46c787cab137e7d4b28cf322",
   "panel/src/Cli/Commands/IndependentLbInstall.php": "3f24d5435b7f3e7065e5a04fed1e4ea294327361c2dc397abeed15bf2318a9e2",
   "panel/src/Domain/Server/ServerService.php": "58ed8ee04348b5f3c9f89682733ce102af704f26eb79efc342c76a76d5f9967a",
   "deployment/setup.sh": "c9873305ac433ab0a24b9d2374b1d290e3f893a5918d46ac772c7d05bc2debad",

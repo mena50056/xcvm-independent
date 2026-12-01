@@ -8,6 +8,8 @@ header('X-Content-Type-Options: nosniff');header('Referrer-Policy: same-origin')
 $base=HorusPanelPath::configured();$outer=(string)parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);$path=HorusPanelPath::strip($outer,$base);
 if($path===null){http_response_code(404);exit('Not found');}
 $root=dirname(__DIR__,2);$state=(string)getenv('HORUS_UI_STATE');
+if(str_starts_with($path,'/control')){require dirname(__DIR__).'/control/router.php';return;}
+if(!is_file($state.'/runtime.json')){header('Location: '.$base.'/control');http_response_code(303);return;}
 try {
     $config=HorusConnectProtocol::load($state.'/config.json');$link=HorusConnectProtocol::load($state.'/runtime.json');$accounts=HorusConnectProtocol::load($state.'/accounts.json');$account=$accounts[$link['subscription_account']??'admin']??null;
     if(in_array($_SERVER['REMOTE_ADDR']??'',$config['trusted_proxies']??[],true)&&($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https'){$_SERVER['HTTPS']='on';if(filter_var($_SERVER['HTTP_X_REAL_IP']??'',FILTER_VALIDATE_IP))$_SERVER['REMOTE_ADDR']=$_SERVER['HTTP_X_REAL_IP'];}
@@ -27,6 +29,7 @@ try {
     define('HORUS_MAIN_CODE_ID',$codeId);define('HORUS_UI_PANEL_BASE',$base);
     $repo=json_decode((string)file_get_contents($root.'/deployment/repository.json'),true)['repository']??'';if(!preg_match('~^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$~D',$repo,$match))throw new RuntimeException('Repository metadata missing');define('GIT_OWNER',$match[1]);foreach(['GIT_REPO_MAIN','GIT_REPO_DEV','GIT_REPO_UPDATE','GIT_REPO_BIN','GIT_REPO_FANOUT','GIT_REPO_PROXY','GIT_REPO_FFMPEG'] as $key)define($key,$match[2]);
     ini_set('session.use_strict_mode','1');ini_set('session.use_only_cookies','1');ini_set('session.gc_maxlifetime','3600');session_save_path($state.'/sessions');session_name($panelBase===$base?'PHPSESSID':HorusPanelPath::cookieName($panelBase));session_set_cookie_params(['lifetime'=>0,'path'=>$panelBase.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);session_start();
+    $binding=hash('sha256',(string)$link['key_id']);if(isset($_SESSION['horus_binding'])&&!hash_equals($_SESSION['horus_binding'],$binding)){$_SESSION=[];session_regenerate_id(true);}$_SESSION['horus_binding']=$binding;
     $_SERVER['XC_CODE']=ltrim($panelBase,'/');$_SERVER['XC_SCOPE']=$scope;
     $_SERVER['SERVER_PORT']=(string)(parse_url($config['origin'],PHP_URL_PORT)?:443);
     require_once MAIN_HOME.'vendor/autoload.php';
@@ -47,4 +50,4 @@ try {
         if(strtolower($_SERVER['HTTP_X_REQUESTED_WITH']??'')==='xmlhttprequest'){http_response_code(401);header('Content-Type: application/json');echo '{"result":false,"error":"SESSION_EXPIRED"}';}
         else{http_response_code(303);header('Location: '.($panelBase??$base).'/login');}
     }
-}catch(Throwable $e){error_log('Horus full UI: '.get_class($e).': '.$e->getMessage().' at '.$e->getFile().':'.$e->getLine().' via '.json_encode(array_map(static fn($f)=>($f['class']??'').($f['type']??'').($f['function']??''),$e->getTrace())));if(!headers_sent()){http_response_code(503);header('Content-Type: text/plain; charset=utf-8');header('Cache-Control: no-store');}echo 'تعذر الاتصال ببيانات البانل. البث على المين مستقل عن الواجهة.';}
+}catch(Throwable $e){error_log('Horus full UI: '.get_class($e).': '.$e->getMessage().' at '.$e->getFile().':'.$e->getLine().' via '.json_encode(array_map(static fn($f)=>($f['class']??'').($f['type']??'').($f['function']??''),$e->getTrace())));if(!headers_sent()){http_response_code(503);header('Content-Type: text/plain; charset=utf-8');header('Cache-Control: no-store');}echo 'تعذر الاتصال ببيانات البانل. البث على المين مستقل عن الواجهة.'."\n".'إعداد المين أو تغييره: '.($config['origin']??'').$base.'/control';}

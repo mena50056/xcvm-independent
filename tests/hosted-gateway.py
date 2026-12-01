@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
         server=http.server.ThreadingHTTPServer(('127.0.0.1',p),cls);server.socket=context.wrap_socket(server.socket,server_side=True);threading.Thread(target=server.serve_forever,daemon=True).start();servers.append(server)
     accounts={name:{'enabled':True,'expires':int(time.time())+3600,'password_hash':hashed,'session_version':secrets.token_hex(16),'key_id':kid,'secret':secret,'main_url':f'https://127.0.0.1:{mainport}','ca_file':str(cert),'operations':['session.status']} for name,(kid,secret) in keys.items()}
     save(state/'config.json',{'origin':origin,'trusted_proxies':['127.0.0.1']});save(state/'accounts.json',accounts)
+    worker_key=subprocess.check_output(['php','-r','echo base64_encode(sodium_crypto_box_publickey(sodium_crypto_box_keypair()));']).decode()
+    save(state/'control.json',{'panel':'SER1','worker_public':worker_key,'request_key':secrets.token_hex(32)})
     with (work/'php.log').open('wb') as log:
         process=subprocess.Popen(['php','-d','display_errors=0','-S',f'127.0.0.1:{phpport}',str(ROOT/'hosted-ui/server/router.php')],env=dict(os.environ,HORUS_UI_STATE=str(state)),stdout=log,stderr=log)
         try:
@@ -55,14 +57,23 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
                 if status!=expected: print((work/'php.log').read_text()[-3000:],flush=True)
                 check(status==expected,path+' expected '+str(expected)+', received '+str(status)+((' '+str(result.get('error'))) if status!=expected else ''));return result.get('data',result)
             alice=client();csrf=call(alice,'/api/session')['csrf'];request={'operation':'session.status','params':{},'request_id':str(uuid.uuid4())}
+            call(alice,'/api/control/status',expected=401)
             call(alice,'/api/rpc',request,csrf,401);call(alice,'/api/login',{'username':'alice','password':password},'wrong',403)
             call(alice,'/api/login',{'username':'alice','password':password},csrf,403,'https://evil.example')
             csrf=call(alice,'/api/login',{'username':'alice','password':password},csrf)['csrf'];result=call(alice,'/api/rpc',request,csrf)
             check(result=={'owner':'alice','client_ip':'127.0.0.1'},'Tenant mapping and signed IP ignore spoofed browser headers')
+            check(call(alice,'/api/control/status')['ready'] is False,'Setup status works without a MAIN job')
+            prepare={'operation':'prepare','data':{'ip':'8.8.4.4','action':'install','ssh_password':secrets.token_urlsafe(32)}}
+            call(alice,'/api/control/request',prepare,'bad-csrf',403)
+            queued=call(alice,'/api/control/request',prepare,csrf);envelope=(state/('control-request-'+queued['request_id']+'.json')).read_text()
+            check(prepare['data']['ssh_password'] not in envelope and 'sealed' in json.loads(envelope),'SSH credentials enter only a sealed queue')
+            confirm={'operation':'confirm','data':{'id':queued['request_id']},'account_password':'wrong'}
+            call(alice,'/api/control/request',confirm,csrf,403);confirm['account_password']=password;call(alice,'/api/control/request',confirm,csrf)
             accounts['alice']['ca_file']=str(work/'missing-ca.crt');save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,502);accounts['alice']['ca_file']=str(cert);save(state/'accounts.json',accounts)
             bob=client();bcsrf=call(bob,'/api/session')['csrf'];bcsrf=call(bob,'/api/login',{'username':'bob','password':password},bcsrf)['csrf'];check(call(bob,'/api/rpc',request,bcsrf)['owner']=='bob','Second hosted account has its own MAIN credential')
             before=len(calls);call(alice,'/api/rpc',dict(request,operation='streams.control'),csrf,403);check(len(calls)==before,'Forbidden operations never reach MAIN')
             accounts['alice']['expires']=int(time.time())-1;save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,401)
+            call(alice,'/api/control/request',prepare,csrf,401)
             check(call(bob,'/api/rpc',request,bcsrf)['owner']=='bob','Expiring one account does not affect another tenant')
             accounts['bob']['session_version']=secrets.token_hex(16);save(state/'accounts.json',accounts);call(bob,'/api/rpc',request,bcsrf,401)
             bcsrf=call(bob,'/api/login',{'username':'bob','password':password},bcsrf)['csrf'];call(bob,'/api/logout',{},bcsrf);call(bob,'/api/session');call(bob,'/api/rpc',request,bcsrf,403)
