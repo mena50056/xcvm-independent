@@ -24,9 +24,10 @@ class Backend(http.server.BaseHTTPRequestHandler):
                     value={'role':'wrong' if mode=='wrong_role' else 'main-data-worker','databases_local':True,'php':'8.3.37','volumes':{'panel':{'total':1000,'free':500}}}
                 else:
                     assert op=='service.call' and params.get('args')==[]
-                    if params['class']=='XcVm\\Core\\Backup\\BackupService' and params['method']=='newestBackup':value={'timestamp':int(time.time())-60,'filename':'private-customer.sql','secret':'never-copy-backup-contents'}
-                    elif params['class']=='XcVm\\Core\\Backup\\BackupIntegrity' and params['method']=='status':value={'state':'failed' if mode=='backup_failed' else 'success','time':int(time.time())-30,'file':'private-customer.sql','password':'never-export-this'}
+                    if params['class']=='XcVm\\Core\\Backup\\BackupService' and params['method']=='newestBackup':value=None if mode=='no_backups' else {'timestamp':int(time.time())-60,'filename':'private-customer.sql','secret':'never-copy-backup-contents'}
+                    elif params['class']=='XcVm\\Core\\Backup\\BackupIntegrity' and params['method']=='status':value={} if mode=='no_backups' else {'state':'failed' if mode=='backup_failed' else 'success','time':int(time.time())-30,'file':'private-customer.sql','password':'never-export-this'}
                     else:raise AssertionError('Unexpected non-read-only probe')
+                    if mode!='malformed_service':value={'result':value,'out':[]}
                 reply={'id':frame['id'],'ok':True,'value':value}
                 if mode=='pdo_failure' and op=='health':reply={'id':frame['id'],'ok':False,'error':{'type':'pdo','message':'never-export-this-database-error'}}
                 raw=json.dumps(reply).encode();self.connection.sendall(struct.pack('>I',len(raw))+raw)
@@ -61,6 +62,12 @@ class Probes(unittest.TestCase):
     def test_signed_tls_probe_reads_only_metadata(self):
         result=self.probe();self.assertEqual(result['main']['status'],'online');self.assertEqual(result['gui']['status'],'online');self.assertEqual(result['backup']['state'],'success');self.assertEqual(len(self.server.calls),3)
         for secret in ['private-customer.sql','never-copy-backup-contents','never-export-this']:self.assertNotIn(secret,json.dumps(result))
+    def test_native_service_envelopes_distinguish_failures_absence_and_unavailable(self):
+        key=self.grants['TEST1']['key_id']
+        for mode,expected in [('backup_failed','failed'),('no_backups','none'),('malformed_service','unknown')]:
+            with self.subTest(mode=mode):
+                self.server.modes[key]=mode;result=self.probe();self.assertEqual(result['main']['status'],'online');self.assertEqual(result['backup']['state'],expected)
+                if mode=='backup_failed':self.assertIsInstance(result['backup']['timestamp'],int);self.assertIsInstance(result['backup']['last_run_at'],int)
     def test_backend_failure_is_distinct_from_interface_failure(self):
         self.server.modes[self.grants['TEST1']['key_id']]='wrong_role';r=self.probe();self.assertEqual(r['main']['reason'],'backend');self.assertEqual(r['gui']['status'],'online');self.server.modes.clear();self.server.gui_codes['TEST1']=502;r=self.probe();self.assertEqual(r['main']['status'],'online');self.assertEqual(r['gui']['reason'],'http')
     def test_database_errors_are_classified_without_exporting_messages(self):

@@ -14,6 +14,9 @@ QA. Production remains on its previously published owner-security version.
 - Verified TLS and signed runtime connections using existing full MAIN calls.
   The probe issues a GUI HEAD and three fixed read-only MAIN calls. SQL, backup
   contents, SSH secrets and integration grants never enter the owner projection.
+- Backup metadata is extracted from the native service-call `result`/`out`
+  envelope. A valid null backup, a failed backup and unavailable metadata remain
+  distinct; an invalid service envelope cannot become a successful backup check.
 - Configurable internal alerts for expiry reminders, expired subscriptions,
   repeated MAIN/interface failures, backup problems, disk space and setup failure.
   Acknowledgement, incident deduplication, closure/reopening, escalation and settings
