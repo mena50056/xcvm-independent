@@ -3,6 +3,12 @@ import argparse, fcntl, hashlib, importlib.util, ipaddress, json, os, pathlib, p
 ROOT=pathlib.Path('/opt/horus_xc')
 REPOSITORY='mena50056/xcvm-independent'
 
+def main_certificate(root=ROOT):
+    # Public IP TLS renewal publishes its active chain separately from the
+    # initial installation certificate, which remains in use for local identity.
+    public=root/'tls/public-server.crt'
+    return (public if public.is_file() else root/'tls/server.crt').read_text()
+
 def server_lock(directory,timeout=30):
     lock=(directory/'server.lock').open('a');os.chmod(directory/'server.lock',0o600);deadline=time.monotonic()+timeout
     while True:
@@ -283,7 +289,7 @@ def execute(work):
             atomic(work/'install-begun.json',{'at':time.time(),'action':action})
             with (work/'install.log').open('ab') as log:subprocess.run(command,stdout=log,stderr=log,check=True,timeout=3600)
         atomic(state,{'state':'running','phase':'verifying'});grant=management(options,work)
-        info=inspect(options['ip']);result={'instance':info['instance'],'main_url':'https://'+options['ip'],'grant':grant,'ca_pem':(ROOT/'tls/server.crt').read_text(),'backup':None}
+        info=inspect(options['ip']);result={'instance':info['instance'],'main_url':'https://'+options['ip'],'grant':grant,'ca_pem':main_certificate(),'backup':None}
         if action!='connect':result['credentials']=json.loads((ROOT/'.runtime-state/main/admin-login.json').read_text())
         if backup:
             source=backup/'xcvm_lab_main.sql';dest=ROOT/'panel/src/backups'/('pre_reinstall_'+options['job']+'.sql')

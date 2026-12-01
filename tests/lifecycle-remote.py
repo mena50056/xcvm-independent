@@ -4,6 +4,12 @@ from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('lifecycle_remote',ROOT/'deployment/lifecycle_remote.py');remote=importlib.util.module_from_spec(spec);spec.loader.exec_module(remote)
 class LifecycleRemote(unittest.TestCase):
+ def test_public_https_chain_takes_precedence_over_initial_local_identity(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d);(root/'tls').mkdir();(root/'tls/server.crt').write_text('initial local identity')
+   self.assertEqual(remote.main_certificate(root),'initial local identity')
+   (root/'tls/public-server.crt').write_text('active public HTTPS chain')
+   self.assertEqual(remote.main_certificate(root),'active public HTTPS chain')
  def test_server_aliases_share_one_remote_mutation_lock(self):
   with tempfile.TemporaryDirectory() as d:
    with remote.server_lock(pathlib.Path(d)):
