@@ -63,3 +63,60 @@ vendor metadata backups; customer SQL remains on customer MAIN.
 Owner recovery is a root CLI operation using `deployment/manage_manager.php`
 with `--reset`, the same state/web-state, and a new private receipt path.
 It revokes prior owner sessions. It does not reset any customer account.
+
+## Owner account security
+
+Open **Your account** for authenticator enrollment, recovery codes, active sessions
+and the security log. English remains the first-visit default; every security
+screen and error is available in English, Arabic (RTL), French and Spanish.
+
+Enrollment requires the current password and a valid six-digit TOTP before it
+becomes active. The QR code is generated locally with the existing MIT-licensed
+QR library; no enrollment data is sent to an external service. TOTP uses RFC 6238
+HMAC-SHA1, 30-second steps and a one-step clock window. Accepted time steps cannot
+be reused, including across browsers or processes. Keep the GUI host clock synced.
+Password-only authentication then creates a five-minute verification challenge,
+with no access to panel data, receipts, security settings or the worker queue.
+
+Ten random 80-bit recovery codes are displayed once, with copy/download support.
+Each code is accepted once, **after the password**. Only hashes are persisted.
+Regenerating codes replaces the entire set. Password changes, disabling MFA,
+replacing codes and session revocation require password confirmation plus a new
+authenticator code or an unused recovery code when MFA is active. MFA changes,
+code replacement and password changes invalidate all other owner sessions and
+pending challenges. Password changes preserve MFA. These operations do not
+change any customer or native MAIN account.
+
+The authoritative private `security.sqlite` records opaque session identifiers,
+hashed cookie identifiers, IP/user-agent metadata and bounded security events.
+The console never exposes session cookies or token hashes. Each request checks
+revocation and server-side time limits: 30 minutes without requests, an absolute
+8 hours, and at most 20 active sessions. Automatic overview refresh counts as
+a request. You can end one session (including the current one) or all other
+sessions. Existing pre-upgrade logins must sign in again once because they have
+no authoritative session entry. Customer sessions are unaffected.
+
+Keep the entire private owner web-state directory in the vendor recovery backup,
+including **`owner.json` and `security-key.json` together**. The latter encrypts
+the TOTP secret using sodium authenticated encryption. Never commit either file,
+PHP sessions, recovery-code downloads, cookie jars or `security.sqlite`. A missing
+or corrupt encryption key fails closed; it is never silently replaced for an
+active factor. Restore the matching key/account backup or use root recovery.
+Stop only the manager FPM/worker while taking a consistent owner-state snapshot;
+customer GUI, MAIN and streaming services can continue running.
+
+Root `manage_manager.php --reset` resets the password and invalidates sessions
+while **preserving MFA**. If the owner has lost both the authenticator and every
+recovery code, explicitly add `--reset-mfa` together with `--reset` and a new
+root-private receipt path. This is a local root break-glass operation, never a web
+API. The owner must enroll again afterwards. Recover matching state and source
+together when rolling back a deployment; old source cannot enforce the new MFA
+policy. Do not install this version in production before isolated acceptance and
+the source push have been reviewed.
+
+Validation includes `php tests/manager-security.php` (RFC vectors, encryption,
+recovery and session bounds) and `python3 tests/manager-http.py` (two-step access
+boundaries, replay, concurrent recovery consumption, rate limits, expiry,
+password rotation and revocation), plus real TLS/FPM browser checks at desktop
+and mobile sizes. These tests use disposable/isolated owner accounts, never the
+production owner or customer databases.

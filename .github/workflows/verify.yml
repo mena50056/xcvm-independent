@@ -21,8 +21,10 @@ jobs:
       - run: for test in tests/ui-runtime-*.php; do php "$test"; done
       - run: python3 tests/ui-runtime-deployment.py
       - run: php tests/manager.php
+      - run: php tests/manager-security.php
       - run: python3 tests/manager-deployment.py
       - run: python3 tests/manager-http.py
+      - run: sudo python3 tests/manager-recovery.py
       - run: php -l deployment/manage_manager.php
       - run: php tests/lifecycle.php
       - run: python3 tests/lifecycle-remote.py
