@@ -68,7 +68,7 @@ class OwnerHTTP(unittest.TestCase):
         account=json.loads((self.web/'owner.json').read_text());self.assertEqual(account['mfa']['last_step'],int(step));self.assertNotIn(secret,json.dumps(account));self.assertNotIn(codes[0],json.dumps(account));self.assertEqual((self.web/'security-key.json').stat().st_mode&0o777,0o600)
         _,r,_=self.request('security');self.assertEqual(r['data']['recovery_remaining'],10);self.assertEqual(len(r['data']['sessions']),1);self.assertNotIn('secret',json.dumps(r));self.assertNotIn('sid_hash',json.dumps(r));self.assertNotIn('HORUS_PLATFORM_OWNER',json.dumps(r))
         first=dict(self.cookies);csrf2,s=self.sign_in();self.assertTrue(s['challenge']);self.assertFalse(s['authenticated']);pending=dict(self.cookies)
-        for endpoint in ['overview','security','panel?id=SER1','job?id='+secrets.token_hex(16)]:self.assertEqual(self.request(endpoint)[0],401)
+        for endpoint in ['overview','security','operations','operations/clients?ids=SER1','panel?id=SER1','job?id='+secrets.token_hex(16)]:self.assertEqual(self.request(endpoint)[0],401)
         request={'request_id':secrets.token_hex(16),'operation':'create','data':{'panel':'SER1','days':30},'account_password':self.password};self.assertEqual(self.request('request',request,csrf2)[0],401)
         self.assertEqual(self.request('challenge',{'code':code},csrf2)[0],403,'A TOTP consumed during setup cannot be replayed')
         status,r,_=self.request('challenge',{'code':codes[0].lower(),'recovery':True},csrf2);self.assertEqual(status,200);csrf2=r['data']['csrf'];second=dict(self.cookies)
@@ -101,6 +101,17 @@ class OwnerHTTP(unittest.TestCase):
         csrf,_=self.sign_in()
         with sqlite3.connect(self.web/'security.sqlite') as db:db.execute('DELETE FROM sessions')
         self.assertEqual(self.request('overview')[0],401,'Legacy/unregistered PHP sessions must sign in again')
+
+    def test_operations_boundary_and_bounded_client_reads(self):
+        self.assertEqual(self.request('operations')[0],401);self.assertEqual(self.request('operations/clients?ids=SER1')[0],401)
+        csrf,_=self.sign_in();self.assertFalse(self.request('operations')[1]['data']['ready'])
+        for name,data in {'snapshot.json':{'panels':[{'id':'SER1'}]},'operations.json':{'ready':True,'summary':{'total':1}},'operations-SER1.json':{'id':'SER1','main':{'status':'online'}}}.items():
+            file=self.web/name;file.write_text(json.dumps(data));file.chmod(0o600)
+        self.assertTrue(self.request('operations')[1]['data']['ready']);status,result,_=self.request('operations/clients?ids=SER1');self.assertEqual(status,200);self.assertEqual(result['data']['clients'][0]['id'],'SER1')
+        self.assertEqual(self.request('operations/clients?ids=../owner')[0],400);self.assertEqual(self.request('operations/clients?ids[]=SER1')[0],400);self.assertEqual(self.request('operations/clients?ids=MISSING')[0],404)
+        ids=','.join('SER'+str(i) for i in range(51));self.assertEqual(self.request('operations/clients?ids='+ids)[0],400)
+        job={'request_id':secrets.token_hex(16),'operation':'monitor_policy','data':{'enabled':False},'account_password':'incorrect'};self.assertEqual(self.request('request',job,csrf)[0],403)
+        self.assertEqual(self.request('request',job,csrf,origin=False)[0],403)
 
     def test_pending_and_enrollment_expiry(self):
         csrf,_=self.sign_in();_,r,_=self.request('security/enroll',{'account_password':self.password},csrf);secret=r['data']['secret']

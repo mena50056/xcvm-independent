@@ -39,9 +39,9 @@ final class Wire {
     public static function exact($stream,int $bytes,bool $allowEof=false): ?string {
         $result='';while(strlen($result)<$bytes){$chunk=fread($stream,min(1048576,$bytes-strlen($result)));if($chunk===false||$chunk===''){if($allowEof&&$result===''&&feof($stream))return null;throw new \RuntimeException('DATA_LINK_CLOSED_CHECK_STATE');}$result.=$chunk;}return $result;
     }
-    public static function read($stream): ?array {
+    public static function read($stream,int $maximum=self::MAX_FRAME): ?array {
         $header=self::exact($stream,4,true);if($header===null)return null;$length=unpack('Nlength',$header)['length'];
-        if($length<2||$length>self::MAX_FRAME)throw new \UnexpectedValueException('FRAME_SIZE');
+        if($length<2||$length>min(self::MAX_FRAME,$maximum))throw new \UnexpectedValueException('FRAME_SIZE');
         $value=json_decode(self::exact($stream,$length),true,64,JSON_THROW_ON_ERROR);
         if(!is_array($value))throw new \UnexpectedValueException('FRAME_OBJECT_REQUIRED');return $value;
     }

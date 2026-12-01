@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Horus\Manager;
 require_once __DIR__.'/Store.php';
+require_once __DIR__.'/Operations.php';
 require_once dirname(__DIR__).'/server/RegistryStore.php';
 
 interface PoolDriver {public function prepare(string $panel): void;public function activate(string $panel): void;}
@@ -19,6 +20,8 @@ final class SystemPoolDriver implements PoolDriver {
 final class Engine {
     private string $snapshotHash='';
     private array $detailRevisions=[];
+    private ?Operations $operations=null;
+    private int $operationsErrorAt=0;
     public function __construct(private Store $store,private \HorusUiRegistry $registry,private PoolDriver $pools,private array $config) {}
     private function actor(array $job): void {$a=Common::read($this->config['web_state'].'/owner.json',8192);if(empty($a['enabled'])||!hash_equals($a['username'],(string)($job['actor']??''))||!hash_equals($a['version'],(string)($job['version']??'')))throw new \RuntimeException('OWNER_SESSION_CHANGED');}
     private function idle(string $panel): void {
@@ -39,6 +42,8 @@ final class Engine {
                     $old['state']='queued';$old['version']=$job['version'];$old['result_key']=$job['result_key'];unset($old['error']);$this->store->save($old);$this->publishJob($old);
                     $job['retry_job']=$old['id'];
                 }
+            }elseif(in_array($op,['monitor_policy','monitor_ack'],true)){
+                (new MonitorStore($this->config['state']??$this->store->directory))->action($job['id'],$op,$data,$job['actor']);
             }else{
                 $panel=$data['panel']??null;if(!is_string($panel)||!preg_match('/^[A-Z][A-Z0-9_]{0,23}$/D',$panel))throw new \RuntimeException('INVALID_PANEL_ID');$job['panel']=$panel;
                 if(!in_array($op,['create','renew','period','suspend','activate','reset','customer'],true))throw new \RuntimeException('INVALID_OPERATION');
@@ -65,7 +70,7 @@ final class Engine {
             }
             $job['state']='succeeded';$job['phase']='succeeded';unset($job['error']);
         }catch(\Throwable $e){
-            $safe=['INVALID_REQUEST','INVALID_OPERATION','INVALID_PANEL_ID','INVALID_CUSTOMER','PANEL_EXISTS','PANEL_NOT_FOUND','PANEL_CHANGED','SUBSCRIPTION_DAYS_1_TO_3650','INVALID_USERNAME','OWNER_SESSION_CHANGED','IDEMPOTENCY_CONFLICT','CUSTOMER_SETUP_BUSY','CUSTOMER_SETUP_UNAVAILABLE','POOL_CONFIGURATION_FAILED'];$job['error']=in_array($e->getMessage(),$safe,true)?$e->getMessage():'MANAGER_OPERATION_FAILED';$job['state']=!empty($job['registry_applied'])?'needs_attention':'failed';$job['phase']=$job['state'];
+            $safe=['INVALID_REQUEST','INVALID_OPERATION','INVALID_PANEL_ID','INVALID_CUSTOMER','PANEL_EXISTS','PANEL_NOT_FOUND','PANEL_CHANGED','SUBSCRIPTION_DAYS_1_TO_3650','INVALID_USERNAME','OWNER_SESSION_CHANGED','IDEMPOTENCY_CONFLICT','CUSTOMER_SETUP_BUSY','CUSTOMER_SETUP_UNAVAILABLE','POOL_CONFIGURATION_FAILED','INVALID_MONITOR_POLICY','MONITOR_POLICY_CHANGED','MONITOR_ALERT_CHANGED'];$job['error']=in_array($e->getMessage(),$safe,true)?$e->getMessage():'MANAGER_OPERATION_FAILED';$job['state']=!empty($job['registry_applied'])?'needs_attention':'failed';$job['phase']=$job['state'];
             error_log('Horus manager '.json_encode(['id'=>$job['id'],'error'=>$job['error']]));
         }
         $this->store->save($job);$this->publish();
@@ -82,6 +87,11 @@ final class Engine {
         $out=['panels'=>$panels,'audit'=>$this->registry->managerAudit(),'jobs'=>$jobs,'worker_ready'=>true];$hash=hash('sha256',\HorusConnectProtocol::json($out));
         if($hash!==$this->snapshotHash){Common::write($this->config['web_state'].'/snapshot.json',$out+['updated_at'=>time()],$owner);$this->snapshotHash=$hash;}
         Common::write($this->config['web_state'].'/heartbeat.json',['heartbeat'=>time()],$owner);
+        try{$this->operations??=new Operations(new MonitorStore($this->config['state']??$this->store->directory),$this->config);$this->operations->publish($this->registry->monitorListing());}
+        catch(\Throwable $error){
+            $this->operations=null;if(time()-$this->operationsErrorAt>=60){error_log('Horus operations projection unavailable: '.get_class($error));$this->operationsErrorAt=time();}
+            try{Common::write($this->config['web_state'].'/operations.json',['ready'=>false,'error'=>'OPERATIONS_UNAVAILABLE','generated_at'=>time()],$owner,false);}catch(\Throwable){}
+        }
         // Republish durable terminal results after restart, and only expose
         // completion after the overview and detail projections are up to date.
         foreach($recent as $job)$this->publishJob($job);

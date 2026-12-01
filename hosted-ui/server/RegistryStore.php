@@ -87,6 +87,11 @@ final class HorusUiRegistry {
         $this->transaction(function()use($id,$main,$grant,$ca,$expectedRevision){$q=$this->query("UPDATE panels SET main_url=?,key_id=?,secret_sealed=?,operations='[]',ca_pem=?,runtime_kind='full',main_code_id=? WHERE id=?".($expectedRevision===null?'':' AND revision=?'),array_merge([$main,$grant['key_id'],$this->seal($id,$grant['secret']),$ca,$grant['main_code_id'],$id],$expectedRevision===null?[]:[$expectedRevision]));if($q->rowCount()!==1)throw new RuntimeException('PANEL_CHANGED');$this->changed($id);$this->audit($id,'full_runtime_paired');});
     }
     public function listing(): array {return $this->query('SELECT id,origin,base_path,enabled,starts,expires,main_url,created,updated,revision,exported_revision FROM panels ORDER BY id')->fetchAll();}
+    /** Root monitor inventory. Connection fingerprints change only when a binding changes. */
+    public function monitorListing(): array {
+        $rows=$this->query('SELECT id,origin,base_path,enabled,starts,expires,main_url,runtime_kind,key_id,main_code_id,ca_pem FROM panels ORDER BY id')->fetchAll();
+        foreach($rows as &$row){$row['connection_version']=hash('sha256',HorusConnectProtocol::json(array_intersect_key($row,array_flip(['origin','base_path','main_url','runtime_kind','key_id','main_code_id','ca_pem']))));unset($row['key_id'],$row['main_code_id'],$row['ca_pem']);}return $rows;
+    }
     /** Owner-console projection: no application grants, password hashes or database credentials. */
     public function managerListing(): array {
         return $this->query('SELECT p.id,p.origin,p.base_path,p.enabled,p.starts,p.expires,p.main_url,p.revision,p.exported_revision,COALESCE(c.name,\'\') AS customer,COALESCE(c.contact,\'\') AS contact,(SELECT username FROM accounts WHERE panel_id=p.id ORDER BY username LIMIT 1) AS username FROM panels p LEFT JOIN panel_customers c ON c.panel_id=p.id ORDER BY p.created DESC,p.id')->fetchAll();

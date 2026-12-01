@@ -8,7 +8,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
 try{
     if(!preg_match('~^/[a-z][a-z0-9-]{2,23}$~D',$base)||!$state)throw new RuntimeException('MANAGER_NOT_CONFIGURED');
     $outer=(string)parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);if(!str_starts_with($outer,$base.'/')){http_response_code(404);exit;}$path=substr($outer,strlen($base));
-    if(preg_match('~^/assets/(app\.(?:js|css)|i18n/(?:en|ar|fr|es)\.json)$~D',$path,$m)){$file=__DIR__.'/public/'.$m[1];header('Content-Type: '.(['js'=>'text/javascript','css'=>'text/css','json'=>'application/json'][pathinfo($file,PATHINFO_EXTENSION)]));readfile($file);exit;}
+    if(preg_match('~^/assets/(app\.(?:js|css)|operations\.js|i18n/(?:en|ar|fr|es)\.json)$~D',$path,$m)){$file=__DIR__.'/public/'.$m[1];header('Content-Type: '.(['js'=>'text/javascript','css'=>'text/css','json'=>'application/json'][pathinfo($file,PATHINFO_EXTENSION)]));readfile($file);exit;}
     if(preg_match('~^/assets/(horus\.svg|cairo-panel-(?:400|700)\.woff2)$~D',$path,$m)){$file=dirname(__DIR__).'/public/assets/'.$m[1];header('Content-Type: '.(str_ends_with($file,'.svg')?'image/svg+xml':'font/woff2'));readfile($file);exit;}
     if($path==='/assets/qrcode.js'){header('Content-Type: text/javascript');readfile(dirname(__DIR__,2).'/panel/src/Public/assets/admin/vendor/libs/qrcode-generator/qrcode.js');exit;}
     if($path==='/'){header('Content-Type: text/html; charset=utf-8');echo str_replace('@@BASE@@',htmlspecialchars($base,ENT_QUOTES),file_get_contents(__DIR__.'/public/index.html'));exit;}
@@ -17,6 +17,8 @@ try{
     if($method==='GET'&&$path==='/api/session'){$result=$auth->status();}
     elseif($method==='GET'&&$path==='/api/security'){$result=$auth->overview();}
     elseif($method==='GET'&&$path==='/api/overview'){$auth->account();$result=$queue->snapshot();$result['server_time']=time();}
+    elseif($method==='GET'&&$path==='/api/operations'){$auth->account();$result=$queue->operations();$result['server_time']=time();}
+    elseif($method==='GET'&&$path==='/api/operations/clients'){$auth->account();$result=$queue->clients(is_string($_GET['ids']??null)?$_GET['ids']:'');}
     elseif($method==='GET'&&$path==='/api/job'){$auth->account();$result=$queue->result((string)($_GET['id']??''));}
     elseif($method==='GET'&&$path==='/api/panel'){$auth->account();$id=$_GET['id']??'';if(!is_string($id)||!preg_match('/^[A-Z][A-Z0-9_]{0,23}$/D',$id))throw new HorusConnectError(400,'INVALID_PANEL_ID');$file=$state.'/panel-'.$id.'.json';if(!is_file($file))throw new HorusConnectError(404,'PANEL_NOT_FOUND');$result=Common::read($file,16384);}
     elseif($method==='POST'){

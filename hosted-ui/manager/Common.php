@@ -11,10 +11,10 @@ final class Common {
         $raw=file_get_contents($file,false,null,0,$max+1);if($raw===false||strlen($raw)>$max)throw new \RuntimeException('PRIVATE_STATE_REQUIRED');
         $data=json_decode($raw,true,24,JSON_THROW_ON_ERROR);if(!is_array($data))throw new \RuntimeException('PRIVATE_STATE_REQUIRED');return $data;
     }
-    public static function write(string $file,array $data,?array $owner=null): void {
+    public static function write(string $file,array $data,?array $owner=null,bool $durable=true): void {
         $dir=dirname($file);if(!is_dir($dir)||is_link($dir))throw new \RuntimeException('PRIVATE_STATE_REQUIRED');
         $tmp=$dir.'/.manager-'.bin2hex(random_bytes(12));$f=fopen($tmp,'x');if(!$f)throw new \RuntimeException('STATE_WRITE_FAILED');chmod($tmp,0600);
-        try{$raw=\HorusConnectProtocol::json($data);if(fwrite($f,$raw)!==strlen($raw))throw new \RuntimeException('STATE_WRITE_FAILED');fflush($f);fsync($f);if($owner){chown($tmp,$owner['uid']);chgrp($tmp,$owner['gid']);}fclose($f);$f=null;if(!rename($tmp,$file))throw new \RuntimeException('STATE_WRITE_FAILED');}
+        try{$raw=\HorusConnectProtocol::json($data);if(fwrite($f,$raw)!==strlen($raw))throw new \RuntimeException('STATE_WRITE_FAILED');fflush($f);if($durable)fsync($f);if($owner){chown($tmp,$owner['uid']);chgrp($tmp,$owner['gid']);}fclose($f);$f=null;if(!rename($tmp,$file))throw new \RuntimeException('STATE_WRITE_FAILED');}
         finally{if(is_resource($f))fclose($f);if(is_file($tmp))unlink($tmp);}
     }
     public static function directory(string $path): void {\HorusConnectProtocol::directory($path);}

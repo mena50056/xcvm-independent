@@ -14,7 +14,7 @@ def sources():
                 yield rel.as_posix(),file
     for name in ['hosted-ui/server/Gateway.php','hosted-ui/server/PanelPath.php','hosted-ui/server/RegistryStore.php','hosted-ui/server/manage_registry.php','runtime/StaticAssets.php','runtime/ConnectProtocol.php','deployment/repository.json','deployment/setup_full_ui.py','deployment/setup_hosted_panel.py','hosted-ui/FULL.md','hosted-ui/LIFECYCLE.md','deployment/lifecycle_remote.py','deployment/setup_lifecycle.php','hosted-ui/public/assets/horus.svg','hosted-ui/public/assets/cairo-panel-400.woff2','hosted-ui/public/assets/cairo-panel-700.woff2','hosted-ui/public/assets/Cairo-OFL.txt','NOTICE.md']:
         yield name,ROOT/name
-    for name in ['deployment/setup_manager.py','deployment/manage_manager.php','deployment/manager_pool.py','hosted-ui/MANAGER.md']:
+    for name in ['deployment/setup_manager.py','deployment/setup_manager_monitor.py','deployment/manage_manager.php','deployment/manager_pool.py','hosted-ui/MANAGER.md']:
         yield name,ROOT/name
     yield 'LICENSE',ROOT/'LICENSE' if (ROOT/'LICENSE').is_file() else ROOT/'panel/LICENSE'
 def build(output,php='php'):

@@ -14,6 +14,7 @@ final class Configuration {
         self::rootPath($path,false,true);$c=Common::read($path,32768);
         foreach(['app_root','registry','state','snapshots','lifecycle_state'] as $key)self::rootPath($c[$key],true,in_array($key,['registry','state','lifecycle_state'],true));
         foreach(['php','fpm_binary','python'] as $key)self::rootPath($c[$key]);
+        if(isset($c['monitor_ui_ca']))self::rootPath($c['monitor_ui_ca']);
         $web=lstat($c['web_state']);if(!$web||is_link($c['web_state'])||!is_dir($c['web_state'])||($web['mode']&0077)!==0||$web['uid']===0)throw new \RuntimeException('ISOLATED_MANAGER_POOL_REQUIRED');
         if(!preg_match('/^[a-f0-9]{64}$/D',$c['request_key']??''))throw new \RuntimeException('PRIVATE_STATE_REQUIRED');
         $u=parse_url($c['origin']);if(($u['scheme']??'')!=='https'||empty($u['host'])||isset($u['user'])||isset($u['pass'])||isset($u['path'])||isset($u['query'])||isset($u['fragment'])||preg_match('/[\x00-\x20]/',$c['origin']))throw new \RuntimeException('HTTPS_ORIGIN_REQUIRED');

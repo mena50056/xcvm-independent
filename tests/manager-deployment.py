@@ -17,10 +17,12 @@ class ManagerDeployment(unittest.TestCase):
             for key,value in words.items():self.assertTrue(value);self.assertEqual(set(re.findall(r'\{\w+\}',value)),set(re.findall(r'\{\w+\}',d['en'][key])))
         html=(ROOT/'hosted-ui/manager/public/index.html').read_text();self.assertIn('lang="en" dir="ltr"',html)
         for key in re.findall(r'data-i18n(?:-placeholder)?="([^"]+)"',html):self.assertIn(key,expected)
-        js=(ROOT/'hosted-ui/manager/public/app.js').read_text()
+        js='\n'.join(p.read_text() for p in (ROOT/'hosted-ui/manager/public').glob('*.js'))
         for key in re.findall(r"\bt\('([a-zA-Z][a-zA-Z0-9]+)'",js):self.assertIn(key,expected)
     def test_frontend_has_no_html_insertion_or_remote_dependencies(self):
-        js=(ROOT/'hosted-ui/manager/public/app.js').read_text();self.assertNotIn('innerHTML',js);self.assertNotIn('https://cdn',js);self.assertIn("lang==='ar'?'rtl':'ltr'",js)
+        js='\n'.join(p.read_text() for p in (ROOT/'hosted-ui/manager/public').glob('*.js'));self.assertNotIn('innerHTML',js);self.assertNotIn('https://cdn',js);self.assertIn("lang==='ar'?'rtl':'ltr'",js)
+    def test_monitor_is_separate_and_bounded(self):
+        c=self.config();unit=c['units']['horus-ui-manager-monitor'];self.assertIn('monitor-worker.php',unit);self.assertIn('KillMode=control-group',unit);self.assertIn('MemoryMax=384M',unit);self.assertNotIn('manager-fpm.sock',unit);self.assertNotIn('restart nginx',unit)
     def test_customer_setup_is_also_multilingual(self):
         root=ROOT/'hosted-ui/control';d={lang:json.loads((root/'i18n'/(lang+'.json')).read_text()) for lang in ['en','ar','fr','es']};expected=set(d['en']);self.assertGreater(len(expected),90)
         for lang,words in d.items():

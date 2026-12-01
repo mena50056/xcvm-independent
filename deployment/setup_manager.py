@@ -1,5 +1,6 @@
 """Prepare the isolated platform-owner console, without reloading a live service."""
 import argparse,json,os,pathlib,pwd,re,secrets,subprocess
+from setup_manager_monitor import unit as monitor_unit
 
 def configuration(app,php,fpm,state,web,registry,snapshots,lifecycle,origin,base='/manager',python='/usr/bin/python3'):
     import urllib.parse
@@ -82,6 +83,7 @@ Nice=10
 [Install]
 WantedBy=multi-user.target
 '''}
+    units['horus-ui-manager-monitor']=monitor_unit(config)
     return {'config':config,'pool':pool,'nginx':location,'units':units}
 
 def install(c,receipt,username):
@@ -92,7 +94,7 @@ def install(c,receipt,username):
     for p,body in paths.items():
         if p.is_symlink() or (p.exists() and p.read_text()!=body):raise ValueError('PRESERVE_EXISTING_MANAGER_CONFIGURATION')
     if pathlib.Path(cfg['state'],'config.json').exists():raise ValueError('MANAGER_ALREADY_CONFIGURED')
-    for name in ['hosted-ui/manager/router.php','deployment/manager_pool.py','deployment/manage_manager.php']:
+    for name in ['hosted-ui/manager/router.php','hosted-ui/manager/monitor-worker.php','hosted-ui/manager/monitor-probe.php','deployment/setup_manager_monitor.py','deployment/manager_pool.py','deployment/manage_manager.php']:
         if not (app/name).is_file():raise ValueError('DEPLOY_VERIFIED_MANAGER_SOURCE_FIRST')
     try:owner=pwd.getpwnam('horus_manager')
     except KeyError:
@@ -110,7 +112,7 @@ def install(c,receipt,username):
         p.write_text(json.dumps(data));p.chmod(0o600);os.chown(p,uid,gid)
     for p,body in paths.items():p.parent.mkdir(parents=True,exist_ok=True);p.write_text(body);p.chmod(0o644)
     subprocess.run([cfg['fpm_binary'],'-t','--fpm-config','/etc/horus-ui/manager-fpm.conf'],check=True,capture_output=True)
-    print(json.dumps({'configured':True,'nginx_fragment':'/etc/nginx/horus-ui-manager.conf','receipt':receipt,'services_restarted':False,'next':'Include the manager fragment in the verified TLS vhost, nginx -t, then enable only the two manager units.'}))
+    print(json.dumps({'configured':True,'nginx_fragment':'/etc/nginx/horus-ui-manager.conf','receipt':receipt,'services_restarted':False,'next':'Include the manager fragment in the verified TLS vhost, nginx -t, then enable the owner FPM, worker and monitor units.'}))
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--app-root',default='/opt/horus-ui/full-app');p.add_argument('--php',required=True);p.add_argument('--fpm',required=True);p.add_argument('--state',default='/var/lib/horus-ui/manager');p.add_argument('--web-state',default='/var/lib/horus-ui/manager-web');p.add_argument('--registry',default='/var/lib/horus-ui/registry');p.add_argument('--snapshots',default='/var/lib/horus-ui/panels');p.add_argument('--lifecycle-state',default='/var/lib/horus-ui/lifecycle');p.add_argument('--origin',required=True);p.add_argument('--base',default='/manager');p.add_argument('--receipt');p.add_argument('--username',default='owner');p.add_argument('--plan',action='store_true');a=p.parse_args();c=configuration(a.app_root,a.php,a.fpm,a.state,a.web_state,a.registry,a.snapshots,a.lifecycle_state,a.origin,a.base)

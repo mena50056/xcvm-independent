@@ -22,6 +22,8 @@ jobs:
       - run: python3 tests/ui-runtime-deployment.py
       - run: php tests/manager.php
       - run: php tests/manager-security.php
+      - run: php tests/manager-monitor.php
+      - run: sudo python3 tests/manager-monitor-probe.py
       - run: python3 tests/manager-deployment.py
       - run: python3 tests/manager-http.py
       - run: sudo python3 tests/manager-recovery.py
@@ -48,6 +50,7 @@ jobs:
       - run: node --check hosted-ui/public/assets/app.js
       - run: node --check hosted-ui/control/control.js
       - run: node --check hosted-ui/manager/public/app.js
+      - run: node --check hosted-ui/manager/public/operations.js
       - run: php tests/hosted-connect.php
       - run: python3 tests/hosted-bridge.py
       - run: python3 tests/management-mode.py
