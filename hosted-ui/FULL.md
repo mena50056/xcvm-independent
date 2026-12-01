@@ -35,7 +35,9 @@ checked on MAIN; non-GUI code links still point to MAIN's subscriber/player APIs
 SQL files, checksums, safety copies before restore, off-site uploads and restore
 test jobs stay on MAIN. SQL bytes and their checksum metadata are synchronized
 to MAIN storage before reporting successful creation. A GUI download streams bounded chunks from MAIN to the
-administrator's browser; it creates no SQL file on the GUI server. Encrypted MAIN
+administrator's browser; it creates no SQL file on the GUI server. Downloads
+disable nginx response buffering; the full profile also disables FastCGI
+response temp files, so large SQL exports cannot spill to GUI disk. Encrypted MAIN
 recovery bundles include MAIN's management mode and private runtime grants, but
 do not include the vendor's central registry or other customers' keys. The central
 registry has its own vendor recovery procedure and must not be copied into a

@@ -100,6 +100,7 @@ class BackupAjaxController extends BaseAjaxController {
             header('Content-Disposition: attachment; filename="' . basename($file) . '"');
             header('Cache-Control: no-store');
             header('X-Content-Type-Options: nosniff');
+            header('X-Accel-Buffering: no');
             header('Content-Length: ' . filesize($file));
             // Do not accumulate a SQL export in the GUI's framework buffers.
             while (ob_get_level() > 0) ob_end_clean();
