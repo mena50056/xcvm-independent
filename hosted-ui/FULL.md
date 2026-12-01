@@ -73,6 +73,9 @@ customer's backup.
    pinned official PHP source archive and a checksum-verified PHP 8.3 igbinary
    module. It preserves the existing PHP profile and restarts no service. Pass
    the resulting CLI and FPM paths explicitly to `setup_full_ui.py`.
+   Keep `openssl.capath=/etc/ssl/certs` in both GUI and provisioning CLI profiles.
+   MAIN's exported leaf/intermediate chain augments the system trust roots;
+   retaining the hashed CA directory also supports public IP certificate renewal.
 7. Export this panel's registry snapshots to its private pool state. Review
    `deployment/setup_full_ui.py --plan`, then install the isolated pool and TLS
    location. OS command execution and process signalling are disabled in GUI PHP.
