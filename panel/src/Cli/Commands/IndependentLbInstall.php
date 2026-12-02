@@ -62,7 +62,7 @@ final class IndependentLbInstall {
             if(!preg_match('~^/root/xcvm-node-install\.[A-Za-z0-9]{8}$~D',$remote))throw new \RuntimeException('Invalid private remote staging directory');
             foreach(['trusted-node.py','fetch_release.py','install.py','configure.py','native-agent.json'] as $file)self::send($conn,$sftp,$root.'/deployment/'.$file,$remote.'/'.$file);
             self::send($conn,$sftp,$certificate,$remote.'/main.crt');
-            $plan=['server_ip'=>$node['server_ip'],'main_ip'=>$main['server_ip'],'main_host'=>$mainHost,'main_port'=>$mainPort,'main_url'=>$mainUrl,'http_port'=>80,'https_port'=>443,'version'=>$release['version']];
+            $plan=['server_ip'=>$node['server_ip'],'main_ip'=>$main['server_ip'],'main_host'=>$mainHost,'main_port'=>$mainPort,'main_url'=>$mainUrl,'http_port'=>80,'https_port'=>443,'version'=>$release['version'],'main_management'=>self::mainMode($root)];
             if(isset($release['package'])) {
                 self::send($conn,$sftp,$release['package'],$remote.'/node-package.tar.gz');
                 $plan['package_sha256']=$release['sha256'];
@@ -156,6 +156,16 @@ final class IndependentLbInstall {
             }
             if(!$matched)throw new \RuntimeException('MAIN certificate must contain its hostname in subjectAltName');
         }
+    }
+
+    public static function mainMode(string $root): string {
+        $file=$root.'/.runtime-state/main/management.json';
+        if(is_link($file))throw new \RuntimeException('Invalid MAIN management mode file');
+        if(!is_file($file))return 'local';
+        if(!is_readable($file)||(fileperms($file)&0077)!==0)throw new \RuntimeException('Private MAIN management mode file required');
+        $data=json_decode((string)file_get_contents($file),true,32,JSON_THROW_ON_ERROR);$mode=$data['mode']??null;
+        if(!in_array($mode,['local','hosted'],true))throw new \RuntimeException('Invalid MAIN management mode');
+        return $mode;
     }
 
     public static function releasePlan(string $root): array {

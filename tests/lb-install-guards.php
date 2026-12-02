@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-$base=dirname(__DIR__);$fixture=$base.'/.test-state/xcvm-independent-lab/lb-button-'.bin2hex(random_bytes(6));
+$base=dirname(__DIR__);$fixture=sys_get_temp_dir().'/xcvm-independent-lab/lb-button-'.bin2hex(random_bytes(6));
 mkdir($fixture.'/panel/src/bin/install',0700,true);mkdir($fixture.'/tls',0700,true);
 putenv('XCVM_LAB_STATE='.$fixture.'/state');require $base.'/runtime/bootstrap.php';
 define('MAIN_HOME',$fixture.'/panel/src/');define('BIN_PATH',MAIN_HOME.'bin/');define('CACHE_TMP_PATH',$fixture.'/cache/');
@@ -19,6 +19,12 @@ try{IndependentLbInstall::validateMainCertificate($path,'192.0.2.20');throw new 
 mkdir($fixture.'/deployment');
 file_put_contents($fixture.'/deployment/repository.json',json_encode(['repository'=>'mena50056/xcvm-independent','release'=>'v9.1']));
 check(IndependentLbInstall::releasePlan($fixture)===['version'=>'v9.1'],'fresh node version follows the shared release pin');
+check(IndependentLbInstall::mainMode($fixture)==='local','legacy MAIN uses its local login readiness');
+mkdir($fixture.'/.runtime-state/main',0700,true);$modeFile=$fixture.'/.runtime-state/main/management.json';file_put_contents($modeFile,json_encode(['mode'=>'hosted']));chmod($modeFile,0600);
+check(IndependentLbInstall::mainMode($fixture)==='hosted','headless MAIN uses readiness without a graphical login');
+file_put_contents($modeFile,json_encode(['mode'=>'invalid']));
+try{IndependentLbInstall::mainMode($fixture);throw new LogicException('Invalid MAIN mode accepted');}catch(RuntimeException $e){check(str_contains($e->getMessage(),'management mode'),'invalid MAIN mode is refused before SSH');}
+unlink($modeFile);
 file_put_contents($fixture.'/deployment/node-package.tar.gz','generated-node-fixture');$hash=hash_file('sha256',$fixture.'/deployment/node-package.tar.gz');
 file_put_contents($fixture.'/release.json',json_encode(['node_package'=>['version'=>'v9.1','path'=>'deployment/node-package.tar.gz','sha256'=>$hash]]));
 $plan=IndependentLbInstall::releasePlan($fixture);check($plan['sha256']===$hash&&$plan['package']===$fixture.'/deployment/node-package.tar.gz','matching bundled node package is selected');

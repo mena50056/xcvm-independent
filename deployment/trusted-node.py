@@ -36,9 +36,18 @@ def verify_main(plan, certificate):
     host = plan.get('main_host') or plan['main_ip']
     if not re.fullmatch(r'[A-Za-z0-9.-]+', host):
         raise ValueError('Invalid MAIN TLS hostname')
-    with urllib.request.urlopen('https://' + host + ':' + str(port) + '/horus_xc/login', context=context, timeout=20) as response:
+    mode=plan.get('main_management','local')
+    if mode not in ('local','hosted'):raise ValueError('Invalid MAIN management mode')
+    path='/.well-known/horus-main' if mode=='hosted' else '/horus_xc/login'
+    class DirectMainOnly(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,req,fp,code,msg,headers,newurl):return None
+    client=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=context),DirectMainOnly())
+    with client.open('https://' + host + ':' + str(port) + path, timeout=20) as response:
         if response.status != 200:
-            raise ValueError('MAIN login endpoint is not healthy')
+            raise ValueError('MAIN HTTPS endpoint is not healthy')
+        if mode=='hosted':
+            data=response.read(4097)
+            if len(data)>4096 or json.loads(data)!={'service':'horus-main','management':'hosted','status':'ok'}:raise ValueError('MAIN hosted readiness failed')
 
 
 def extract(archive, destination):
