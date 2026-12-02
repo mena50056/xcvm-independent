@@ -11,7 +11,7 @@ def check(condition,label):
 with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
     work=pathlib.Path(tmp);state=work/'state';state.mkdir(mode=0o700);cert=work/'cert.crt';key=work/'cert.key'
     subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=Horus Test','-addext','subjectAltName=IP:127.0.0.1','-keyout',str(key),'-out',str(cert)],check=True,capture_output=True)
-    phpport,uiport=port(),port();origin=f'https://127.0.0.1:{uiport}';mainport=port();password=secrets.token_urlsafe(24)
+    phpport,uiport=port(),port();origin=f'https://127.0.0.1:{uiport}';base=os.environ.get('HORUS_TEST_PANEL_PATH','');panel=base.lstrip('/') or 'SER1';mainport=port();password=secrets.token_urlsafe(24)
     hashed=subprocess.check_output(['php','-r','echo password_hash(trim(fgets(STDIN)),PASSWORD_DEFAULT);'],input=(password+'\n').encode()).decode()
     keys={'alice':(secrets.token_hex(12),secrets.token_hex(32)),'bob':(secrets.token_hex(12),secrets.token_hex(32))};calls=[]
     class Main(http.server.BaseHTTPRequestHandler):
@@ -38,11 +38,11 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
     for cls,p in [(Main,mainport),(Front,uiport)]:
         server=http.server.ThreadingHTTPServer(('127.0.0.1',p),cls);server.socket=context.wrap_socket(server.socket,server_side=True);threading.Thread(target=server.serve_forever,daemon=True).start();servers.append(server)
     accounts={name:{'enabled':True,'expires':int(time.time())+3600,'password_hash':hashed,'session_version':secrets.token_hex(16),'key_id':kid,'secret':secret,'main_url':f'https://127.0.0.1:{mainport}','ca_file':str(cert),'operations':['session.status']} for name,(kid,secret) in keys.items()}
-    save(state/'config.json',{'origin':origin,'trusted_proxies':['127.0.0.1']});save(state/'accounts.json',accounts)
+    save(state/'config.json',{'origin':origin,'base_path':base,'trusted_proxies':['127.0.0.1']});save(state/'accounts.json',accounts)
     worker_key=subprocess.check_output(['php','-r','echo base64_encode(sodium_crypto_box_publickey(sodium_crypto_box_keypair()));']).decode()
-    save(state/'control.json',{'panel':'SER1','worker_public':worker_key,'request_key':secrets.token_hex(32)})
+    save(state/'control.json',{'panel':panel,'worker_public':worker_key,'request_key':secrets.token_hex(32)})
     with (work/'php.log').open('wb') as log:
-        process=subprocess.Popen(['php','-d','display_errors=0','-S',f'127.0.0.1:{phpport}',str(ROOT/'hosted-ui/server/router.php')],env=dict(os.environ,HORUS_UI_STATE=str(state)),stdout=log,stderr=log)
+        process=subprocess.Popen(['php','-d','display_errors=0','-S',f'127.0.0.1:{phpport}',str(ROOT/'hosted-ui/server/router.php')],env=dict(os.environ,HORUS_UI_STATE=str(state),HORUS_UI_BASE_PATH=base),stdout=log,stderr=log)
         try:
             for _ in range(50):
                 try:
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             def call(client,path,data=None,csrf='',expected=200,origin_header=origin):
                 body=None if data is None else json.dumps(data).encode();headers={'Content-Type':'application/json','X-CSRF-Token':csrf,'Origin':origin_header,'X-Real-IP':'203.0.113.99'}
                 try:
-                    response=client.open(urllib.request.Request(origin+path,data=body,headers=headers),timeout=10);status=response.status;result=json.load(response)
+                    response=client.open(urllib.request.Request(origin+base+path,data=body,headers=headers),timeout=10);status=response.status;result=json.load(response)
                 except urllib.error.HTTPError as e:status=e.code;result=json.load(e)
                 if status!=expected: print((work/'php.log').read_text()[-3000:],flush=True)
                 check(status==expected,path+' expected '+str(expected)+', received '+str(status)+((' '+str(result.get('error'))) if status!=expected else ''));return result.get('data',result)
@@ -67,6 +67,12 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             call(alice,'/api/control/request',prepare,'bad-csrf',403)
             queued=call(alice,'/api/control/request',prepare,csrf);envelope=(state/('control-request-'+queued['request_id']+'.json')).read_text()
             check(prepare['data']['ssh_password'] not in envelope and 'sealed' in json.loads(envelope),'SSH credentials enter only a sealed queue')
+            native={'url':accounts['alice']['main_url']+'/horus_xc/login','username':'native-admin','password':secrets.token_urlsafe(24)}
+            sealed=subprocess.check_output(['php','-r','$d=json_decode(stream_get_contents(STDIN),true);echo base64_encode(sodium_crypto_box_seal(json_encode($d["credentials"]),sodium_crypto_box_publickey(file_get_contents($d["key"]))));'],input=json.dumps({'credentials':native,'key':str(state/'control-client.key')}).encode()).decode()
+            save(state/'control-status.json',{'job':{'id':queued['request_id'],'state':'succeeded'},'credentials_sealed':sealed})
+            status=call(alice,'/api/control/status')
+            check(status['credentials']==dict(native,url=origin+base+'/login') and status['main_url']==accounts['alice']['main_url'],'Decrypted administrator credentials use the configured GUI login while preserving MAIN routing and credentials')
+            (state/'control-status.json').unlink()
             confirm={'operation':'confirm','data':{'id':queued['request_id']},'account_password':'wrong'}
             call(alice,'/api/control/request',confirm,csrf,403);confirm['account_password']=password;call(alice,'/api/control/request',confirm,csrf)
             accounts['alice']['ca_file']=str(work/'missing-ca.crt');save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,502);accounts['alice']['ca_file']=str(cert);save(state/'accounts.json',accounts)
@@ -86,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             check(call(bob,'/api/control/password-status')['state']=='idle','Another account cannot access the pending password result')
             call(alice,'/api/control/password',change,csrf,409)
             previous=accounts['alice']['session_version'];accounts['alice']['session_version']=secrets.token_hex(16);accounts['alice']['password_hash']=subprocess.check_output(['php','-r','echo password_hash(trim(fgets(STDIN)),PASSWORD_DEFAULT);'],input=(new_password+'\n').encode()).decode();save(state/'accounts.json',accounts)
-            save(state/('account-result-'+queued_id+'.json'),{'id':queued_id,'panel':'SER1','actor':'alice','previous_version':previous,'version':accounts['alice']['session_version'],'state':'succeeded'})
+            save(state/('account-result-'+queued_id+'.json'),{'id':queued_id,'panel':panel,'actor':'alice','previous_version':previous,'version':accounts['alice']['session_version'],'state':'succeeded'})
             call(parallel,'/api/control/status',expected=401)
             pending_session=call(alice,'/api/session');check(not pending_session['authenticated'] and pending_session['password_change_pending'],'A rotated account retains only its bounded completion check')
             check(call(alice,'/api/control/password-status')['state']=='succeeded','The initiating session receives success then signs out')
@@ -102,12 +108,12 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             # The limiter includes earlier successful attempts on the same IP.
             status=401
             for _ in range(12):
-                data=json.dumps({'username':'missing','password':'bad'}).encode();req=urllib.request.Request(origin+'/api/login',data=data,headers={'Content-Type':'application/json','Origin':origin,'X-CSRF-Token':acsrf})
+                data=json.dumps({'username':'missing','password':'bad'}).encode();req=urllib.request.Request(origin+base+'/api/login',data=data,headers={'Content-Type':'application/json','Origin':origin,'X-CSRF-Token':acsrf})
                 try:anonymous.open(req)
                 except urllib.error.HTTPError as e:status=e.code
                 if status==429:break
             check(status==429,'Repeated login failures are rate limited')
-            with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{phpport}/api/session')) as response: raise AssertionError('HTTP accepted')
+            with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{phpport}'+base+'/api/session')) as response: raise AssertionError('HTTP accepted')
         except urllib.error.HTTPError as e:
             check(e.code==400,'Direct insecure gateway access is rejected')
         finally:

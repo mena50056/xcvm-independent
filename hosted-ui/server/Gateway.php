@@ -33,7 +33,12 @@ final class HorusHostedGateway {
             $this->respond($this->sessionView());return;
         }
         if($method==='GET'&&$path==='/api/control/password-status'){$this->respond($this->passwordStatus());return;}
-        if($method==='GET'&&$path==='/api/control/status'){ $account=$this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$this->respond(array_replace((new \Horus\Lifecycle\ClientQueue($this->state))->status(),['main_url'=>$account['main_url']??null,'ready'=>(bool)(!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id'])),'expires'=>$account['expires'],'starts'=>$account['starts']??null,'username'=>$_SESSION['username'],'panel'=>ltrim($this->base,'/'),'password_updated'=>$account['password_updated']??null,'observations'=>$this->observations()]));return;}
+        if($method==='GET'&&$path==='/api/control/status'){
+            $account=$this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$status=(new \Horus\Lifecycle\ClientQueue($this->state))->status();
+            // MAIN has no administrator UI in hosted mode. Deliver the tenant's GUI login.
+            if(is_array($status['credentials']??null))$status['credentials']['url']=$this->config['origin'].$this->base.'/login';
+            $this->respond(array_replace($status,['main_url'=>$account['main_url']??null,'ready'=>(bool)(!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id'])),'expires'=>$account['expires'],'starts'=>$account['starts']??null,'username'=>$_SESSION['username'],'panel'=>ltrim($this->base,'/'),'password_updated'=>$account['password_updated']??null,'observations'=>$this->observations()]));return;
+        }
         if($method!=='POST')throw new HorusConnectError(405,'POST_REQUIRED');
         if(($_SERVER['HTTP_ORIGIN']??'')!==$this->config['origin']||!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))throw new HorusConnectError(403,'INVALID_CSRF');
         if(strtolower(explode(';',$_SERVER['CONTENT_TYPE']??'')[0])!=='application/json')throw new HorusConnectError(415,'JSON_REQUIRED');
