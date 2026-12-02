@@ -1,5 +1,5 @@
 """Real HTTP management guard and CLI mode changes, with no customer database."""
-import http.client, importlib.util, json, os, pathlib, socket, subprocess, tempfile, time, unittest
+import http.client, importlib.util, json, os, pathlib, socket, subprocess, tempfile, time, unittest,pwd
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('ui_mode',ROOT/'deployment/ui_mode.py');ui_mode=importlib.util.module_from_spec(spec);spec.loader.exec_module(ui_mode)
 
@@ -42,5 +42,12 @@ class ManagementMode(unittest.TestCase):
         self.assertEqual(ui_mode.readiness_path(root),'/horus_xc/login')
         (state/'management.json').write_text(json.dumps({'mode':'hosted','ui_origin':'https://offline.example'}))
         self.assertEqual(ui_mode.readiness_path(root),'/.well-known/horus-main')
+    @unittest.skipUnless(os.geteuid()==0,'The lifecycle publisher runs as root')
+    def test_root_publishes_private_config_readable_by_the_main_owner(self):
+        self.pair();owner=pwd.getpwnam('nobody');os.chown(self.state,owner.pw_uid,owner.pw_gid)
+        self.assertEqual(self.configure().returncode,0)
+        file=self.state/'management.json';self.assertEqual(file.stat().st_uid,owner.pw_uid);self.assertEqual(file.stat().st_gid,owner.pw_gid);self.assertEqual(file.stat().st_mode&0o777,0o600)
+        result=subprocess.run(['runuser','-u','nobody','--','php','-r','echo json_decode(file_get_contents($argv[1]),true)["mode"];',str(file)],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0);self.assertEqual(result.stdout,'hosted');self.assertEqual(self.request('/.well-known/horus-main')[0],200)
 
 if __name__=='__main__':unittest.main()

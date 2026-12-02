@@ -16,6 +16,14 @@ try {
         foreach($runtimeGrants as $grant)if(!empty($grant['enabled'])&&(!isset($grant['expires'])||!$grant['expires']||$grant['expires']>time())&&($grant['origin']??'')===$config['ui_origin']&&in_array('ui.application',$grant['capabilities']??[],true))$ready=true;
         if(!$ready)throw new RuntimeException('Pair and verify the independent UI before disabling local management');
     }
+    // The root lifecycle worker configures a state directory owned by MAIN's
+    // service account. Publish as that owner so the atomic rename never exposes
+    // a root-only file to the running media HTTP workers.
+    $owner=stat($state);
+    if(is_link($state)||!$owner)throw new RuntimeException('STATE_OWNER_REQUIRED');
+    if(function_exists('posix_geteuid')&&posix_geteuid()===0&&$owner['uid']!==0){
+        if(!posix_setegid($owner['gid'])||!posix_seteuid($owner['uid']))throw new RuntimeException('STATE_OWNER_REQUIRED');
+    }
     HorusConnectProtocol::write($state.'/management.json',$config);
     echo $mode==='hosted'?"Hosted management enabled. MAIN playback, subscriber auth and cluster routes stay local and independent.\n":"Local management routing restored.\n";
 }catch(Throwable $e){fwrite(STDERR,$e->getMessage()."\n");exit(1);}

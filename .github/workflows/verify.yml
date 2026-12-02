@@ -68,7 +68,7 @@ jobs:
       - run: node --check hosted-ui/manager/public/operations.js
       - run: php tests/hosted-connect.php
       - run: python3 tests/hosted-bridge.py
-      - run: python3 tests/management-mode.py
+      - run: sudo python3 tests/management-mode.py
       - run: php tests/original-panel.php
       - run: python3 tests/original-panel.py
       - run: python3 tests/hosted-gateway.py
