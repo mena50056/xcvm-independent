@@ -98,7 +98,9 @@ def run():
             migration('remove',{'id':jid,'confirmation':'DELETE '+jid},account_password=password);check(migration('list')['jobs']==[] and backups[0].exists(),'Confirmed cleanup leaves the safety backup on MAIN')
             driver=os.environ.get('HORUS_MIGRATION_BROWSER_DRIVER')
             if driver:
-                bootstrap=root/'browser.json';save(bootstrap,{'origin':origin,'username':'alice','password':password,'certificate':cert.read_text()});subprocess.run(json.loads(driver)+[str(bootstrap)],check=True,timeout=240)
+                query="echo (int)(new PDO('mysql:unix_socket='.getenv('HORUS_MIGRATION_TEST_SOCKET').';dbname='.getenv('HORUS_MIGRATION_TEST_DATABASE'),'root',''))->query(\"SELECT id FROM streams_categories WHERE category_name='HTTP category' LIMIT 1\")->fetchColumn();"
+                existing=int(subprocess.check_output(['php','-r',query],env=env,text=True));assert existing>0
+                bootstrap=root/'browser.json';save(bootstrap,{'origin':origin,'username':'alice','password':password,'certificate':cert.read_text(),'existing_category_id':existing});subprocess.run(json.loads(driver)+[str(bootstrap)],check=True,timeout=240)
             check(call('control/request',{'operation':'prepare','data':{'action':'install','ip':'8.8.8.8','ssh_password':'synthetic-test-only'}},csrf).get('request_id') is not None,'Completed import releases the MAIN setup barrier')
             blocked=call(endpoint,{'operation':'create','data':{'name':'blocked.sql','size':1}},csrf,409);check(blocked['error']=='MIGRATION_SETUP_BUSY','Pending MAIN lifecycle requests block competing imports')
             for file in state.glob('control-request-*.json'):file.unlink()

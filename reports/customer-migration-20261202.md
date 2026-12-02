@@ -46,6 +46,11 @@ Acceptance on isolated QA:
   page JavaScript errors, missing translation keys or horizontal overflow.
   Desktop and Arabic mobile screenshots were visually inspected. No password or
   source rows entered local/session storage; logout cleared form secrets.
+- A subsequent unknown-table acceptance case exposed empty PHP arrays being
+  treated as JavaScript arrays in manual mapping. Dictionary normalization now
+  preserves the selected tables and explicit reference links during JSON encoding.
+  The public browser regression tests initially empty maps, prototype-named source
+  tables and real linked imports. It runs inside the GitHub migration suite.
 - Existing client/lifecycle/gateway, runtime/deployment and encrypted backup
   recovery regressions were checked. Normal GUI packaging regenerates the service
   proxies and includes the new code/documentation.

@@ -111,3 +111,10 @@ and an HTTPS signed-runtime gateway with real background workers and SQL safety
 dumps. The adapter is test-only and is never a native route. Browser acceptance
 is separately documented in the delivery report. Do not put SQL dumps, private
 fixtures, credentials, runtime state or compiled binaries in Git.
+
+GitHub CI also runs `tests/migration-browser.cjs` with pinned Playwright Core and
+the same disposable HTTP fixture. It verifies an initially empty manual mapping,
+source names such as `constructor`/`__proto__`, explicit links added to an empty
+reference map, actual imports and 60 language/viewport/page layouts. Empty PHP
+arrays are normalized to dictionaries before editing; named mappings must survive
+JSON serialization. The browser driver accepts only a loopback fixture origin.

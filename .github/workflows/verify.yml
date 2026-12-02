@@ -16,6 +16,9 @@ jobs:
         with:
           go-version: '1.23.x'
           cache-dependency-path: native/management/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - run: go test -race ./...
         working-directory: native/management
       - run: for test in tests/ui-runtime-*.php; do php "$test"; done
@@ -35,7 +38,11 @@ jobs:
       - run: php tests/migration-contract.php
       - run: sudo apt-get update -qq
       - run: sudo apt-get install -y --no-install-recommends mariadb-server-core-10.6 mariadb-client-10.6
+      - run: npm install --prefix "$RUNNER_TEMP/horus-migration-browser" --no-save --ignore-scripts playwright-core@1.65.1
       - run: python3 tests/migration-mysql.py
+        env:
+          NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
+          HORUS_MIGRATION_BROWSER_DRIVER: '["node","tests/migration-browser.cjs"]'
       - run: python3 tests/lifecycle-remote.py
       - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php
