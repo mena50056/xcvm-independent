@@ -150,6 +150,20 @@ final class HorusUiRegistry {
         $p=$this->panel($id);$a=$this->query('SELECT enabled,session_version FROM accounts WHERE panel_id=? AND username=?',[$id,$username])->fetch();
         return $a&&(bool)$a['enabled']&&(bool)$p['enabled']&&(int)$p['starts']<=time()&&(int)$p['expires']>time()&&hash_equals($a['session_version'],$version);
     }
+    /** Customer self-service; the root receipt prevents a retry from rotating twice. */
+    public function changeControlPassword(string $job,string $id,string $username,string $version,string $passwordHash): array {
+        if(!preg_match('/^[a-f0-9]{32}$/D',$job)||!preg_match('/^[a-f0-9]{32}$/D',$version)||strlen($passwordHash)>255||(password_get_info($passwordHash)['algoName']??'unknown')==='unknown')throw new RuntimeException('INVALID_ACCOUNT_CHANGE');
+        HorusPanelPath::normalize('/'.$id);self::username($username);
+        $digest=hash('sha256',HorusConnectProtocol::json([$id,$username,$version,$passwordHash]));
+        return $this->transaction(function()use($job,$id,$username,$version,$passwordHash,$digest){
+            $key='customer-password:'.$job;$saved=$this->query('SELECT value FROM metadata WHERE name=?',[$key])->fetchColumn();
+            if($saved!==false){$receipt=json_decode($saved,true,8,JSON_THROW_ON_ERROR);if(!hash_equals($receipt['digest'],$digest))throw new RuntimeException('IDEMPOTENCY_CONFLICT');$current=$this->query('SELECT session_version FROM accounts WHERE panel_id=? AND username=?',[$id,$username])->fetchColumn();if(!is_string($current)||!hash_equals($receipt['version'],$current))throw new RuntimeException('ACCOUNT_CHANGED');return $receipt;}
+            if(!$this->controlAccount($id,$username,$version))throw new RuntimeException('ACCOUNT_CHANGED');
+            $next=bin2hex(random_bytes(16));$this->query('UPDATE accounts SET password_hash=?,session_version=?,updated=? WHERE panel_id=? AND username=?',[$passwordHash,$next,time(),$id,$username]);
+            $this->changed($id);$this->audit($id,'customer_password_changed',$username);
+            $receipt=['digest'=>$digest,'version'=>$next];$this->query('INSERT INTO metadata(name,value) VALUES(?,?)',[$key,HorusConnectProtocol::json($receipt)]);return $receipt;
+        });
+    }
     /** Root worker only; the central registry is never accessible to PHP pools. */
     public function controlBinding(string $id): ?array {
         $p=$this->panel($id);if($p['runtime_kind']!=='full'||!$p['secret_sealed'])return null;
@@ -177,7 +191,7 @@ final class HorusUiRegistry {
         $dir=rtrim($snapshotsRoot,'/').'/'.$id;
         if(is_dir($dir)&&(fileperms($dir)&0077)!==0)throw new RuntimeException('Use a private 0700 panel state directory');
         HorusConnectProtocol::directory($dir);$accounts=[];$secret=$p['secret_sealed']?$this->unseal($id,$p['secret_sealed']):'';$operations=json_decode($p['operations'],true,32,JSON_THROW_ON_ERROR);
-        foreach($this->query('SELECT * FROM accounts WHERE panel_id=? ORDER BY username',[$id])->fetchAll() as $a)$accounts[$a['username']]=['password_hash'=>$a['password_hash'],'session_version'=>$a['session_version'],'enabled'=>(bool)($a['enabled']&&$p['enabled']),'starts'=>(int)$p['starts'],'expires'=>(int)$p['expires'],'main_url'=>$p['main_url'],'ca_file'=>$p['ca_pem']?$dir.'/main-ca.crt':null,'key_id'=>$p['key_id'],'secret'=>$secret,'operations'=>$operations];
+        foreach($this->query('SELECT * FROM accounts WHERE panel_id=? ORDER BY username',[$id])->fetchAll() as $a)$accounts[$a['username']]=['password_hash'=>$a['password_hash'],'session_version'=>$a['session_version'],'password_updated'=>(int)$a['updated'],'enabled'=>(bool)($a['enabled']&&$p['enabled']),'starts'=>(int)$p['starts'],'expires'=>(int)$p['expires'],'main_url'=>$p['main_url'],'ca_file'=>$p['ca_pem']?$dir.'/main-ca.crt':null,'key_id'=>$p['key_id'],'secret'=>$secret,'operations'=>$operations];
         self::snapshot($dir.'/config.json',HorusConnectProtocol::json(['origin'=>$p['origin'],'base_path'=>$p['base_path'],'trusted_proxies'=>[]]),$u?:null);
         if($p['ca_pem'])self::snapshot($dir.'/main-ca.crt',$p['ca_pem'],$u?:null);self::snapshot($dir.'/accounts.json',HorusConnectProtocol::json($accounts),$u?:null);
         if($p['runtime_kind']==='full')self::snapshot($dir.'/runtime.json',HorusConnectProtocol::json(['protocol'=>'horus-ui-core-v1','origin'=>$p['origin'],'base_path'=>$p['base_path'],'main_url'=>$p['main_url'],'key_id'=>$p['key_id'],'secret'=>$secret,'main_code_id'=>(int)$p['main_code_id'],'ca_file'=>$p['ca_pem']?$dir.'/main-ca.crt':null,'subscription_account'=>array_key_first($accounts)]),$u?:null);

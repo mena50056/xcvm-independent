@@ -40,6 +40,10 @@ final class Store {
     public function save(array $job): void {$job['updated']=time();$q=$this->db->prepare('INSERT INTO jobs(id,panel,document,state) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET document=excluded.document,state=excluded.state');$q->execute([Types::id($job['id']),$job['panel'],\HorusConnectProtocol::json($job),$job['state']]);}
     public function job(string $id): array {$q=$this->db->prepare('SELECT document FROM jobs WHERE id=?');$q->execute([Types::id($id)]);$s=$q->fetchColumn();if(!$s)throw new \RuntimeException('JOB_NOT_FOUND');return json_decode($s,true,32,JSON_THROW_ON_ERROR);}
     public function latest(string $panel): ?array {$q=$this->db->prepare('SELECT document FROM jobs WHERE panel=? ORDER BY rowid DESC LIMIT 1');$q->execute([$panel]);$s=$q->fetchColumn();return $s?json_decode($s,true,32,JSON_THROW_ON_ERROR):null;}
+    public function history(string $panel): array {
+        $q=$this->db->prepare('SELECT document FROM jobs WHERE panel=? ORDER BY rowid DESC LIMIT 20');$q->execute([$panel]);$out=[];
+        foreach($q->fetchAll(\PDO::FETCH_COLUMN) as $raw)$out[]=array_intersect_key(json_decode($raw,true,32,JSON_THROW_ON_ERROR),array_flip(['id','action','ip','state','phase','created','updated','error','rollback']));return $out;
+    }
     public function pending(bool $plans=false): array {$states=$plans?"'queued','running','recovering','awaiting_confirmation','needs_attention'":"'queued','running','recovering'";return array_map(static fn($r)=>json_decode($r[0],true,32,JSON_THROW_ON_ERROR),$this->db->query("SELECT document FROM jobs WHERE state IN ($states) ORDER BY rowid")->fetchAll(\PDO::FETCH_NUM));}
     public function binding(string $panel): ?array {$q=$this->db->prepare('SELECT document FROM bindings WHERE panel=?');$q->execute([$panel]);$s=$q->fetchColumn();return $s?json_decode($s,true,32,JSON_THROW_ON_ERROR):null;}
     public function reserve(string $panel,string $ip): void {$q=$this->db->prepare('SELECT panel FROM bindings WHERE ip=?');$q->execute([$ip]);$owner=$q->fetchColumn();if($owner!==false&&$owner!==$panel)throw new \RuntimeException('SERVER_ALREADY_ASSIGNED');}

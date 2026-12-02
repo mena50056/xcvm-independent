@@ -29,6 +29,8 @@ jobs:
       - run: sudo python3 tests/manager-recovery.py
       - run: php -l deployment/manage_manager.php
       - run: php tests/lifecycle.php
+      - run: php tests/client-account.php
+      - run: php tests/client-health.php
       - run: python3 tests/lifecycle-remote.py
       - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php

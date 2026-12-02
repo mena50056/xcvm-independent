@@ -40,7 +40,7 @@ final class Operations {
             if($job&&in_array($job['state']??'', ['failed','needs_attention'],true))$condition($id,'setup_failed',(string)($job['id']??''),'warning',(int)($job['updated']??$job['created']??0));
             $diagnosis=$subscription['status']!=='active'?$subscription['status']:($gui['status']==='offline'?'gui_unreachable':(!$p['main_url']?'awaiting_main':($main['status']==='offline'?'main_unreachable':($main['status']==='online'&&$gui['status']==='online'?'ready':'unverified'))));
             $setup=$jobActive||!$p['main_url'];$online=$main['status']==='online'&&$gui['status']==='online';$unknown=in_array($main['status'],['unknown','paused','retrying','unsupported'],true)||in_array($gui['status'],['unknown','paused','retrying'],true);if($setup)$counts['setup']++;if($online)$counts['online']++;if($unknown)$counts['unknown']++;$flags[$id]=($online?1:0)|($setup?2:0)|($unknown?4:0);
-            $details[$id]=['id'=>$id,'checked_at'=>$checked,'stale'=>$stale,'diagnosis'=>$diagnosis,'subscription'=>$subscription,'main'=>$main,'gui'=>$gui,'backup'=>$backup,'health'=>$value['health']??[],'lifecycle'=>$job,'alerts'=>[],'history'=>[]];
+            $details[$id]=['id'=>$id,'main_url'=>$p['main_url'],'checked_at'=>$checked,'stale'=>$stale,'diagnosis'=>$diagnosis,'subscription'=>$subscription,'main'=>$main,'gui'=>$gui,'backup'=>$backup,'health'=>$value['health']??[],'lifecycle'=>$job,'alerts'=>[],'history'=>[]];
         }
         $this->store->reconcile($conditions,$now);$incidents=$this->store->incidents();$active=[];$history=[];$attention=[];$unacknowledged=0;
         foreach($incidents as $alert){$id=$alert['panel'];if($id!=='*'&&!isset($details[$id]))continue;$open=$alert['resolved']===null;
@@ -48,7 +48,7 @@ final class Operations {
             else{if(count($history)<50)$history[]=$alert;if(isset($details[$id])&&count($details[$id]['history'])<20)$details[$id]['history'][]=$alert;}
         }
         unset($attention['*']);foreach(array_keys($attention) as $id)$flags[$id]|=8;$counts['attention']=count($attention);usort($active,static fn($a,$b)=>[(int)($a['acknowledged']!==null),$a['severity']==='critical'?0:1,-(int)$a['opened']]<=>[(int)($b['acknowledged']!==null),$b['severity']==='critical'?0:1,-(int)$b['opened']]);
-        foreach($details as $id=>$body)$this->write('operations-'.$id.'.json',$body,$owner);
+        foreach($details as $id=>$body){$this->write('operations-'.$id.'.json',$body,$owner);$this->clientHealth($id,$body,$policy['interval_seconds']);}
         $overview=['ready'=>true,'generated_at'=>$now,'heartbeat'=>$heartbeat,'worker_stale'=>$workerStale,'policy'=>$policy,'summary'=>$counts,'panel_flags'=>$flags,'alert_count'=>count($active),'unacknowledged'=>$unacknowledged,'alerts'=>array_slice($active,0,100),'history'=>$history,'policy_audit'=>$this->store->audit()];
         // generated_at is a publication timestamp, not an instruction to rewrite every client file.
         $this->write('operations.json',$overview,$owner);return $overview;
@@ -56,4 +56,10 @@ final class Operations {
     // These atomic projections are rebuilt from durable SQLite/registry state on restart.
     // Queue envelopes, credentials and account writes retain Common's durable default.
     private function write(string $name,array $body,array $owner): void {$hash=hash('sha256',\HorusConnectProtocol::json($body));if(($this->hashes[$name]??'')!==$hash){Common::write($this->config['web_state'].'/'.$name,$body,$owner,false);$this->hashes[$name]=$hash;}}
+    private function clientHealth(string $id,array $body,int $interval): void {
+        if(empty($this->config['snapshots']))return;$dir=$this->config['snapshots'].'/'.$id;if(!is_dir($dir)||is_link($dir))return;
+        $out=array_intersect_key($body,array_flip(['main_url','checked_at','stale','main','gui','backup','health']));$out+=['panel'=>$id,'interval_seconds'=>$interval];
+        $key='client:'.$id;$hash=hash('sha256',\HorusConnectProtocol::json($out));if(($this->hashes[$key]??'')===$hash)return;
+        try{Common::write($dir.'/client-health.json',$out,stat($dir),false);$this->hashes[$key]=$hash;}catch(\Throwable){/* Missing customer cache must not block owner operations. */}
+    }
 }

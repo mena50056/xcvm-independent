@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             call(alice,'/api/login',{'username':'alice','password':password},csrf,403,'https://evil.example')
             csrf=call(alice,'/api/login',{'username':'alice','password':password},csrf)['csrf'];result=call(alice,'/api/rpc',request,csrf)
             check(result=={'owner':'alice','client_ip':'127.0.0.1'},'Tenant mapping and signed IP ignore spoofed browser headers')
-            check(call(alice,'/api/control/status')['ready'] is False,'Setup status works without a MAIN job')
+            check(call(alice,'/api/control/status')['ready'] is True,'Canonical paired-account status works without a setup job')
             prepare={'operation':'prepare','data':{'ip':'8.8.4.4','action':'install','ssh_password':secrets.token_urlsafe(32)}}
             call(alice,'/api/control/request',prepare,'bad-csrf',403)
             queued=call(alice,'/api/control/request',prepare,csrf);envelope=(state/('control-request-'+queued['request_id']+'.json')).read_text()
@@ -72,6 +72,27 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             accounts['alice']['ca_file']=str(work/'missing-ca.crt');save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,502);accounts['alice']['ca_file']=str(cert);save(state/'accounts.json',accounts)
             bob=client();bcsrf=call(bob,'/api/session')['csrf'];bcsrf=call(bob,'/api/login',{'username':'bob','password':password},bcsrf)['csrf'];check(call(bob,'/api/rpc',request,bcsrf)['owner']=='bob','Second hosted account has its own MAIN credential')
             before=len(calls);call(alice,'/api/rpc',dict(request,operation='streams.control'),csrf,403);check(len(calls)==before,'Forbidden operations never reach MAIN')
+            # Account changes use their own confirmed route and a session-scoped receipt.
+            parallel=client();pc=call(parallel,'/api/session')['csrf'];pc=call(parallel,'/api/login',{'username':'alice','password':password},pc)['csrf']
+            new_password=secrets.token_urlsafe(24);change={'account_password':password,'new_password':new_password}
+            call(alice,'/api/control/password',change,'bad',403)
+            call(alice,'/api/control/password',dict(change,account_password='wrong'),csrf,403)
+            call(alice,'/api/control/password',dict(change,new_password='short'),csrf,400)
+            call(alice,'/api/control/request',{'operation':'account_password','data':{'password_hash':'not-a-hash'}},csrf,400)
+            queue_before=set(state.glob('control-request-*.json'));call(alice,'/api/control/password',change,csrf)
+            queued_file=(set(state.glob('control-request-*.json'))-queue_before).pop();queued_id=queued_file.name[len('control-request-'):-len('.json')]
+            check(new_password not in queued_file.read_text() and password not in queued_file.read_text(),'Password changes submit only sealed task data')
+            check(call(alice,'/api/control/password-status')['state']=='pending','Only the initiating session can follow its password task')
+            check(call(bob,'/api/control/password-status')['state']=='idle','Another account cannot access the pending password result')
+            call(alice,'/api/control/password',change,csrf,409)
+            previous=accounts['alice']['session_version'];accounts['alice']['session_version']=secrets.token_hex(16);accounts['alice']['password_hash']=subprocess.check_output(['php','-r','echo password_hash(trim(fgets(STDIN)),PASSWORD_DEFAULT);'],input=(new_password+'\n').encode()).decode();save(state/'accounts.json',accounts)
+            save(state/('account-result-'+queued_id+'.json'),{'id':queued_id,'panel':'SER1','actor':'alice','previous_version':previous,'version':accounts['alice']['session_version'],'state':'succeeded'})
+            call(parallel,'/api/control/status',expected=401)
+            pending_session=call(alice,'/api/session');check(not pending_session['authenticated'] and pending_session['password_change_pending'],'A rotated account retains only its bounded completion check')
+            check(call(alice,'/api/control/password-status')['state']=='succeeded','The initiating session receives success then signs out')
+            session=call(alice,'/api/session');check(not session['authenticated'] and not session['password_change_pending'],'Completion clears the initiating account session')
+            csrf=session['csrf'];call(alice,'/api/login',{'username':'alice','password':password},csrf,401);csrf=call(alice,'/api/login',{'username':'alice','password':new_password},csrf)['csrf']
+            check(call(alice,'/api/control/status')['username']=='alice' and len(calls)==before,'The new setup password works without contacting MAIN')
             accounts['alice']['expires']=int(time.time())-1;save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,401)
             call(alice,'/api/control/request',prepare,csrf,401)
             check(call(bob,'/api/rpc',request,bcsrf)['owner']=='bob','Expiring one account does not affect another tenant')

@@ -78,3 +78,46 @@ release, overwrite business code, downgrade a newer MAIN or restart media units.
 An older standalone installation must be upgraded to the separated runtime first.
 Terminal jobs remove verified installer archives/staging files, while retaining
 customer SQL backups, old installation snapshots and diagnostic logs on MAIN.
+
+## Client workspace and account management
+
+The client center at `/PANEL/control/` now has Overview, MAIN server, Tasks and
+Your account. It retains the existing two approvals (SSH identity, then execution
+plan), current-MAIN reinstall guard, encrypted SSH queue and MAIN-local backup.
+The last 20 tasks are scoped to the panel; history excludes SSH secrets, native
+credentials and pending activation results. Request receipts let the browser
+distinguish an accepted queue item from a processed command. Nothing starts merely
+because a page or navigation item is opened. English is default; Arabic RTL,
+French and Spanish are supported at desktop and mobile sizes.
+
+The overview distinguishes a configured MAIN address from a fresh successful
+check. The owner operations publisher optionally writes each tenant's private
+`client-health.json`, containing only that tenant's bounded connection/backup
+observations. It excludes grants, owner notes/incidents and provisioning history.
+A different binding or stale observation is unverified. SQL backups stay on MAIN.
+If no matching owner monitor is deployed, the client sees unverified status.
+
+Changing the setup password requires the current password, valid session, CSRF
+and origin. The gateway hashes the new password and submits an encrypted fixed
+`account_password` operation. The root lifecycle worker persists it in the
+`account_changes` table inside its existing `jobs.sqlite`. A transactional registry
+receipt applies the change once, then exports the tenant snapshot. An interrupted
+export retries without rotating the password again; a later owner reset supersedes
+the old receipt. Terminal results contain neither passwords nor hashes. The
+initiating session can poll only its own completion receipt for ten minutes;
+success signs it out. Every previous setup-session version is revoked. Native MAIN
+administrator passwords, streaming, subscriptions and other tenants are unchanged.
+An active/awaiting/recovering setup task blocks password changes. Credential
+acknowledgement remains available to the same account after a password rotation;
+approval of an old execution plan remains version-bound.
+
+For an existing deployment, back up registry/key, lifecycle `jobs.sqlite`/keys,
+tenant snapshots and GUI source. Deploy the matching source and restart the root
+lifecycle coordinator only when no provisioning jobs are active. Load the updated
+owner publisher for client observations. No MAIN, media, MySQL, Redis or Ollama
+change is required. The normal GUI package includes all files automatically.
+Validate on isolated QA and push source before production publication.
+
+New acceptance: `php tests/client-account.php`, `php tests/client-health.php` and
+the password/CSRF/session/queue cases in `python3 tests/hosted-gateway.py`. They use
+disposable registries and local TLS servers; no customer MAIN is contacted.

@@ -40,7 +40,7 @@ final class Engine {
         if(!$jobLock||!flock($jobLock,LOCK_EX|LOCK_NB))throw new \RuntimeException('BUSY');
         // Held until this request returns, excluding a concurrent job transition.
         $job=$this->store->job($jobId);
-        if($job['panel']!==$panel||$job['actor']!==$request['actor']||$job['actor_version']!==$request['version'])throw new \RuntimeException('JOB_NOT_FOUND');
+        if($job['panel']!==$panel||$job['actor']!==$request['actor']||$op!=='ack'&&$job['actor_version']!==$request['version'])throw new \RuntimeException('JOB_NOT_FOUND');
         if($op==='ack'){unset($job['credentials_sealed']);$this->store->save($job);$this->publish($panel,'');return;}
         if($op==='cancel'){
             if(!in_array($job['state'],['queued','awaiting_confirmation'],true)||!in_array($job['phase'],['preflight','host_key','plan','inspect'],true))throw new \RuntimeException('BUSY');
@@ -97,10 +97,13 @@ final class Engine {
         }finally{if($password!=='')sodium_memzero($password);}
         $this->store->save($job);$this->publish($job['panel']);
     }
-    public function publish(string $panel,?string $error=null): void {
-        $state=rtrim($this->snapshots,'/').'/'.$panel;$job=$this->store->latest($panel);$p=$this->panel($panel);$out=['ready'=>(bool)$p['main_url'],'main_url'=>$p['main_url'],'job'=>$job?Types::projection($job):null];
+    public function publish(string $panel,?string $error=null,?string $requestId=null): void {
+        $state=rtrim($this->snapshots,'/').'/'.$panel;$job=$this->store->latest($panel);$p=$this->panel($panel);$out=['ready'=>(bool)$p['main_url'],'main_url'=>$p['main_url'],'job'=>$job?Types::projection($job):null,'history'=>$this->store->history($panel)];
         if($job&&$job['state']==='awaiting_confirmation'&&$job['expires']<time()){$job['state']='cancelled';$job['phase']='cancelled';$job['error']='PLAN_EXPIRED';unset($job['ssh_secret']);$this->store->save($job);$out['job']=Types::projection($job);}
-        if($error===null&&is_file($state.'/control-status.json')&&!is_link($state.'/control-status.json')){try{$previous=json_decode((string)file_get_contents($state.'/control-status.json',false,null,0,262144),true,16,JSON_THROW_ON_ERROR);}catch(\Throwable){$previous=[];}if(is_array($previous)&&is_string($previous['error']??null)&&preg_match('/^[A-Z0-9_]{1,80}$/D',$previous['error']))$out['error']=$previous['error'];}if($error)$out['error']=$error;if(!empty($job['credentials_sealed']))$out['credentials_sealed']=$job['credentials_sealed'];
+        $previous=[];if(is_file($state.'/control-status.json')&&!is_link($state.'/control-status.json')){try{$previous=json_decode((string)file_get_contents($state.'/control-status.json',false,null,0,262144),true,16,JSON_THROW_ON_ERROR);}catch(\Throwable){}}
+        if($error===null&&is_array($previous)&&is_string($previous['error']??null)&&preg_match('/^[A-Z0-9_]{1,80}$/D',$previous['error']))$out['error']=$previous['error'];
+        if($requestId!==null)$out['last_request']=['id'=>Types::id($requestId),'error'=>$error?:null];elseif(is_array($previous['last_request']??null)&&preg_match('/^[a-f0-9]{32}$/D',$previous['last_request']['id']??''))$out['last_request']=array_intersect_key($previous['last_request'],array_flip(['id','error']));
+        if($error)$out['error']=$error;if(!empty($job['credentials_sealed']))$out['credentials_sealed']=$job['credentials_sealed'];
         $body=\HorusConnectProtocol::json($out);$owner=stat($state);$path=$state.'/control-status.json';if(is_file($path)&&!is_link($path)&&filesize($path)===strlen($body)&&file_get_contents($path,false,null,0,262144)===$body)return;$tmp=$state.'/.control-'.bin2hex(random_bytes(8));$f=fopen($tmp,'x');chmod($tmp,0600);
         try{fwrite($f,$body);fflush($f);fsync($f);chown($tmp,$owner['uid']);chgrp($tmp,$owner['gid']);fclose($f);$f=null;if(!rename($tmp,$path))throw new \RuntimeException('CONTROL_STATUS');}
         finally{if(is_resource($f))fclose($f);if(is_file($tmp))unlink($tmp);}

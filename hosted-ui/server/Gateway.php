@@ -30,9 +30,10 @@ final class HorusHostedGateway {
         $_SESSION['seen']=$now;$_SESSION['csrf']??=bin2hex(random_bytes(24));
         $method=$_SERVER['REQUEST_METHOD']??'';
         if($method==='GET'&&$path==='/api/session'){
-            $account=$this->account(false);$paired=$account&&!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id']);$this->respond(['authenticated'=>(bool)$account,'csrf'=>$_SESSION['csrf'],'username'=>$account?$_SESSION['username']:null,'expires'=>$account['expires']??null,'paired'=>(bool)$paired,'panel'=>ltrim($this->base,'/')]);return;
+            $this->respond($this->sessionView());return;
         }
-        if($method==='GET'&&$path==='/api/control/status'){ $account=$this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$this->respond((new \Horus\Lifecycle\ClientQueue($this->state))->status()+['expires'=>$account['expires']]);return;}
+        if($method==='GET'&&$path==='/api/control/password-status'){$this->respond($this->passwordStatus());return;}
+        if($method==='GET'&&$path==='/api/control/status'){ $account=$this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$this->respond(array_replace((new \Horus\Lifecycle\ClientQueue($this->state))->status(),['main_url'=>$account['main_url']??null,'ready'=>(bool)(!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id'])),'expires'=>$account['expires'],'starts'=>$account['starts']??null,'username'=>$_SESSION['username'],'panel'=>ltrim($this->base,'/'),'password_updated'=>$account['password_updated']??null,'observations'=>$this->observations()]));return;}
         if($method!=='POST')throw new HorusConnectError(405,'POST_REQUIRED');
         if(($_SERVER['HTTP_ORIGIN']??'')!==$this->config['origin']||!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))throw new HorusConnectError(403,'INVALID_CSRF');
         if(strtolower(explode(';',$_SERVER['CONTENT_TYPE']??'')[0])!=='application/json')throw new HorusConnectError(415,'JSON_REQUIRED');
@@ -40,17 +41,25 @@ final class HorusHostedGateway {
         if(strlen($raw)>HorusConnectProtocol::MAX_BODY)throw new HorusConnectError(413,'REQUEST_TOO_LARGE');
         try{$data=json_decode($raw,true,24,JSON_THROW_ON_ERROR);}catch(JsonException){throw new HorusConnectError(400,'INVALID_JSON');}
         if(!is_array($data))throw new HorusConnectError(400,'INVALID_REQUEST');
-        if($path==='/api/login'){$this->login($data,$ip);$this->respond(['authenticated'=>true,'csrf'=>$_SESSION['csrf']]);return;}
+        if($path==='/api/login'){$this->login($data,$ip);$this->respond($this->sessionView());return;}
         if($path==='/api/logout'){$_SESSION=[];session_destroy();setcookie(HorusPanelPath::cookieName($this->base),'',['expires'=>1,'path'=>$this->base.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);$this->respond(['authenticated'=>false]);return;}
         if($path==='/api/control/request'){
             $this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';
             $op=$data['operation']??'';$input=$data['data']??null;
-            if(!is_string($op)||!is_array($input))throw new HorusConnectError(400,'INVALID_REQUEST');
+            if(!is_string($op)||!in_array($op,['prepare','confirm','cancel','ack'],true)||!is_array($input))throw new HorusConnectError(400,'INVALID_REQUEST');
             if($op==='confirm'){
                 $this->confirmPassword($data['account_password']??null,$ip);
             }
             $queue=new \Horus\Lifecycle\ClientQueue($this->state);$id=$queue->send($op,$input,$_SESSION['username'],$_SESSION['version']);
             $this->respond(['request_id'=>$id]);return;
+        }
+        if($path==='/api/control/password'){
+            $this->account(true);$this->confirmPassword($data['account_password']??null,$ip);$password=$data['new_password']??null;
+            if(!is_string($password)||strlen($password)>256||preg_match_all('/./us',$password)<12||str_contains($password,"\0")||!defined('PASSWORD_ARGON2ID')&&strlen($password)>72)throw new HorusConnectError(400,'PASSWORD_POLICY');
+            if(is_array($_SESSION['password_change']??null))throw new HorusConnectError(409,'ACCOUNT_CHANGE_PENDING');
+            require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$hash=password_hash($password,defined('PASSWORD_ARGON2ID')?PASSWORD_ARGON2ID:PASSWORD_DEFAULT);sodium_memzero($password);
+            $id=(new \Horus\Lifecycle\ClientQueue($this->state))->send('account_password',['password_hash'=>$hash],$_SESSION['username'],$_SESSION['version']);
+            $_SESSION['password_change']=['id'=>$id,'at'=>time()];$this->respond(['state'=>'pending']);return;
         }
         if($path!=='/api/rpc')throw new HorusConnectError(404,'NOT_FOUND');
         $account=$this->account(true);$request=HorusConnectProtocol::request($raw);HorusConnectProtocol::authorize($account,$request['operation']);
@@ -61,6 +70,27 @@ final class HorusHostedGateway {
         $accounts=HorusConnectProtocol::load($this->state.'/accounts.json');$name=$_SESSION['username']??'';$account=$accounts[$name]??null;
         if(!$account||empty($account['enabled'])||(int)($account['starts']??0)>time()||(int)($account['expires']??0)<=time()||!hash_equals((string)($account['session_version']??''),(string)($_SESSION['version']??'invalid'))){if($required)throw new HorusConnectError(401,'LOGIN_OR_SUBSCRIPTION_REQUIRED');return null;}
         return $account;
+    }
+    private function sessionView(): array {
+        $account=$this->account(false);return ['authenticated'=>(bool)$account,'csrf'=>$_SESSION['csrf'],'username'=>$account?$_SESSION['username']:null,'expires'=>$account['expires']??null,'starts'=>$account['starts']??null,'paired'=>(bool)($account&&!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id'])),'panel'=>ltrim($this->base,'/'),'password_change_pending'=>isset($_SESSION['password_change'])];
+    }
+    private function passwordStatus(): array {
+        $pending=$_SESSION['password_change']??null;if(!is_array($pending)){$this->account(true);return ['state'=>'idle'];}
+        $name=$_SESSION['username']??'';$accounts=HorusConnectProtocol::load($this->state.'/accounts.json');$account=$accounts[$name]??null;
+        if(!$account||empty($account['enabled'])||($account['starts']??0)>time()||($account['expires']??0)<=time()||($pending['at']??0)<time()-600)throw new HorusConnectError(401,'LOGIN_OR_SUBSCRIPTION_REQUIRED');
+        $id=$pending['id']??'';if(!preg_match('/^[a-f0-9]{32}$/D',$id))throw new HorusConnectError(400,'INVALID_REQUEST');$file=$this->state.'/account-result-'.$id.'.json';
+        if(!is_file($file))return ['state'=>'pending'];if(is_link($file)||filesize($file)>8192)throw new HorusConnectError(503,'CONTROL_UNAVAILABLE');$result=HorusConnectProtocol::load($file);
+        $control=HorusConnectProtocol::load($this->state.'/control.json');$panel=$this->base!==''?ltrim($this->base,'/'):($control['panel']??'');
+        if(($result['id']??'')!==$id||($result['panel']??'')!==$panel||($result['actor']??'')!==$name||!hash_equals((string)($_SESSION['version']??''),(string)($result['previous_version']??'')))throw new HorusConnectError(503,'CONTROL_UNAVAILABLE');
+        if(($result['state']??'')==='succeeded'){
+            if(!hash_equals((string)$account['session_version'],(string)($result['version']??'')))throw new HorusConnectError(401,'LOGIN_OR_SUBSCRIPTION_REQUIRED');
+            $_SESSION=[];session_destroy();setcookie(HorusPanelPath::cookieName($this->base),'',['expires'=>1,'path'=>$this->base.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);return ['state'=>'succeeded'];
+        }
+        unset($_SESSION['password_change']);$this->account(true);return ['state'=>'failed','error'=>in_array($result['error']??'',['BUSY','ACCOUNT_CHANGED'],true)?$result['error']:'ACCOUNT_CHANGE_FAILED'];
+    }
+    private function observations(): ?array {
+        $file=$this->state.'/client-health.json';if(!is_file($file)||is_link($file)||filesize($file)>32768)return null;
+        try{$data=HorusConnectProtocol::load($file);if(($data['panel']??'')!==ltrim($this->base,'/'))return null;return $data;}catch(Throwable){return null;}
     }
     private function login(array $data,string $ip): void {
         $name=$data['username']??'';$password=$data['password']??'';
