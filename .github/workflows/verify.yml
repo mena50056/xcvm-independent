@@ -34,7 +34,7 @@ jobs:
       - run: php -d memory_limit=512M tests/migration-reader.php
       - run: php tests/migration-contract.php
       - run: sudo apt-get update -qq
-      - run: sudo apt-get install -y --no-install-recommends mariadb-server-core mariadb-client
+      - run: sudo apt-get install -y --no-install-recommends mariadb-server-core-10.6 mariadb-client-10.6
       - run: python3 tests/migration-mysql.py
       - run: python3 tests/lifecycle-remote.py
       - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
