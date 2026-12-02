@@ -75,7 +75,7 @@ final class BackupArchive {
         }
     }
 
-    public static function decrypt(string $source, string $destination, string $pass): array {
+    public static function decrypt(string $source, string $destination, string $pass, ?int $maxBytes = null): array {
         [$input, $output, $stage] = self::stage($source, $destination);
         $key = null;
         try {
@@ -97,6 +97,7 @@ final class BackupArchive {
                     return $metadata;
                 }
                 if ($tag !== SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_MESSAGE) throw new \RuntimeException('INVALID_BACKUP_TAG');
+                if ($maxBytes !== null && ($bytes + strlen($chunk) > $maxBytes || disk_free_space(dirname($destination)) < 1073741824 + strlen($chunk))) throw new \RuntimeException('BACKUP_LIMIT_EXCEEDED');
                 self::write($output, $chunk); $bytes += strlen($chunk); hash_update($hash, $chunk);
             }
         } finally {

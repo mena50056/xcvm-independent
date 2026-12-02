@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Application capabilities, not a general PHP class/shell execution endpoint.
 return [
+    'XcVm\\Domain\\Migration\\MigrationService',
     'XcVm\\Core\\Auth\\AuthRepository',
     'XcVm\\Domain\\Management\\Jobs',
     'XcVm\\Core\\Cache\\FileCache',

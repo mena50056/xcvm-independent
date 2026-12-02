@@ -118,6 +118,14 @@ owner publisher for client observations. No MAIN, media, MySQL, Redis or Ollama
 change is required. The normal GUI package includes all files automatically.
 Validate on isolated QA and push source before production publication.
 
+## MAIN-local backup conversion
+
+The **Move to Horus** tab adds a data-only migration gateway for compatible
+Xtream, XUI, XC_VM and Horus SQL layouts. Unknown compatible SQL can use explicit
+table/field mappings and validated links to existing IDs. It is not a universal
+decoder for proprietary archives, credentials, application code or media files.
+See [MIGRATION.md](MIGRATION.md) for the policy, limits and deployment requirements.
+
 New acceptance: `php tests/client-account.php`, `php tests/client-health.php` and
 the password/CSRF/session/queue cases in `python3 tests/hosted-gateway.py`. They use
 disposable registries and local TLS servers; no customer MAIN is contacted.

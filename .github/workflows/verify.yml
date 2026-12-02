@@ -31,6 +31,11 @@ jobs:
       - run: php tests/lifecycle.php
       - run: php tests/client-account.php
       - run: php tests/client-health.php
+      - run: php -d memory_limit=512M tests/migration-reader.php
+      - run: php tests/migration-contract.php
+      - run: sudo apt-get update -qq
+      - run: sudo apt-get install -y --no-install-recommends mariadb-server-core mariadb-client
+      - run: python3 tests/migration-mysql.py
       - run: python3 tests/lifecycle-remote.py
       - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php
@@ -51,6 +56,7 @@ jobs:
       - run: node --check panel/src/Public/assets/admin/xcvm/console-native.js
       - run: node --check hosted-ui/public/assets/app.js
       - run: node --check hosted-ui/control/control.js
+      - run: node --check hosted-ui/control/migration.js
       - run: node --check hosted-ui/manager/public/app.js
       - run: node --check hosted-ui/manager/public/operations.js
       - run: php tests/hosted-connect.php

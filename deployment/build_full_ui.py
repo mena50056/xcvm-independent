@@ -17,6 +17,7 @@ def sources():
     for name in ['deployment/setup_manager.py','deployment/setup_manager_monitor.py','deployment/manage_manager.php','deployment/manager_pool.py','hosted-ui/MANAGER.md']:
         yield name,ROOT/name
     yield 'LICENSE',ROOT/'LICENSE' if (ROOT/'LICENSE').is_file() else ROOT/'panel/LICENSE'
+    yield 'hosted-ui/MIGRATION.md',ROOT/'hosted-ui/MIGRATION.md'
 def build(output,php='php'):
     output=pathlib.Path(output)
     if output.exists():raise ValueError('Use a new output archive')

@@ -42,6 +42,7 @@ location ^~ /{panel}/ {{
     fastcgi_param HTTP_PROXY "";
     fastcgi_read_timeout 125s;
     client_max_body_size 1m;
+    client_body_buffer_size 1m;
     fastcgi_pass unix:{socket};
 }}
 '''

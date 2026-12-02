@@ -1,0 +1,30 @@
+"""Disposable private-socket MariaDB; never connects to a system/customer service."""
+import pathlib,tempfile,subprocess,os,pwd,time,json,shutil,sys
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(prefix='horus-migration-mysql-') as temp:
+    work=pathlib.Path(temp);work.chmod(0o700);data=work/'data';sock=work/'mysql.sock';user=pwd.getpwuid(os.geteuid()).pw_name
+    with (work/'install.log').open('wb') as log:subprocess.run(['mariadb-install-db','--no-defaults','--datadir='+str(data),'--user='+user,'--auth-root-authentication-method=normal','--skip-test-db'],stdout=log,stderr=log,check=True,timeout=60)
+    process=subprocess.Popen(['mariadbd','--no-defaults','--datadir='+str(data),'--socket='+str(sock),'--pid-file='+str(work/'mysql.pid'),'--skip-networking','--user='+user,'--innodb-buffer-pool-size=64M','--log-error='+str(work/'mysql.log'),'--skip-log-bin'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    client=['mariadb','--no-defaults','--socket='+str(sock),'-u','root']
+    try:
+        for _ in range(100):
+            if process.poll() is not None:raise RuntimeError('Disposable database failed to start')
+            if sock.exists() and subprocess.run(client+['-e','SELECT 1'],capture_output=True).returncode==0:break
+            time.sleep(.1)
+        else:raise RuntimeError('Disposable database readiness timeout')
+        for profile in ['horus','xcvm','xui','xtream']:
+            name='migration_qa_'+profile;subprocess.run(client+['-e','CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4'],check=True,capture_output=True)
+            with (ROOT/'panel/src/bin/install/database.sql').open('rb') as schema:subprocess.run(client+[name],stdin=schema,check=True,capture_output=True,timeout=30)
+            env=dict(os.environ,HORUS_MIGRATION_TEST_SOCKET=str(sock),HORUS_MIGRATION_TEST_DATABASE=name)
+            result=subprocess.run(['php',str(ROOT/'tests/migration-conversion.php'),profile],env=env,text=True,capture_output=True,timeout=60)
+            if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('Conversion test failed: '+profile)
+            print('PASS real MariaDB conversion: '+profile,flush=True)
+        result=subprocess.run(['php',str(ROOT/'tests/migration-center.php')],env=env,text=True,capture_output=True,timeout=60)
+        if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('MAIN-local coordinator test failed')
+        print(result.stdout,flush=True)
+        subprocess.run([sys.executable,str(ROOT/'tests/migration-http.py')],env=env,check=True,timeout=300)
+        print(json.dumps({'all_four_profiles_passed':True,'private_socket_only':True,'production_touched':False}))
+    finally:
+        process.terminate()
+        try:process.wait(timeout=15)
+        except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)

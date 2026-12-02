@@ -6,6 +6,7 @@ class RuntimeDeployment(unittest.TestCase):
     def test_local_renderer_and_isolated_state(self):
         a=setup_full_ui.configuration('SER1','/opt/horus-ui/full-app','/var/lib/horus-ui/panels');b=setup_full_ui.configuration('SER2','/opt/horus-ui/full-app','/var/lib/horus-ui/panels')
         self.assertNotEqual(a['user'],b['user']);self.assertNotEqual(a['state'],b['state']);self.assertIn('hosted-ui/full/router.php',a['nginx_location']);self.assertNotIn('proxy_pass',a['nginx_location']);self.assertIn('fastcgi_next_upstream off',a['nginx_location']);self.assertIn('fastcgi_max_temp_file_size 0',a['nginx_location']);self.assertIn('proc_open',a['pool']);self.assertIn('posix_kill',a['pool']);self.assertIn('128m',a['nginx_location'])
+        self.assertIn('client_body_buffer_size 1m;',a['nginx_location'])
     def test_main_transport_is_private_and_not_retried(self):
         c=setup_main_management.configuration('/opt/horus_xc','/private/main','/opt/php','192.0.2.1','xc_vm');self.assertIn('127.0.0.1:19081',c['service_unit']);self.assertIn('allow 192.0.2.1;',c['nginx_location']);self.assertIn('deny all;',c['nginx_location']);self.assertIn('proxy_next_upstream off',c['nginx_location']);self.assertIn('X-Horus-Transport-Peer $remote_addr',c['nginx_location']);self.assertNotIn('ollama',c['service_unit'])
         for kwargs in [{'peer':'any'},{'root':'/opt/root;bad'},{'workers':65},{'user':'root\nanything'}]:

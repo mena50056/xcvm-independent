@@ -43,6 +43,7 @@ final class HorusHostedGateway {
         if(!is_array($data))throw new HorusConnectError(400,'INVALID_REQUEST');
         if($path==='/api/login'){$this->login($data,$ip);$this->respond($this->sessionView());return;}
         if($path==='/api/logout'){$_SESSION=[];session_destroy();setcookie(HorusPanelPath::cookieName($this->base),'',['expires'=>1,'path'=>$this->base.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);$this->respond(['authenticated'=>false]);return;}
+        if($path==='/api/control/migration'){$account=$this->account(true);$this->respond($this->migration($account,$data,$ip));return;}
         if($path==='/api/control/request'){
             $this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';
             $op=$data['operation']??'';$input=$data['data']??null;
@@ -50,7 +51,8 @@ final class HorusHostedGateway {
             if($op==='confirm'){
                 $this->confirmPassword($data['account_password']??null,$ip);
             }
-            $queue=new \Horus\Lifecycle\ClientQueue($this->state);$id=$queue->send($op,$input,$_SESSION['username'],$_SESSION['version']);
+            $queue=new \Horus\Lifecycle\ClientQueue($this->state);
+            $lock=$this->maintenanceLock();try{if(in_array($op,['prepare','confirm'],true))$this->migrationBarrier($this->account(true),$ip);$id=$queue->send($op,$input,$_SESSION['username'],$_SESSION['version']);}finally{flock($lock,LOCK_UN);fclose($lock);}
             $this->respond(['request_id'=>$id]);return;
         }
         if($path==='/api/control/password'){
@@ -70,6 +72,49 @@ final class HorusHostedGateway {
         $accounts=HorusConnectProtocol::load($this->state.'/accounts.json');$name=$_SESSION['username']??'';$account=$accounts[$name]??null;
         if(!$account||empty($account['enabled'])||(int)($account['starts']??0)>time()||(int)($account['expires']??0)<=time()||!hash_equals((string)($account['session_version']??''),(string)($_SESSION['version']??'invalid'))){if($required)throw new HorusConnectError(401,'LOGIN_OR_SUBSCRIPTION_REQUIRED');return null;}
         return $account;
+    }
+    private function maintenanceLock() {
+        $file=$this->state.'/client-maintenance.lock';if(is_link($file))throw new HorusConnectError(503,'CONTROL_UNAVAILABLE');$lock=fopen($file,'c');chmod($file,0600);if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))throw new HorusConnectError(409,'MIGRATION_BUSY');return $lock;
+    }
+    private function migrationBarrier(array $account,string $ip): void {
+        $file=$this->state.'/migration-active.json';if(!is_file($file))return;$marker=HorusConnectProtocol::load($file);
+        try{$status=$this->migrationRelay($account,'status',['id'=>$marker['id']??''],$ip);}catch(HorusConnectError $e){if($e->getMessage()!=='MIGRATION_JOB')throw $e;unlink($file);return;}
+        if(($status['id']??null)!==($marker['id']??null)||!in_array($status['state']??null,['uploading','uploaded','review','planned','failed','succeeded','cancelled','queued','analyzing','planning','applying'],true))throw new HorusConnectError(409,'MIGRATION_INVALID_RESPONSE');
+        if(in_array($status['state']??'',['queued','analyzing','planning','applying'],true))throw new HorusConnectError(409,'MIGRATION_BUSY');unlink($file);
+    }
+    private function migration(array $account,array $request,string $ip): array {
+        $op=$request['operation']??null;$data=$request['data']??[];
+        if(!is_string($op)||!in_array($op,['features','list','status','create','chunk','seal','analyze','plan','apply','cancel','remove'],true)||!is_array($data))throw new HorusConnectError(400,'INVALID_REQUEST');
+        if(in_array($op,['apply','remove'],true))$this->confirmPassword($request['account_password']??null,$ip);
+        if($op==='remove'&&($data['confirmation']??null)!=='DELETE '.($data['id']??''))throw new HorusConnectError(400,'MIGRATION_CONFIRMATION');
+        $lock=$this->maintenanceLock();
+        try{
+            if(!in_array($op,['features','list','status','cancel'],true)){
+                require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$status=(new \Horus\Lifecycle\ClientQueue($this->state))->status();
+                if(in_array($status['job']['state']??'',['queued','running','recovering','needs_attention','awaiting_confirmation'],true)||(glob($this->state.'/control-request-*.json')?:[]))throw new HorusConnectError(409,'MIGRATION_SETUP_BUSY');
+            }
+            if($op==='apply'){
+                if(!is_string($data['id']??null)||!preg_match('/^[a-f0-9]{32}$/D',$data['id']))throw new HorusConnectError(400,'INVALID_REQUEST');
+                $this->migrationBarrier($account,$ip);HorusConnectProtocol::write($this->state.'/migration-active.json',['id'=>$data['id']]);
+            }
+            $result=$this->migrationRelay($account,$op,$data,$ip);
+            $marker=$this->state.'/migration-active.json';
+            if(is_file($marker)&&($data['id']??null)===(HorusConnectProtocol::load($marker)['id']??null)&&($op==='remove'||in_array($result['state']??null,['uploading','uploaded','review','planned','failed','succeeded','cancelled'],true)))unlink($marker);
+        }finally{flock($lock,LOCK_UN);fclose($lock);}
+        return $result;
+    }
+    private function migrationRelay(array $account,string $operation,array $data,string $ip): array {
+        $file=$this->state.'/runtime.json';if(!is_file($file))throw new HorusConnectError(409,'MIGRATION_MAIN_REQUIRED');$link=HorusConnectProtocol::load($file);
+        if(($link['main_url']??null)!==($account['main_url']??null)||empty($link['main_url'])||($link['origin']??null)!==$this->config['origin']||($link['base_path']??null)!==$this->base)throw new HorusConnectError(409,'MIGRATION_MAIN_REQUIRED');
+        require_once dirname(__DIR__).'/full/Transport.php';$scope=hash('sha256',$link['origin'].'|'.$this->base.'|'.$link['key_id']);
+        $transport=new \Horus\Ui\Frontend\Transport($link,$ip,hash('sha256',session_id()),static fn()=>['code_id'=>$link['main_code_id']??0],['connect_seconds'=>3,'read_seconds'=>30,'frame_bytes'=>4194304]);
+        try{
+            $reply=$transport->call('service.call',['class'=>'XcVm\\Domain\\Migration\\MigrationService','method'=>'request','args'=>[$scope,$operation,$data]]);
+            if(!is_array($reply)||!array_key_exists('result',$reply)||!is_array($reply['result']))throw new \RuntimeException('MIGRATION_INVALID_RESPONSE');return $reply['result'];
+        }catch(\Throwable $e){
+            $message=$e->getMessage();if(str_contains($message,'BACKEND_CLASS_DENIED')||str_contains($message,'does not exist')||str_contains($message,'not found'))throw new HorusConnectError(409,'MIGRATION_UPDATE_REQUIRED');
+            throw new HorusConnectError(str_starts_with($message,'MIGRATION_')?409:502,preg_match('/^MIGRATION_[A-Z0-9_]{1,65}$/D',$message)?$message:'MIGRATION_MAIN_UNAVAILABLE');
+        }finally{$transport->close();}
     }
     private function sessionView(): array {
         $account=$this->account(false);return ['authenticated'=>(bool)$account,'csrf'=>$_SESSION['csrf'],'username'=>$account?$_SESSION['username']:null,'expires'=>$account['expires']??null,'starts'=>$account['starts']??null,'paired'=>(bool)($account&&!empty($account['main_url'])&&!empty($account['secret'])&&!empty($account['key_id'])),'panel'=>ltrim($this->base,'/'),'password_change_pending'=>isset($_SESSION['password_change'])];
