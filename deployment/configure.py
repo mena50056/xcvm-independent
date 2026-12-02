@@ -83,6 +83,8 @@ extension=ssh2.so
 extension=maxminddb.so
 '''
         from cache_profile import php_ini
+        from migration_runtime import ini_lines
+        ini += ini_lines(ROOT,release)
         write(ROOT / 'php.ini', php_ini(ini, extensions / 'opcache.so'))
     raise SystemExit(0)
 

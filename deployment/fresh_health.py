@@ -52,7 +52,14 @@ def check(root):
             verify_response(root, response)
         report['management_mode'] = management_mode(root)
         php = root / 'panel/src/bin/php/bin/php'
-        code = "<?php putenv('XCVM_LAB_STATE='.__DIR__.'/.runtime-state/main');require __DIR__.'/runtime/bootstrap.php';require __DIR__.'/panel/src/bootstrap.php';XC_Bootstrap::boot(XC_Bootstrap::CONTEXT_CLI);$p=XC_VM::db_connect();$s=$p->query('SELECT redis_handler,enable_cache FROM settings LIMIT 1')->fetch(PDO::FETCH_ASSOC);$r=XcVm\\Infrastructure\\Redis\\RedisManager::instance();echo json_encode(['redis_handler'=>(bool)$s['redis_handler'],'cache_enabled'=>(bool)$s['enable_cache'],'redis_ping'=>$r?(bool)$r->ping():false]);"
+        code = r"""<?php
+putenv('XCVM_LAB_STATE='.__DIR__.'/.runtime-state/main');require __DIR__.'/runtime/bootstrap.php';require __DIR__.'/panel/src/bootstrap.php';XC_Bootstrap::boot(XC_Bootstrap::CONTEXT_CLI);
+$p=XC_VM::db_connect();$s=$p->query('SELECT redis_handler,enable_cache FROM settings LIMIT 1')->fetch(PDO::FETCH_ASSOC);$r=XcVm\Infrastructure\Redis\RedisManager::instance();
+$out=['redis_handler'=>(bool)$s['redis_handler'],'cache_enabled'=>(bool)$s['enable_cache'],'redis_ping'=>$r?(bool)$r->ping():false];
+$meta=json_decode(file_get_contents(__DIR__.'/release.json'),true);
+if(isset($meta['migration_runtime'])){$sqlite=new PDO('sqlite::memory:');$sqlite->exec('CREATE TABLE readiness(id INTEGER)');$out['migration_sqlite']=true;$out['migration_zip']=class_exists('ZipArchive');}
+echo json_encode($out);
+"""
         result = subprocess.run([str(php), '-c', str(root / 'php.ini')], input=code, capture_output=True, text=True, cwd=root, env=dict(os.environ, PHP_INI_SCAN_DIR=''), check=True, timeout=20)
         state = json.loads(result.stdout)
         if not all(state.values()):

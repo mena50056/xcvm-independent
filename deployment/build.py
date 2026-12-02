@@ -95,7 +95,7 @@ def runtime_files(php_archive, tools_archive):
     return files
 
 
-def build(source, output, php_archive, tools_archive, version, native_agent=None):
+def build(source, output, php_archive, tools_archive, version, native_agent=None, migration_extensions=None, native_agent_gzip=None):
     configuration = json.loads((source / 'deployment/repository.json').read_text())
     repository = configuration['repository']
     if configuration.get('release', version) != version:
@@ -111,6 +111,11 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
     required_extensions = {'igbinary.so', 'redis.so', 'ssh2.so', 'maxminddb.so', 'opcache.so'}
     if not required_extensions <= {pathlib.PurePosixPath(name).name for name in runtime}:
         raise ValueError('PHP runtime is missing a required Horus extension')
+    migration=None
+    if (source/'panel/src/Domain/Migration/MigrationService.php').is_file():
+        if migration_extensions is None:raise ValueError('MAIN backup conversion requires a verified migration runtime bundle')
+        from migration_runtime import load_bundle
+        extra,migration=load_bundle(migration_extensions,runtime['panel/src/bin/php/bin/php']);runtime.update(extra)
     try:
         revision = subprocess.check_output(['git', '-C', str(PROJECT), 'rev-parse', 'HEAD'], stderr=subprocess.DEVNULL, text=True).strip()
         if subprocess.check_output(['git', '-C', str(PROJECT), 'status', '--porcelain'], text=True).strip():
@@ -130,6 +135,7 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
             metadata = {'schema': 2, 'role': role, 'version': version, 'repository': repository, 'platform': 'ubuntu-22.04-amd64', 'experimental': True, 'source_commit': revision, 'source_sha256': source_hash.hexdigest(), 'runtime_sha256': binaries}
             if role == 'main':
                 metadata['node_package'] = node_package
+                if migration is not None:metadata['migration_runtime']=migration
             add(archive, 'release.json', json.dumps(metadata, sort_keys=True).encode())
             for file in sorted(source.rglob('*')):
                 if not file.is_file():
@@ -159,6 +165,10 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
     with gzip.GzipFile(filename='', mode='wb', fileobj=buffer, compresslevel=9, mtime=0) as compressed:
         compressed.write(runtime['panel/src/bin/xc_agent/xc_agent'])
     agent_bytes = buffer.getvalue()
+    if native_agent_gzip is not None:
+        agent_bytes=pathlib.Path(native_agent_gzip).read_bytes()
+        if gzip.decompress(agent_bytes)!=runtime['panel/src/bin/xc_agent/xc_agent']:
+            raise ValueError('Compressed native agent binary mismatch')
     if native_manifest.get('sha256') and hashlib.sha256(agent_bytes).hexdigest() != native_manifest['sha256']:
         raise ValueError('Compressed native agent must match native-agent.json')
     (output / 'xc_agent-linux-amd64.gz').write_bytes(agent_bytes)
@@ -175,12 +185,14 @@ def main():
     p.add_argument('--php-runtime', type=pathlib.Path, required=True)
     p.add_argument('--go-runtime', type=pathlib.Path, required=True)
     p.add_argument('--native-agent', type=pathlib.Path, help='Use the tested agent binary pinned in native-agent.json')
+    p.add_argument('--migration-extensions', type=pathlib.Path, help='Verified MAIN PHP SQLite/ZIP bundle directory')
+    p.add_argument('--native-agent-gzip', type=pathlib.Path, help='Exact pinned agent gzip, avoiding host zlib differences')
     p.add_argument('--version', required=True)
     a = p.parse_args()
     if not re.fullmatch(r'v[0-9][A-Za-z0-9_.-]*', a.version):
         raise SystemExit('Invalid version')
     source = copy_source(a.source_output.resolve())
-    build(source, a.release_output.resolve(), a.php_runtime, a.go_runtime, a.version, a.native_agent)
+    build(source, a.release_output.resolve(), a.php_runtime, a.go_runtime, a.version, a.native_agent, a.migration_extensions, a.native_agent_gzip)
     print('Sanitized checkout and release assets built')
 
 

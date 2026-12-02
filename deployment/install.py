@@ -12,6 +12,33 @@ import tempfile
 from fetch_release import fetch_release
 
 ROOT = pathlib.Path('/opt/horus_xc')
+MIGRATION_ABI='no-debug-non-zts-20230831'
+MIGRATION_DIRECTORY='panel/src/bin/php/lib/php/extensions/'+MIGRATION_ABI
+MIGRATION_MODULES=('pdo_sqlite.so','zip.so')
+MIGRATION_PHP='panel/src/bin/php/bin/php'
+MIGRATION_SOURCES={'8.3.36':'dd54693aa334c5c4d72e9aee96b082c2473750a18a6c1d105789c93a3b1692fd'}
+
+def migration_descriptor(value,runtime):
+    if not isinstance(value,dict) or value.get('schema')!=1 or value.get('abi')!=MIGRATION_ABI:raise ValueError('Migration PHP ABI metadata required')
+    php=value.get('php',{})
+    if not isinstance(php,dict) or not isinstance(runtime,dict):raise ValueError('Migration PHP checksum metadata required')
+    version=php.get('version')
+    if version not in MIGRATION_SOURCES or value.get('source_sha256')!=MIGRATION_SOURCES[version] or php.get('zts') is not False or php.get('debug') is not False:raise ValueError('Verified matching migration PHP source required')
+    if not isinstance(php.get('binary_sha256'),str) or not re.fullmatch('[a-f0-9]{64}',php['binary_sha256']) or php['binary_sha256']!=runtime.get(MIGRATION_PHP):raise ValueError('Migration extensions must match the bundled PHP binary')
+    modules=value.get('extensions',{})
+    if not isinstance(modules,dict) or set(modules)!=set(MIGRATION_MODULES):raise ValueError('Both migration PHP extensions are required')
+    for name,digest in modules.items():
+        if not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest) or runtime.get(MIGRATION_DIRECTORY+'/'+name)!=digest:raise ValueError('Migration extension checksum metadata mismatch')
+    return value
+
+def validate_migration_runtime(archive,metadata):
+    names=set(archive.getnames());required=metadata.get('role')=='main' and 'panel/src/Domain/Migration/MigrationService.php' in names;value=metadata.get('migration_runtime')
+    if not required and value is None:return
+    if metadata.get('role')!='main' or value is None:raise ValueError('MAIN backup conversion requires a verified migration runtime')
+    migration_descriptor(value,metadata.get('runtime_sha256',{}))
+    for name in MIGRATION_MODULES:
+        path=MIGRATION_DIRECTORY+'/'+name
+        if path not in names or hashlib.sha256(archive.extractfile(path).read()).hexdigest()!=value['extensions'][name]:raise ValueError('Bundled migration extension missing or changed')
 
 
 def check_fresh_host(root=ROOT, role='main', address=None):
@@ -82,6 +109,7 @@ def validate_runtime(archive, metadata):
             raise ValueError('Invalid runtime checksum metadata')
         if hashlib.sha256(archive.extractfile(name).read()).hexdigest() != expected:
             raise ValueError('Bundled runtime checksum mismatch: ' + name)
+    validate_migration_runtime(archive,metadata)
 
 
 def validate_archive(archive):

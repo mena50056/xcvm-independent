@@ -1,6 +1,6 @@
 """Derive a MAIN release without admin/reseller MVC source; preserve subscriber/media code."""
 import argparse,gzip,hashlib,io,json,pathlib,tarfile
-EXCLUDED=('panel/src/Public/Views/admin/','panel/src/Public/Controllers/Admin/','panel/src/Public/Views/reseller/','panel/src/Public/Controllers/Reseller/')
+EXCLUDED=('panel/src/Public/Views/admin/','panel/src/Public/Controllers/Admin/','panel/src/Public/Views/reseller/','panel/src/Public/Controllers/Reseller/','panel/src/Public/Views/layouts/admin/','panel/src/Public/Views/layouts/reseller/')
 EXACT={'panel/src/Public/routes/reseller.php','panel/src/Public/routes/admin.php','panel/src/Public/Views/layouts/admin.php'}
 def build(source,output,management_binary):
     source=pathlib.Path(source);output=pathlib.Path(output)

@@ -1,7 +1,8 @@
 # فريش MAIN واللود
 
-الإصدار المرشح `v0.1.0-lab.12` والمشغّل `installer-public-v13` يحتاجان نشر
-الأصول والوسم بعد الاعتماد. وجود هذا الملف لا يعني أن الإصدار منشور.
+حزمة التنصيب الذاتي الخاصة المرشحة هي `v0.1.0-lab.13`. تُبنى وتُختبر قبل
+تحديث كتالوج مركز إعداد العميل. رفع المصدر إلى GitHub لا ينشر إصدارًا عامًا،
+ولا يغيّر الوسم العام الثابت `installer-public-v13` أو الأصول المنشورة سابقًا.
 
 ## المنصة والتحقق
 
@@ -60,7 +61,7 @@ python3 -c 'import subprocess,sys,urllib.request; u="https://raw.githubuserconte
 الوكيل. تُراجع الحزمة المدمجة وبصمتها مع MAIN قبل تنصيب أي لود جديد.
 
 ```sh
-python3 install.py --role main --tag v0.1.0-lab.12 \
+python3 install.py --role main --tag v0.1.0-lab.13 \
   --server-ip MAIN_IP --package-file xcvm-independent-main-linux-amd64.tar.gz \
   --checksum-file SHA256SUMS
 ```
@@ -81,3 +82,25 @@ python3 /opt/horus_xc/deployment/fresh_health.py
 
 الفحص محلي للدور والإصدار والبصمات والخدمات وHTTPS، وMAIN يفحص Redis والكاش
 وتسجيل الدخول أيضًا. يظل تحقق MAIN من نبضة اللود مطلوبًا بشكل منفصل.
+
+## متطلبات استيراد النسخ في التنصيب الذاتي
+
+تحتوي MAIN على `pdo_sqlite` و`zip` المطابقتين لملف PHP المضمّن، ويضبطهما
+المثبت تلقائيًا. يتحقق فحص الجاهزية من إنشاء قاعدة SQLite في الذاكرة وتوفر
+`ZipArchive`. تبقى الملفات المؤقتة والنسخ الاحتياطية وقاعدة البيانات على MAIN؛
+ولا يحتاج العميل إلى تثبيت إضافات PHP يدويًا أو حفظ SQL على سيرفر الواجهة.
+العميل يحدد نوع النسخة في مركز الاستيراد ويُراجع المعاينة قبل التنفيذ.
+
+للبناء على Ubuntu 22.04 بعد تجهيز `gcc` و`make` و`pkg-config` ومكتبتي التطوير
+`libsqlite3-dev` و`libzip-dev`، استخدم مصدر PHP الرسمي المطابق والمثبت ببصمته:
+
+```sh
+python3 deployment/build_migration_extensions.py \
+  --php /path/to/bundled/php --source-archive /path/to/php-8.3.36.tar.xz \
+  --output /private/new-migration-bundle
+```
+
+مرّر المجلد إلى `build.py --migration-extensions`، ومعه نسخة gzip المختبرة
+للوكيل عبر `--native-agent-gzip` عند اختلاف zlib بين بيئات البناء. يرفض البناء
+حزمة ناقصة أو إضافات تختلف عن بصمة PHP أو ABI المعتمد. لا تُضمّن هذه الإضافات
+في اللود، ولا تُضاف ملفاتها التنفيذية أو مفاتيح العملاء إلى مستودع المصدر.
