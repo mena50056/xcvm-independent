@@ -80,3 +80,12 @@ and client center on desktop and mobile. Publication requires a separate decisio
 The [candidate 14 acceptance record](UNIFIED_RELEASE_QA.md) distinguishes actual
 isolated-VM results, test fixtures, transport substitutions and outstanding browser
 review. A successful source push or CI run does not activate a release catalog.
+
+The fresh generator orders the persistent MAIN monitor and fanout sync after
+MariaDB/Redis and retries even a clean bootstrap exit. Updating an existing MAIN
+requires operator-reviewed equivalent unit/drop-in changes; a code-only payload
+does not install them. Retain the existing unit before that bootstrap and verify
+fresh Redis counter samples after reboot. Because `configure.py` is a trusted
+node installer helper, changes to it also require compatible reviewed helper
+files on an older MAIN before the matching installer update is accepted. Do not
+rerun the complete fresh configurator on a running MAIN as an upgrade shortcut.

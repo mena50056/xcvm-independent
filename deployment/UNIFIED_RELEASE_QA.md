@@ -113,16 +113,67 @@ persistent fixture directory before the successful repeat. This was a test-fixtu
 correction, not a customer media migration. Final checks confirmed active services,
 verified TLS and MAIN MySQL/Redis/cache readiness.
 
-## Browser acceptance and publication gate
+## Browser review and follow-up — 2026-12-03
 
-Desktop/mobile visual acceptance is **pending**. The local QA HTTPS page is
-blocked by the browser's private-certificate warning. It must be accepted manually
-before the interactive review can continue; backend API and playback checks do
-not substitute for viewport review. No physical-device review is claimed.
+The manual private-certificate step was completed by the user. Interactive
+review used the isolated HTTPS GUI through the browser control tool at desktop
+1440 × 1000 and mobile viewports 390 × 844 and 320 × 740. These are browser
+viewport checks, not tests on physical phones or an exhaustive review of every
+role/page.
 
-The source workflow for tested commit 77f7caa passed all jobs:
+The client center was reviewed in English, Arabic RTL, French and Spanish,
+including login, overview, MAIN setup, task history, migration upload and account
+forms. Its mobile navigation now shows all five sections in a grid. Account
+labels/values stack on narrow screens instead of squeezing French dates and
+identifiers into a few pixels. No document-level horizontal overflow remained
+on the checked narrow views; the normal desktop layout was retained.
+
+The original GUI review covered login, dashboard, live-stream table and server
+filter, expanded mobile row details, sidebar search/open/close, server/cluster
+tables, add/edit stream forms and backup status/table. Wide infrastructure tables
+retain their own horizontal scrolling. A clearly tagged, unassigned test channel
+was created and edited through the actual browser form; its stored notes and zero
+server assignments were checked on MAIN. No test channel was started by that save.
+
+Two browser-triggered backup runs completed and displayed verified checksums.
+The newest-local-backup card now updates from the refreshed table response after
+creation, without reloading the page or discarding unsaved settings.
+Only local `backup_` runs qualify; restore safety copies and remote-only entries
+do not replace the summary. The navigation toggle now has an accessible label.
+A closed theme-color picker retained desktop coordinates after resizing and
+extended the mobile document. Closed-picker positioning was fixed; the populated
+dashboard was rechecked at both mobile widths, with no page-level overflow.
+
+The apparent missing stream assignments were a private fixture error: root
+sources had been seeded with parent `0`, whereas the native grouped table expects
+`NULL`. Only the tagged synthetic rows and their private seed helpers were
+corrected. Native table rendering and server filtering then showed the actual
+running nodes. No production assignment or table query was changed for this.
+
+The browser review also exposed stale connection counters after reboot. The
+monitor could start before MariaDB, exit successfully during database bootstrap,
+and remain stopped under `Restart=on-failure`. The fresh service generator now
+orders monitor and fanout sync after MariaDB/Redis and uses `Restart=always` for
+these persistent daemons. Effective equivalent drop-ins were applied only to the
+two QA MAINs, retaining their original units. Both were rebooted: monitor, sync
+and signal services recovered and Redis samples were fresh (about one second).
+With MariaDB deliberately stopped on the empty QA MAIN, the real monitor retried
+its clean bootstrap exit and resumed sampling when MariaDB returned. The GUI's
+counter warning subsequently disappeared while its statistics timestamp advanced.
+The earlier reboot acceptance did not cover this daemon startup race; these
+follow-up results supersede that part of the earlier service-readiness claim.
+
+Follow-up executable/UI source: `785d380` (plus the documentation-only receipt
+that follows it). Relevant syntax, backup-integrity, static HTTP validator,
+installer-manifest and service-generator checks passed. The earlier complete
+source workflow also passed all jobs:
 [GitHub Actions run](https://github.com/mena50056/xcvm-independent/actions/runs/47185302415).
-This receipt is a documentation change after that executable source. Finish the
-browser review, record any resulting fixes, rebuild from the final clean source
-and verify the suite before proposing activation. No release, installer tag or
-production catalog was published by this QA work.
+Final-source build verification and CI are recorded separately at delivery.
+
+The original update/rollback and native media binaries did not change in this
+follow-up. Existing installed MAINs require an operator-reviewed service-unit
+bootstrap; code-only updates intentionally do not rewrite root-owned units. The
+new `configure.py` also changes trusted installer helper identity, so an older
+MAIN must receive compatible reviewed helpers before accepting its matching node
+installer. See [the deployment boundaries](UNIFIED_RELEASE.md). No release,
+installer tag or production catalog was published by this QA work.
