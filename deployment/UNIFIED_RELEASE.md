@@ -3,8 +3,10 @@
 `deployment/repository.json` supplies the candidate version. A suite is built
 from one clean committed checkout, not by patching an older runtime archive's
 application files. Existing runtime archives supply only the verified binaries.
-The current private candidate is `v0.1.0-lab.14`; this is not a published release
-and does not move `installer-public-v13` or change a deployed customer catalog.
+The current private candidate is `v0.1.0-lab.14`; this is not a public GitHub
+release. Building it does not move `installer-public-v13` or activate a customer
+catalog. The separately authorized production activation is recorded in the
+[acceptance record](UNIFIED_RELEASE_QA.md#production-activation--2026-12-04).
 
 Build on Linux using the tested PHP migration extensions and Linux amd64
 management executable compiled from the same checkout:
@@ -78,8 +80,9 @@ then restore management and verify producer continuity. Check the original GUI
 and client center on desktop and mobile. Publication requires a separate decision.
 
 The [candidate 14 acceptance record](UNIFIED_RELEASE_QA.md) distinguishes actual
-isolated-VM results, test fixtures, transport substitutions and outstanding browser
-review. A successful source push or CI run does not activate a release catalog.
+isolated-VM results, test fixtures, transport substitutions, completed browser
+review and production checks. A successful source push or CI run does not
+activate a release catalog.
 
 The fresh generator orders the persistent MAIN monitor and fanout sync after
 MariaDB/Redis and retries even a clean bootstrap exit. Updating an existing MAIN

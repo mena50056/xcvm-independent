@@ -177,3 +177,59 @@ new `configure.py` also changes trusted installer helper identity, so an older
 MAIN must receive compatible reviewed helpers before accepting its matching node
 installer. See [the deployment boundaries](UNIFIED_RELEASE.md). No release,
 installer tag or production catalog was published by this QA work.
+
+## Production activation — 2026-12-04
+
+The owner separately authorized deployment of the verified private suite built
+from `eae9a96e896893f3b23059c72de03834226d0a15`. Its source workflow passed all
+four jobs in [GitHub Actions](https://github.com/mena50056/xcvm-independent/actions/runs/47203454359).
+This section records production checks; the preceding rollback, destructive
+reinstall, reboot, outage and browser tests remain isolated QA results.
+
+Before deployment, the existing MAIN's source/private state and service
+configuration were archived. Its SQL backup was sealed and checksum-verified on
+MAIN. The GUI host retained its original source, configuration, registry backup
+and consistent SQLite snapshots for manager/lifecycle recovery. Customer SQL was
+not copied to the GUI host. Deployed source was checked for conflicting local
+edits before replacement. All 15 suite artifacts were verified after transfer.
+
+The existing hosted MAIN received the code-only update with its reviewed
+root-owned updater/installer-helper bootstrap and monitor/sync service drop-ins.
+All 5,563 MAIN business payload files matched their checksums afterwards. The
+effective update version is `v0.1.0-lab.14`; the original installation/runtime
+metadata stays at its baseline because MAIN binaries were not replaced. MySQL,
+Redis, fanout, signals, monitor and fanout-sync PIDs stayed unchanged. The update
+timer was restored and both persistent sampling daemons report `Restart=always`.
+
+The native LB image was published to MAIN's identity-bound installer selection.
+The actual application-account `releasePlan()` selected version 14 and its
+verified package. There was no registered production LB: this publishes the
+installer for future LBs and does not claim an existing LB was upgraded.
+
+The GUI's verified 6,527-file source was switched while its dedicated FPM and
+management workers were stopped. Its original source was retained. The private
+customer catalog now selects the matching verified headless MAIN image. Catalog
+validation uses the lifecycle service's own PHP configuration; HTTP readiness
+allows for the dedicated FPM socket to become ready after start. HTTPS login,
+client center, manager session API and all four language resources returned
+success. Ollama and nginx PIDs were preserved.
+
+Authenticated checks covered the original GUI dashboard, streams, servers,
+cluster and backups pages, the live statistics API, MAIN-specific uptime and
+the MAIN-local backup table. Client-center login, its existing MAIN binding and
+migration feature discovery also passed. No new installation, SQL restore,
+MAIN reboot or deliberate production outage was performed for these checks.
+
+The existing MAIN contained no customer streams or viewer lines. A clearly
+tagged temporary synthetic source/channel/subscription exercised actual start,
+TS media, HLS playlist and segment delivery, stop and restart playback. Redis
+and the monitor observed the connected viewer with a fresh sample. The temporary
+records were removed, their source service stopped, and caches refreshed.
+After cleanup and GUI login checks, all 21 protected business-table fingerprints
+matched the pre-deployment snapshot. MAIN identity/management keys and GUI
+customer/owner accounts, subscription and binding files also matched their
+pre-deployment hashes. The sealed SQL backup remained valid on MAIN.
+
+Private receipts and recovery archives stay outside Git. The public installer
+tag and GitHub Releases were not changed by this deployment. Documentation
+commits after `eae9a96` do not change the deployed suite's recorded source identity.
