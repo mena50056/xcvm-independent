@@ -42,6 +42,10 @@ Changed application files are linted and written as the application account.
 The fixed runtime PHP allowlist uses the root worker only when every parent is
 root-owned and protected from application writes; it keeps runtime ownership
 without making protected directories writable by the application.
+When code changes, a running hosted management broker is paused alongside the
+local web worker so GUI RPC cannot load mixed source versions. Both are restored
+after replacement or rollback. Media, database, Redis and signal services stay
+running. An unchanged update does not stop either management service.
 
 An existing older updater must first receive the reviewed root-owned worker
 through an operator-controlled deployment. The suite's MAIN update additionally

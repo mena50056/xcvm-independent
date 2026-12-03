@@ -398,10 +398,12 @@ def apply_update(candidate, current):
                 saved.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(target, saved)
         files = changed
+        bridge=bool(files and headless(ROOT) and subprocess.run(['systemctl','is-active','--quiet','horus-main-management'],capture_output=True).returncode==0)
         (backup / 'restore.json').write_text(json.dumps({'version': current, 'files': old}))
         try:
             # Avoid serving a mixture of old and new application files.
             if files:
+                if bridge:subprocess.run(['systemctl','stop','horus-main-management'],check=True,timeout=90)
                 stop_web()
             for name in files:
                 content = (stage / 'files' / name).read_bytes()
@@ -411,6 +413,7 @@ def apply_update(candidate, current):
                     atomic(target, content)
             if files:
                 restart()
+                if bridge:subprocess.run(['systemctl','start','horus-main-management'],check=True,timeout=90)
             health()
             if manifest.get('vendor_isolation') is True:
                 isolate_vendor()
@@ -421,6 +424,9 @@ def apply_update(candidate, current):
             if installer_published:
                 if installer['previous'] is None:(STATE/'installer.json').unlink(missing_ok=True)
                 else:atomic(STATE/'installer.json',installer['previous'])
+            if files:
+                if bridge:subprocess.run(['systemctl','stop','horus-main-management'],check=True,timeout=90)
+                stop_web()
             for name, existed in old.items():
                 content = (backup / name).read_bytes() if existed else None
                 mode = (backup / name).stat().st_mode & 0o777 if existed else 0o644
@@ -432,6 +438,7 @@ def apply_update(candidate, current):
                         target.unlink(missing_ok=True)
             if files:
                 restart()
+                if bridge:subprocess.run(['systemctl','start','horus-main-management'],check=True,timeout=90)
             health()
             raise
     return str(backup)
