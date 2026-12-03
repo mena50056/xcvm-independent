@@ -76,3 +76,7 @@ Keep SQL, credentials, VM state and compiled artifacts outside Git. Test existin
 and new viewers while the GUI and private management service are unavailable,
 then restore management and verify producer continuity. Check the original GUI
 and client center on desktop and mobile. Publication requires a separate decision.
+
+The [candidate 14 acceptance record](UNIFIED_RELEASE_QA.md) distinguishes actual
+isolated-VM results, test fixtures, transport substitutions and outstanding browser
+review. A successful source push or CI run does not activate a release catalog.
