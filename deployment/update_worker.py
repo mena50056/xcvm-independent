@@ -1,6 +1,7 @@
 """Root-owned worker: GitHub release discovery and reversible MAIN code updates.
 
-No database migrations, configuration changes, native binaries or remote hooks.
+No database migrations, customer configuration changes, MAIN binaries or remote hooks.
+An optional verified LB image is retained for future installs, never executed here.
 Only published update assets in the fixed public repository are accepted.
 """
 import contextlib
@@ -24,6 +25,9 @@ API = 'https://api.github.com/repos/' + REPOSITORY
 MANIFEST = 'xcvm-independent-update.json'
 PAYLOAD = 'xcvm-independent-update.tar.gz'
 MAX_PACKAGE = 100 * 1024 * 1024
+NODE_ASSET = 'xcvm-independent-node-linux-amd64.tar.gz'
+NODE_BINARIES = {'panel/src/bin/xc_agent/xc_agent', 'panel/src/bin/xc_fanout/xc_fanout'}
+INSTALLER_HELPERS = {'trusted-node.py', 'fetch_release.py', 'install.py', 'configure.py'}
 GUI_PREFIXES = ('panel/src/Public/Views/admin/', 'panel/src/Public/Controllers/Admin/',
                 'panel/src/Public/Views/reseller/', 'panel/src/Public/Controllers/Reseller/',
                 'panel/src/Public/Views/layouts/admin/', 'panel/src/Public/Views/layouts/reseller/')
@@ -152,7 +156,10 @@ def discover(current):
         return None
     for _, release, assets in sorted(choices, key=lambda item: item[0], reverse=True):
         try:
-            validate_manifest(json.loads(get(assets[MANIFEST], binary=True)), release['tag_name'], current)
+            metadata=json.loads(get(assets[MANIFEST], binary=True))
+            validate_manifest(metadata, release['tag_name'], current)
+            if metadata.get('node_installer') is not None and NODE_ASSET not in assets:
+                continue
         except (ValueError, TypeError, KeyError):
             continue
         return {'version': release['tag_name'], 'assets': assets,
@@ -179,7 +186,92 @@ def validate_manifest(data, tag, current):
             raise ValueError('Forbidden update file: ' + name)
     if not re.fullmatch('[a-f0-9]{64}', data.get('sha256', '')):
         raise ValueError('Missing payload SHA256')
+    installer=data.get('node_installer')
+    if installer is not None:
+        if not isinstance(installer,dict) or set(installer)!={'asset','sha256'} or installer['asset']!=NODE_ASSET or not re.fullmatch('[a-f0-9]{64}',installer.get('sha256','')):
+            raise ValueError('Invalid node installer update')
+        if not re.fullmatch('[a-f0-9]{40}',data.get('source_commit','')) or not re.fullmatch('[a-f0-9]{64}',data.get('source_sha256','')):
+            raise ValueError('Committed installer provenance required')
     return files
+
+
+def prepare_installer(candidate, manifest, stage):
+    spec=manifest.get('node_installer')
+    if spec is None:
+        return None
+    if NODE_ASSET not in candidate['assets']:
+        raise ValueError('Matching node installer asset is missing')
+    path=stage/'node-installer.tar.gz'
+    path.write_bytes(get(candidate['assets'][NODE_ASSET],64*1024*1024,True))
+    if hashlib.sha256(path.read_bytes()).hexdigest()!=spec['sha256']:
+        raise ValueError('Node installer checksum mismatch')
+    hashes={}; documents={};total=0
+    with tarfile.open(path,'r|gz') as archive:
+        for member in archive:
+            name=member.name;p=pathlib.PurePosixPath(name);total+=member.size
+            if not member.isfile() or p.is_absolute() or '..' in p.parts or '\\' in name or str(p)!=name or name in hashes or len(hashes)>=2048 or member.size<0 or member.size>64*1024*1024 or total>128*1024*1024 or name in NODE_BINARIES and member.size<20:
+                raise ValueError('Unsafe node installer archive')
+            if name not in NODE_BINARIES|{'release.json','LICENSE','NOTICE.md'} and not name.startswith('deployment/'):
+                raise ValueError('Node installer contains non-node application files')
+            stream=archive.extractfile(member);checksum=hashlib.sha256();data=bytearray();first=True
+            while chunk:=stream.read(1024*1024):
+                if first and name in NODE_BINARIES and (chunk[:5]!=b'\x7fELF\x02' or chunk[18:20]!=b'\x3e\x00'):
+                    raise ValueError('Linux amd64 node executable required')
+                first=False;checksum.update(chunk)
+                if name in ('release.json','deployment/native-agent.json'):
+                    data.extend(chunk)
+                    if len(data)>32768:raise ValueError('Oversized installer metadata')
+            hashes[name]=checksum.hexdigest()
+            if data:documents[name]=json.loads(data)
+    metadata=documents.get('release.json',{});agent=documents.get('deployment/native-agent.json',{})
+    if metadata.get('role')!='node' or metadata.get('platform')!='ubuntu-22.04-amd64' or any(metadata.get(key)!=manifest.get(key) for key in ('repository','version','source_commit','source_sha256')):
+        raise ValueError('Node installer release mismatch')
+    runtime=metadata.get('runtime_sha256',{})
+    if set(runtime)!=NODE_BINARIES or any(hashes.get(name)!=value for name,value in runtime.items()):
+        raise ValueError('Node installer runtime mismatch')
+    if agent.get('repository')!=REPOSITORY or agent.get('asset')!='xc_agent-linux-amd64.gz' or not re.fullmatch('[a-f0-9]{64}',agent.get('sha256','')) or agent.get('tag')!=manifest['version'] or agent.get('binary_sha256')!=runtime['panel/src/bin/xc_agent/xc_agent']:
+        raise ValueError('Node installer agent pin mismatch')
+    helpers={}
+    for name in INSTALLER_HELPERS:
+        installed=ROOT/'deployment'/name
+        if not installed.is_file() or installed.is_symlink() or installed.stat().st_uid!=0 or installed.stat().st_mode&0o022 or hashes.get('deployment/'+name)!=hashlib.sha256(installed.read_bytes()).hexdigest():
+            raise ValueError('Update the trusted installer helpers before this release')
+        helpers[name]=hashes['deployment/'+name]
+    marker=STATE/'installer.json'
+    if marker.is_symlink() or marker.exists() and (marker.stat().st_uid!=0 or marker.stat().st_mode&0o022):
+        raise ValueError('Protected installer state required')
+    key=ROOT/'.runtime-state/main/master.key'
+    if key.is_symlink():raise ValueError('MAIN identity link refused')
+    with panel_user():identity=key.read_bytes()
+    if not identity:raise ValueError('MAIN identity required')
+    return {'path':path,'sha256':spec['sha256'],'agent':agent,'helpers':helpers,'main_instance':hashlib.sha256(identity).hexdigest(),'previous':marker.read_bytes() if marker.exists() else None,
+            'identity':{key:manifest[key] for key in ('repository','version','source_commit','source_sha256')}}
+
+
+def publish_installer(prepared):
+    store=STATE/'installers'
+    if STATE.is_symlink() or STATE.stat().st_uid!=0 or STATE.stat().st_mode&0o022:
+        raise ValueError('Protected update directory required')
+    store.mkdir(mode=0o755,exist_ok=True)
+    if store.is_symlink() or store.stat().st_uid!=0 or store.stat().st_mode&0o022:
+        raise ValueError('Protected installer directory required')
+    package=store/(prepared['sha256']+'.tar.gz');agent=store/(prepared['sha256']+'.agent.json')
+    for path in (package,agent):
+        if path.is_symlink():raise ValueError('Installer links are forbidden')
+    atomic(package,prepared['path'].read_bytes())
+    atomic(agent,json.dumps(prepared['agent'],sort_keys=True).encode())
+    for path in (package,agent):
+        with path.open('rb') as file:os.fsync(file.fileno())
+    descriptor=os.open(store,os.O_RDONLY|os.O_DIRECTORY)
+    try:os.fsync(descriptor)
+    finally:os.close(descriptor)
+    value={'schema':1,'role':'node-installer',**prepared['identity'],'main_instance':prepared['main_instance'],'package':str(package),'sha256':prepared['sha256'],
+           'agent_manifest':str(agent),'agent_sha256':hashlib.sha256(agent.read_bytes()).hexdigest(),'helpers':prepared['helpers']}
+    atomic(STATE/'installer.json',json.dumps(value,sort_keys=True).encode())
+    with (STATE/'installer.json').open('rb') as file:os.fsync(file.fileno())
+    descriptor=os.open(STATE,os.O_RDONLY|os.O_DIRECTORY)
+    try:os.fsync(descriptor)
+    finally:os.close(descriptor)
 
 
 def extract_checked(payload, manifest, destination):
@@ -286,6 +378,8 @@ def apply_update(candidate, current):
         payload = stage / 'payload.tar.gz'
         payload.write_bytes(get(candidate['assets'][PAYLOAD], MAX_PACKAGE, True))
         extract_checked(payload, manifest, stage / 'files')
+        installer=prepare_installer(candidate,manifest,stage)
+        installer_published=False
         changed = {}
         for name, expected in files.items():
             target = target_path(name)
@@ -320,8 +414,13 @@ def apply_update(candidate, current):
             health()
             if manifest.get('vendor_isolation') is True:
                 isolate_vendor()
+            if installer is not None:
+                installer_published=True;publish_installer(installer)
             atomic(STATE / 'version.json', json.dumps({'version': candidate['version']}).encode())
         except Exception:
+            if installer_published:
+                if installer['previous'] is None:(STATE/'installer.json').unlink(missing_ok=True)
+                else:atomic(STATE/'installer.json',installer['previous'])
             for name, existed in old.items():
                 content = (backup / name).read_bytes() if existed else None
                 mode = (backup / name).stat().st_mode & 0o777 if existed else 0o644

@@ -107,6 +107,8 @@ def verify(directory):
         value = json.loads(paths[name].read_text())
         if any(value.get(key) != document.get(key) for key in IDENTITY) or value['sha256'] != digest(paths[payload]):
             raise ValueError('Update identity mismatch: ' + name)
+        if name=='main_update' and value.get('node_installer')!={'asset':paths['node'].name,'sha256':digest(paths['node'])}:
+            raise ValueError('MAIN update does not carry the matching LB installer')
     return document
 
 
@@ -144,6 +146,9 @@ def candidate(args):
         path = output / name
         value = json.loads(path.read_text())
         value.update(identity)
+        if name==update_worker.MANIFEST:
+            node=output/'xcvm-independent-node-linux-amd64.tar.gz'
+            value['node_installer']={'asset':node.name,'sha256':digest(node)}
         path.write_text(json.dumps(value, indent=2) + '\n')
     names = {'main': main.name, 'node': 'xcvm-independent-node-linux-amd64.tar.gz',
              'hosted_main': 'catalog/hosted-main.tar.gz', 'catalog': 'catalog/catalog.json',

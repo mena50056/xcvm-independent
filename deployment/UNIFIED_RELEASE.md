@@ -44,9 +44,22 @@ root-owned and protected from application writes; it keeps runtime ownership
 without making protected directories writable by the application.
 
 An existing older updater must first receive the reviewed root-owned worker
-through an operator-controlled deployment. A code-only payload does not replace
-the updater itself, installer assets, native binaries, database schema, system
-services or customer configuration. The suite's separate LB payload updates only
+through an operator-controlled deployment. The suite's MAIN update additionally
+requires its exact native LB image. The worker checks source identity, native
+runtime hashes, agent pin, archive bounds and compatibility of the four trusted
+SSH installer helpers before changing application code. It stores the image and
+agent pin under a root-owned update directory; these files are never executed on
+MAIN. Only after MAIN health succeeds does it publish the installer selection.
+Failure also restores the previous selection. The panel then installs new LBs
+from this verified image rather than an older embedded installer. The selection
+is bound to MAIN's identity; a fresh reinstall ignores the previous instance's
+selection and uses its own bundled image. No existing LB is reinstalled by this.
+
+A standalone legacy code-only payload without this dependency retains its old
+installer. Code updates do not replace the root updater itself, MAIN binaries,
+database schema, system services or customer configuration. Incompatible trusted
+installer helpers require an operator-controlled bootstrap update first, rather
+than executing downloaded hooks. The suite's separate LB payload updates only
 the two native executables; unchanged binaries do not restart streaming units.
 The fresh MAIN image already contains the matching LB installer and current
 root-owned updater. Do not use the fresh installer to upgrade an installed MAIN.

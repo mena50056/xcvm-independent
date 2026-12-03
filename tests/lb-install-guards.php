@@ -18,7 +18,7 @@ IndependentLbInstall::validateMainCertificate($path,'192.0.2.10');check(true,'MA
 try{IndependentLbInstall::validateMainCertificate($path,'192.0.2.20');throw new LogicException('Wrong IP accepted');}catch(RuntimeException $e){check(str_contains($e->getMessage(),'subjectAltName'),'wrong certificate IP is refused');}
 mkdir($fixture.'/deployment');
 file_put_contents($fixture.'/deployment/repository.json',json_encode(['repository'=>'mena50056/xcvm-independent','release'=>'v9.1']));
-check(IndependentLbInstall::releasePlan($fixture)===['version'=>'v9.1'],'fresh node version follows the shared release pin');
+check(IndependentLbInstall::releasePlan($fixture,$fixture.'/updates')===['version'=>'v9.1'],'fresh node version follows the shared release pin');
 check(IndependentLbInstall::mainMode($fixture)==='local','legacy MAIN uses its local login readiness');
 mkdir($fixture.'/.runtime-state/main',0700,true);$modeFile=$fixture.'/.runtime-state/main/management.json';file_put_contents($modeFile,json_encode(['mode'=>'hosted']));chmod($modeFile,0600);
 check(IndependentLbInstall::mainMode($fixture)==='hosted','headless MAIN uses readiness without a graphical login');
@@ -27,9 +27,9 @@ try{IndependentLbInstall::mainMode($fixture);throw new LogicException('Invalid M
 unlink($modeFile);
 file_put_contents($fixture.'/deployment/node-package.tar.gz','generated-node-fixture');$hash=hash_file('sha256',$fixture.'/deployment/node-package.tar.gz');
 file_put_contents($fixture.'/release.json',json_encode(['node_package'=>['version'=>'v9.1','path'=>'deployment/node-package.tar.gz','sha256'=>$hash]]));
-$plan=IndependentLbInstall::releasePlan($fixture);check($plan['sha256']===$hash&&$plan['package']===$fixture.'/deployment/node-package.tar.gz','matching bundled node package is selected');
+$plan=IndependentLbInstall::releasePlan($fixture,$fixture.'/updates');check($plan['sha256']===$hash&&$plan['package']===$fixture.'/deployment/node-package.tar.gz','matching bundled node package is selected');
 file_put_contents($fixture.'/deployment/node-package.tar.gz','tampered');
-try{IndependentLbInstall::releasePlan($fixture);throw new LogicException('Corrupt node package accepted');}catch(RuntimeException $e){check(str_contains($e->getMessage(),'checksum'),'corrupt bundled node is refused before SSH');}
+try{IndependentLbInstall::releasePlan($fixture,$fixture.'/updates');throw new LogicException('Corrupt node package accepted');}catch(RuntimeException $e){check(str_contains($e->getMessage(),'checksum'),'corrupt bundled node is refused before SSH');}
 XC_VM::config_init(['db'=>['dsn'=>'sqlite:'.$fixture.'/guards.sqlite','user'=>null,'pass'=>null]]);
 $pdo=XC_VM::db_connect();$pdo->exec('CREATE TABLE servers(id INTEGER PRIMARY KEY,is_main INTEGER,server_ip TEXT,status INTEGER)');
 $pdo->exec("INSERT INTO servers VALUES(1,1,'192.0.2.10',1),(2,0,'192.0.2.10',3)");

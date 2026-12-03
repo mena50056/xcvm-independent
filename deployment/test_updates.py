@@ -11,6 +11,15 @@ import update_worker as worker
 
 
 class UpdateTests(unittest.TestCase):
+    def test_installer_dependency_requires_fixed_asset_and_committed_source(self):
+        manifest=self.manifest();manifest['node_installer']={'asset':worker.NODE_ASSET,'sha256':'a'*64}
+        with self.assertRaisesRegex(ValueError,'provenance'):worker.validate_manifest(manifest,manifest['version'],'v0.1.0-lab.4')
+        manifest.update(source_commit='b'*40,source_sha256='c'*64)
+        worker.validate_manifest(manifest,manifest['version'],'v0.1.0-lab.4')
+        for wrong in [{'asset':'../../different','sha256':'a'*64},{'asset':worker.NODE_ASSET,'sha256':'short'},{'asset':worker.NODE_ASSET,'sha256':'a'*64,'command':'untrusted'}]:
+            manifest['node_installer']=wrong
+            with self.assertRaisesRegex(ValueError,'installer update'):worker.validate_manifest(manifest,manifest['version'],'v0.1.0-lab.4')
+
     def test_unchanged_code_does_not_lint_rewrite_or_restart_services(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=pathlib.Path(temporary); install=root/'install'; state=root/'state'; state.mkdir()

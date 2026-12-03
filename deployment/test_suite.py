@@ -34,6 +34,9 @@ class SuiteTests(unittest.TestCase):
         for key in ['main', 'node']:
             (self.root / self.files[key + '_payload']).write_bytes(b'private fixture')
             (self.root / self.files[key + '_update']).write_text(json.dumps({**self.identity, 'sha256': suite.digest(self.root / self.files[key + '_payload'])}))
+        path=self.root/self.files['main_update'];value=json.loads(path.read_text())
+        value['node_installer']={'asset':self.files['node'],'sha256':suite.digest(self.root/self.files['node'])}
+        path.write_text(json.dumps(value))
         self.seal()
 
     def tearDown(self):

@@ -60,7 +60,7 @@ final class IndependentLbInstall {
             self::run($conn,'for p in /home/horus_xc /home/xc_vm /opt/horus_xc /opt/xcvm-independent-lab /home/xtreamcodes /home/xui /var/lib/mysql/xc_vm /var/lib/mysql/xcvm_lab_main; do test ! -e "$p" && test ! -L "$p" || { echo "Existing panel found: $p"; exit 1; }; done; ! id xcvm_lab >/dev/null 2>&1; test -z "$(ss -H -lnt \'( sport = :80 or sport = :443 or sport = :8080 or sport = :18080 )\')"');
             $remote=trim(self::run($conn,'umask 077; mktemp -d /root/xcvm-node-install.XXXXXXXX')['output']);
             if(!preg_match('~^/root/xcvm-node-install\.[A-Za-z0-9]{8}$~D',$remote))throw new \RuntimeException('Invalid private remote staging directory');
-            foreach(['trusted-node.py','fetch_release.py','install.py','configure.py','native-agent.json'] as $file)self::send($conn,$sftp,$root.'/deployment/'.$file,$remote.'/'.$file);
+            foreach(['trusted-node.py','fetch_release.py','install.py','configure.py','native-agent.json'] as $file)self::send($conn,$sftp,$file==='native-agent.json'?($release['agent_manifest']??$root.'/deployment/'.$file):$root.'/deployment/'.$file,$remote.'/'.$file);
             self::send($conn,$sftp,$certificate,$remote.'/main.crt');
             $plan=['server_ip'=>$node['server_ip'],'main_ip'=>$main['server_ip'],'main_host'=>$mainHost,'main_port'=>$mainPort,'main_url'=>$mainUrl,'http_port'=>80,'https_port'=>443,'version'=>$release['version'],'main_management'=>self::mainMode($root)];
             if(isset($release['package'])) {
@@ -168,10 +168,11 @@ final class IndependentLbInstall {
         return $mode;
     }
 
-    public static function releasePlan(string $root): array {
+    public static function releasePlan(string $root,string $state='/var/lib/xcvm-independent-updates'): array {
         $repository=json_decode((string)file_get_contents($root.'/deployment/repository.json'),true,512,JSON_THROW_ON_ERROR);
         $version=(string)($repository['release']??'');
         if(($repository['repository']??'')!=='mena50056/xcvm-independent'||!preg_match('/^v[0-9][A-Za-z0-9_.-]*$/D',$version))throw new \RuntimeException('Invalid fresh installer release pin');
+        if(file_exists($state.'/installer.json')||is_link($state.'/installer.json')){$updated=self::updatedInstaller($root,$state,$version);if($updated!==null)return $updated;}
         $result=['version'=>$version];
         if(is_file($root.'/release.json')) {
             $metadata=json_decode((string)file_get_contents($root.'/release.json'),true,512,JSON_THROW_ON_ERROR);
@@ -183,6 +184,26 @@ final class IndependentLbInstall {
             }
         }
         return $result;
+    }
+
+    private static function updatedInstaller(string $root,string $state,string $baseVersion): ?array {
+        foreach([$state,$state.'/installer.json'] as $path){
+            if(is_link($path)||!file_exists($path)||fileowner($path)!==0||(fileperms($path)&0022)!==0)throw new \RuntimeException('Protected updated installer paths required');
+        }
+        $value=json_decode((string)file_get_contents($state.'/installer.json'),true,32,JSON_THROW_ON_ERROR);$sha=$value['sha256']??'';$version=$value['version']??'';
+        if(($value['schema']??null)!==1||($value['role']??'')!=='node-installer'||($value['repository']??'')!=='mena50056/xcvm-independent'||!is_string($sha)||!preg_match('/^[a-f0-9]{64}$/D',$sha)||!is_string($version)||!preg_match('/^v[0-9][A-Za-z0-9_.-]*$/D',$version)||!is_string($value['main_instance']??null)||!preg_match('/^[a-f0-9]{64}$/D',$value['main_instance']))throw new \RuntimeException('Invalid updated installer identity');
+        $key=$root.'/.runtime-state/main/master.key';if(is_link($key)||!is_file($key)||!is_readable($key))throw new \RuntimeException('MAIN installer identity unavailable');
+        if(!hash_equals($value['main_instance'],hash_file('sha256',$key)))return null;
+        if(version_compare(ltrim($version,'v'),ltrim($baseVersion,'v'),'<'))throw new \RuntimeException('Updated installer downgrade refused');
+        foreach([$state.'/installers',$root.'/deployment'] as $path)if(is_link($path)||!is_dir($path)||fileowner($path)!==0||(fileperms($path)&0022)!==0)throw new \RuntimeException('Protected installer directory required');
+        $package=$state.'/installers/'.$sha.'.tar.gz';$agent=$state.'/installers/'.$sha.'.agent.json';
+        foreach([[$package,$sha,'package'],[$agent,$value['agent_sha256']??'','agent_manifest']] as [$path,$digest,$field]){
+            if(($value[$field]??'')!==$path||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest)||is_link($path)||!is_file($path)||fileowner($path)!==0||(fileperms($path)&0022)!==0||!is_readable($path)||!hash_equals($digest,hash_file('sha256',$path)))throw new \RuntimeException('Updated installer checksum mismatch');
+        }
+        $helpers=$value['helpers']??[];$names=['trusted-node.py','fetch_release.py','install.py','configure.py'];
+        if(!is_array($helpers)||count($helpers)!==count($names))throw new \RuntimeException('Updated installer helper mismatch');
+        foreach($names as $name){$path=$root.'/deployment/'.$name;if(!isset($helpers[$name])||!is_string($helpers[$name])||!is_file($path)||is_link($path)||!is_readable($path)||fileowner($path)!==0||(fileperms($path)&0022)!==0||!hash_equals($helpers[$name],hash_file('sha256',$path)))throw new \RuntimeException('Updated installer helper mismatch');}
+        return ['version'=>$version,'package'=>$package,'sha256'=>$sha,'agent_manifest'=>$agent];
     }
 
     public static function issueEnrollment(int $sid,array $keys,array $main,string $mainUrl): array {
