@@ -35,6 +35,22 @@ def release(path):
     return value
 
 
+def member_hashes(path):
+    """Read gzip members once; seeking backwards repeatedly inflates whole archives."""
+    result = {}
+    with tarfile.open(path, 'r|gz') as archive:
+        for member in archive:
+            name = pathlib.PurePosixPath(member.name)
+            if not member.isfile() or name.is_absolute() or '..' in name.parts or '\\' in member.name or member.name in result:
+                raise ValueError('Unsafe suite archive member')
+            checksum = hashlib.sha256()
+            stream = archive.extractfile(member)
+            while chunk := stream.read(1024 * 1024):
+                checksum.update(chunk)
+            result[member.name] = checksum.hexdigest()
+    return result
+
+
 def verify(directory):
     directory = pathlib.Path(directory).resolve()
     document = json.loads((directory / MANIFEST).read_text())
@@ -75,15 +91,17 @@ def verify(directory):
     config = json.loads(paths['catalog'].read_text())
     if config['version'] != document['version'] or config['source_commit'] != document['source_commit'] or config['sha256'] != digest(paths['hosted_main']) or pathlib.Path(config['package']).resolve() != paths['hosted_main']:
         raise ValueError('Catalog does not identify the hosted MAIN')
-    with tarfile.open(paths['gui']) as gui, tarfile.open(paths['main']) as main:
+    gui_hashes, main_hashes = member_hashes(paths['gui']), member_hashes(paths['main'])
+    with tarfile.open(paths['gui']) as gui:
         value = json.load(gui.extractfile('full-ui-source.json'))
         if value.get('release') != {key: document[key] for key in IDENTITY}:
             raise ValueError('GUI identity does not match MAIN/LB')
-        common = set(main.getnames())
+        if set(gui_hashes) != set(value['source_sha256']) | {'full-ui-source.json'}:
+            raise ValueError('Unexpected GUI source files')
         for name, checksum in value['source_sha256'].items():
-            if hashlib.sha256(gui.extractfile(name).read()).hexdigest() != checksum:
+            if gui_hashes.get(name) != checksum:
                 raise ValueError('GUI source checksum mismatch')
-            if name in common and hashlib.sha256(main.extractfile(name).read()).hexdigest() != checksum:
+            if name in main_hashes and main_hashes[name] != checksum:
                 raise ValueError('GUI and MAIN source differ: ' + name)
     for name, payload in [('main_update', 'main_payload'), ('node_update', 'node_payload')]:
         value = json.loads(paths[name].read_text())
