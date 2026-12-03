@@ -17,7 +17,7 @@
   "panel/src/Public/Controllers/Admin/ServerInstallController.php": "cf25fa8273a3570a3dca130d8040c68b919f7f62f78396478301dfec4f757743",
   "panel/src/Public/Controllers/Admin/SettingsController.php": "9e369baae17cc685e33349461654ecc059a71b05fe588a55646b595d549b3184",
   "panel/src/Public/Views/admin/dashboard.php": "b53133336e60fb4a61f1925309a96e38dc6baf04708ee801c98727a22fb4e284",
-  "panel/src/Public/Views/admin/header.php": "cbb5084ca69bcf75b87d433bed40f7b8eb03afc021043fdc0e8f93f64365b1dd",
+  "panel/src/Public/Views/admin/header.php": "700709f3cf61f4cbe3e64bc541e437f44eae5de4487cb585c5b4cf96366b30f7",
   "panel/src/Public/Views/admin/independent_updates.php": "37597ed78f9876d712de90592f2d839fb5c41ac942b36a39227032f5a765fc1f",
   "panel/src/Public/Views/admin/modules.php": "f7373cb612b45633acc7e65ab214077ba6d469f2371ee097d6ef014fdf5f3c3b",
   "panel/src/Public/Views/admin/server_install.php": "92d2c1bb689db06ffd8fffaab1061820544bb827c057a8f6f873f852cade31bd",

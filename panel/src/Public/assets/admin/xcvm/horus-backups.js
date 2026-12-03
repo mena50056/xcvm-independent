@@ -17,7 +17,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const labels = {verified:text('البصمة سليمة','Checksum verified'), failed:text('فشل التحقق','Verification failed'), legacy:text('بدون بصمة مسجلة','No recorded checksum')};
     const table = jQuery('#backups-table').DataTable({
         serverSide:true, processing:true, responsive:false, paging:false, ordering:false, searching:false, info:false,
-        ajax:{url:'./table', data:params => {params.id='backups';}},
+        ajax:{url:'./table', data:params => {params.id='backups';}, dataSrc:result => {
+            const latest = document.getElementById('hb-latest-local');
+            if (latest && Object.prototype.hasOwnProperty.call(result, 'latest_local')) {
+                latest.textContent = result.latest_local || text('لا توجد نسخة','No backup yet');
+            }
+            return result.data;
+        }},
         createdRow(row) {
             const labels=[text('التاريخ','Date'),text('اسم الملف','Filename'),text('الحجم','Size'),text('التحقق','Verification'),text('نسخة بعيدة','Remote'),text('الإجراءات','Actions')];
             Array.from(row.cells).forEach((cell,index)=>{cell.dataset.label=labels[index];});

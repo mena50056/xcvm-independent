@@ -3813,9 +3813,14 @@ class TableController extends BaseAdminController {
 				$rRemoteBackups[$rBackup["name"]] = $rBackup;
 			}
 		}
-		$rReturn = ["draw" => (int) RequestManager::get("draw"), "recordsTotal" => count($rBackups), "recordsFiltered" => count($rBackups), "data" => []];
+		$rReturn = ["draw" => (int) RequestManager::get("draw"), "recordsTotal" => count($rBackups), "recordsFiltered" => count($rBackups), "data" => [], "latest_local" => null];
 		$rLocalFiles = [];
 		foreach ($rBackups as $rBackup) {
+			// getLocal is reversed above: only scheduled/manual local runs update
+			// the summary; newer restore safety copies and remote files do not.
+			if ($rReturn['latest_local'] === null && str_starts_with($rBackup['filename'], 'backup_')) {
+				$rReturn['latest_local'] = date('Y-m-d H:i', $rBackup['timestamp']);
+			}
 			// Remote (Dropbox) upload state: present / error / in-progress / absent.
 			$rRemote = "no";
 			$rRemoteMsg = null;

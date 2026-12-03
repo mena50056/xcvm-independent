@@ -17,7 +17,7 @@ $periods = ['off'=>$bt('متوقف','Off'),'hourly'=>$bt('كل ساعة','Hourly
   <button type="button" class="btn btn-primary" id="create-backup"><?= $language::get('create_backup_now') ?></button>
  </header>
  <div class="hb-stats">
-  <div class="card"><small><?= $bt('آخر نسخة محلية', 'Latest local backup') ?></small><strong><?= $latest ? date('Y-m-d H:i', $latest['timestamp']) : $bt('لا توجد نسخة', 'No backup yet') ?></strong></div>
+  <div class="card"><small><?= $bt('آخر نسخة محلية', 'Latest local backup') ?></small><strong id="hb-latest-local"><?= $latest ? date('Y-m-d H:i', $latest['timestamp']) : $bt('لا توجد نسخة', 'No backup yet') ?></strong></div>
   <div class="card"><small><?= $bt('الجدولة', 'Schedule') ?></small><strong id="hb-schedule"><?= $periods[$schedule] ?? $periods['off'] ?></strong></div>
   <div class="card"><small><?= $bt('حالة آخر تشغيل', 'Last run') ?></small><strong id="hb-status" role="status" aria-live="polite">—</strong><small id="hb-time"></small></div>
  </div>
