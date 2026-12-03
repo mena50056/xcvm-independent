@@ -11,6 +11,19 @@ import unittest
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux shell preflight')
 class BootstrapPreflight(unittest.TestCase):
+    def test_package_hooks_cannot_restart_the_running_main_or_node_installer(self):
+        source=pathlib.Path(__file__).with_name('setup.sh').read_text()
+        source=source.replace('source /etc/os-release', 'ID=ubuntu; VERSION_ID=22.04')
+        for name in ['horus_xc','xc_vm']:
+            source=source.replace('/home/'+name,str(self.root/('absent-'+name)))
+        self.script.write_text(source)
+        record=self.root/'package-environment.json'
+        self.stub('apt-get', '#!/usr/bin/env python3\nimport os,json,sys\nopen('+repr(str(record))+',"w").write(json.dumps({k:os.environ.get(k) for k in ["NEEDRESTART_MODE","DEBIAN_FRONTEND"]}))\nsys.exit(87)\n')
+        for role in ['main','node']:
+            result=subprocess.run(['bash',str(self.script),role],env={**self.env,'NEEDRESTART_MODE':'a'},capture_output=True,timeout=15)
+            self.assertEqual(result.returncode,87)
+            self.assertEqual(json.loads(record.read_text()),{'NEEDRESTART_MODE':'l','DEBIAN_FRONTEND':'noninteractive'})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='xcvm-bootstrap-check-')
         self.root = pathlib.Path(self.temp.name)

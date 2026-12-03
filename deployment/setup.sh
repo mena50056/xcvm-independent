@@ -11,7 +11,8 @@ source /etc/os-release
 if ss -H -lnt '( sport = :443 or sport = :18080 )' | grep -q .; then
   echo 'Required panel ports are occupied; refusing to alter existing services'; exit 1
 fi
-export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a APT_LISTCHANGES_FRONTEND=none
+# Report pending daemon restarts; restarting this transient installer aborts it.
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l APT_LISTCHANGES_FRONTEND=none
 export PHP_INI_SCAN_DIR=
 apt_get() { apt-get -o DPkg::Lock::Timeout=180 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"; }
 apt_get -o APT::Update::Error-Mode=any update

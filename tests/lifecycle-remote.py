@@ -4,6 +4,11 @@ from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('lifecycle_remote',ROOT/'deployment/lifecycle_remote.py');remote=importlib.util.module_from_spec(spec);spec.loader.exec_module(remote)
 class LifecycleRemote(unittest.TestCase):
+ def test_package_repair_reports_restarts_without_restarting_its_own_worker(self):
+  with patch.object(remote,'run',side_effect=[b'pending configuration',b'',b'']) as commands,patch.object(remote.subprocess,'run',return_value=type('Result',(),{'returncode':1})()) as configure:
+   remote.repair_package_manager()
+   self.assertEqual(configure.call_args.kwargs['env']['NEEDRESTART_MODE'],'l')
+   for call in commands.call_args_list[1:]:self.assertEqual(call.kwargs['env']['NEEDRESTART_MODE'],'l')
  def test_public_https_chain_takes_precedence_over_initial_local_identity(self):
   with tempfile.TemporaryDirectory() as d:
    root=pathlib.Path(d);(root/'tls').mkdir();(root/'tls/server.crt').write_text('initial local identity')

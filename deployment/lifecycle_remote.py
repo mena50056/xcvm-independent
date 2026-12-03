@@ -210,9 +210,10 @@ def repair_package_manager():
     # A power loss during a previous fresh job can leave dpkg unpacked. Repair
     # that state before retrying on the otherwise empty dedicated server.
     if run(['dpkg','--audit']).strip():
-        result=subprocess.run(['dpkg','--configure','-a'],capture_output=True,timeout=600,env=dict(os.environ,DEBIAN_FRONTEND='noninteractive'))
-        if result.returncode:run(['apt-get','-f','install','-y'],timeout=600,env=dict(os.environ,DEBIAN_FRONTEND='noninteractive'))
-        run(['dpkg','--configure','-a'],timeout=600,env=dict(os.environ,DEBIAN_FRONTEND='noninteractive'))
+        environment=dict(os.environ,DEBIAN_FRONTEND='noninteractive',NEEDRESTART_MODE='l',APT_LISTCHANGES_FRONTEND='none')
+        result=subprocess.run(['dpkg','--configure','-a'],capture_output=True,timeout=600,env=environment)
+        if result.returncode:run(['apt-get','-f','install','-y'],timeout=600,env=environment)
+        run(['dpkg','--configure','-a'],timeout=600,env=environment)
 
 def clean_artifacts(work):
     """Retain MAIN backups/logs; discard only verified terminal-job build files."""
