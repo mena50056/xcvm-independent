@@ -50,16 +50,24 @@ def main():
             secret.write_bytes(b'private configuration')
             secret.chmod(0o600)
             content = b'<?php echo "after";'
+            # Protected runtime scripts are root-owned; application trees remain
+            # writable only as the application account, never as root.
+            os.chown(root,0,0)
+            runtime=root/'runtime/router.php';runtime.parent.mkdir(mode=0o755)
+            runtime.write_bytes(b'<?php echo "old runtime";')
             payload = base / 'payload.tar.gz'
             with tarfile.open(payload, 'w:gz') as archive:
                 member = tarfile.TarInfo(name)
                 member.size = len(content)
                 archive.addfile(member, io.BytesIO(content))
+                member=tarfile.TarInfo('runtime/router.php');member.size=len(content)
+                archive.addfile(member,io.BytesIO(content))
             manifest = {'schema': 1, 'role': 'main', 'repository': worker.REPOSITORY, 'kind': 'code-only',
                         'version': 'v0.1.0-lab.5', 'from_versions': ['v0.1.0-lab.4'], 'database_migrations': [],
                         'sha256': hashlib.sha256(payload.read_bytes()).hexdigest(),
                         'files': {name: hashlib.sha256(content).hexdigest()}}
             candidate = {'version': manifest['version'], 'assets': {worker.MANIFEST: 'manifest', worker.PAYLOAD: 'payload'}}
+            manifest['files']['runtime/router.php']=hashlib.sha256(content).hexdigest()
             def get(url, *args, **kwargs):
                 return json.dumps(manifest).encode() if url == 'manifest' else payload.read_bytes()
             with patch.object(worker, 'ROOT', root), patch.object(worker, 'STATE', state), \
@@ -67,6 +75,7 @@ def main():
                 worker.apply_update(candidate, 'v0.1.0-lab.4')
                 assert target.read_bytes() == content
                 assert target.stat().st_uid == account.pw_uid
+                assert runtime.read_bytes()==content and runtime.stat().st_uid==0
                 assert secret.read_bytes() == b'private configuration' and secret.stat().st_uid == 0
                 assert os.geteuid() == 0
             print('PASS: real PHP lint, unprivileged installation writes and preserved private configuration')

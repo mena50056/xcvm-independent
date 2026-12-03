@@ -11,6 +11,21 @@ import update_worker as worker
 
 
 class UpdateTests(unittest.TestCase):
+    def test_unchanged_code_does_not_lint_rewrite_or_restart_services(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=pathlib.Path(temporary); install=root/'install'; state=root/'state'; state.mkdir()
+            name='panel/src/Core/example.php'; target=install/name; target.parent.mkdir(parents=True)
+            content=b'<?php echo "unchanged";'; target.write_bytes(content); before=target.stat().st_mtime_ns
+            payload=self.archive(root,[(name,content,tarfile.REGTYPE)])
+            manifest=self.manifest(content); manifest['sha256']=hashlib.sha256(payload.read_bytes()).hexdigest()
+            candidate={'version':manifest['version'],'assets':{worker.MANIFEST:'manifest',worker.PAYLOAD:'payload'}}
+            def download(url,*args,**kwargs):return json.dumps(manifest).encode() if url=='manifest' else payload.read_bytes()
+            with patch.object(worker,'ROOT',install),patch.object(worker,'STATE',state),patch.object(worker,'get',side_effect=download),patch.object(worker.subprocess,'run',side_effect=AssertionError('No lint or service mutation')),patch.object(worker,'stop_web') as stop,patch.object(worker,'restart') as restart,patch.object(worker,'health') as health:
+                worker.apply_update(candidate,'v0.1.0-lab.4')
+                stop.assert_not_called();restart.assert_not_called();health.assert_called_once()
+            self.assertEqual(before,target.stat().st_mtime_ns)
+            self.assertEqual(json.loads((state/'version.json').read_text())['version'],manifest['version'])
+
     def test_hosted_health_requires_local_readiness_and_never_the_gui(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)

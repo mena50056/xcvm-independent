@@ -3,7 +3,7 @@
   "deployment/ensure_horus_home.py": "936451b7814426a4fe8430c121d054283d27d28da15f20183555d2b73e3462b4",
   "deployment/node_update.py": "306a4da51838c3813b5dd62f0f37f7bc062ebb5ce516938cb2abd457b31e4bcc",
   "deployment/update-ui-manifest.json": "96a7287630eb26e5a2a671b7bd89a0a71d363e35615eb9693ddeece01884cda5",
-  "deployment/update_worker.py": "b721f72a3733987219ec39e6ee59deed5baaacb7d896f9bce18d5ab71b3ae448",
+  "deployment/update_worker.py": "da4bd0206f8761b165cc96e66a31a98bbd197c7ba21f95277c415cf2c9e61682",
   "panel/src/Cli/Commands/BinariesCommand.php": "f2abfb9e3adcf5df59fd844368068c341d7012f5983815f22ad5518dbeff7810",
   "panel/src/Cli/Commands/IndependentLbInstall.php": "1529922a9124ba10b994a2910519d9ca58d5f952b8c3ae339874d88abbbd2b12",
   "panel/src/Cli/CronJobs/ModuleLicensesCronJob.php": "742fd52eaa30cc4a50ca866cbeecbac590a4906e0104b1e37f09734b5f9130a9",

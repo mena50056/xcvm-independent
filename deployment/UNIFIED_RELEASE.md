@@ -36,6 +36,12 @@ controllers/templates. The updater also preserves that boundary when accepting
 an older code-only payload. Hosted readiness checks the MAIN-local service
 endpoint instead of the deliberately absent local admin login; no GUI-host
 availability is required. Local standalone MAINs retain their login check.
+Unchanged files are checksum-checked without being rewritten or linted, and an
+identical payload advances its version only after health, without a web restart.
+Changed application files are linted and written as the application account.
+The fixed runtime PHP allowlist uses the root worker only when every parent is
+root-owned and protected from application writes; it keeps runtime ownership
+without making protected directories writable by the application.
 
 An existing older updater must first receive the reviewed root-owned worker
 through an operator-controlled deployment. A code-only payload does not replace

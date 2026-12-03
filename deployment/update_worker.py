@@ -215,6 +215,32 @@ def target_path(name):
     return target
 
 
+def protected_runtime(name):
+    if not name.startswith('runtime/'):
+        return
+    target = target_path(name)
+    for directory in (target.parent, *target.parent.parents):
+        info = directory.stat()
+        if directory.is_symlink() or info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError('Runtime update requires root-owned private write paths')
+        if directory == ROOT.parent:
+            break
+
+
+@contextlib.contextmanager
+def code_writer(name):
+    if name.startswith('runtime/'):
+        # Only the fixed, validated runtime PHP allowlist reaches this path.
+        # Unlike app-owned trees, every ancestor must be protected from the app.
+        if not allowed(name):
+            raise ValueError('Forbidden runtime update')
+        protected_runtime(name)
+        yield
+    else:
+        with panel_user():
+            yield
+
+
 def health():
     management = ROOT / '.runtime-state/main/management.json'
     mode = json.loads(management.read_text()).get('mode') if management.exists() else 'local'
@@ -260,8 +286,13 @@ def apply_update(candidate, current):
         payload = stage / 'payload.tar.gz'
         payload.write_bytes(get(candidate['assets'][PAYLOAD], MAX_PACKAGE, True))
         extract_checked(payload, manifest, stage / 'files')
-        for name in files:
+        changed = {}
+        for name, expected in files.items():
             target = target_path(name)
+            protected_runtime(name)
+            if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == expected:
+                continue
+            changed[name] = expected
             if name.endswith('.php'):
                 # PHP is installation-owned: never execute it with root privileges.
                 stage.chmod(0o755)
@@ -272,17 +303,20 @@ def apply_update(candidate, current):
                 saved = backup / name
                 saved.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(target, saved)
+        files = changed
         (backup / 'restore.json').write_text(json.dumps({'version': current, 'files': old}))
         try:
             # Avoid serving a mixture of old and new application files.
-            stop_web()
+            if files:
+                stop_web()
             for name in files:
                 content = (stage / 'files' / name).read_bytes()
-                with panel_user():
+                with code_writer(name):
                     target = target_path(name)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     atomic(target, content)
-            restart()
+            if files:
+                restart()
             health()
             if manifest.get('vendor_isolation') is True:
                 isolate_vendor()
@@ -291,13 +325,14 @@ def apply_update(candidate, current):
             for name, existed in old.items():
                 content = (backup / name).read_bytes() if existed else None
                 mode = (backup / name).stat().st_mode & 0o777 if existed else 0o644
-                with panel_user():
+                with code_writer(name):
                     target = target_path(name)
                     if existed:
                         atomic(target, content, mode)
                     else:
                         target.unlink(missing_ok=True)
-            restart()
+            if files:
+                restart()
             health()
             raise
     return str(backup)
