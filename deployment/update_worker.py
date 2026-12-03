@@ -24,6 +24,20 @@ API = 'https://api.github.com/repos/' + REPOSITORY
 MANIFEST = 'xcvm-independent-update.json'
 PAYLOAD = 'xcvm-independent-update.tar.gz'
 MAX_PACKAGE = 100 * 1024 * 1024
+GUI_PREFIXES = ('panel/src/Public/Views/admin/', 'panel/src/Public/Controllers/Admin/',
+                'panel/src/Public/Views/reseller/', 'panel/src/Public/Controllers/Reseller/',
+                'panel/src/Public/Views/layouts/admin/', 'panel/src/Public/Views/layouts/reseller/')
+GUI_FILES = {'panel/src/Public/routes/admin.php', 'panel/src/Public/routes/reseller.php',
+             'panel/src/Public/Views/layouts/admin.php'}
+
+
+def headless(root):
+    metadata = pathlib.Path(root) / 'release.json'
+    return metadata.is_file() and json.loads(metadata.read_text()).get('management_profile') == 'hosted-full'
+
+
+def main_file(name):
+    return name not in GUI_FILES and not name.startswith(GUI_PREFIXES)
 
 
 def version(value):
@@ -154,6 +168,9 @@ def validate_manifest(data, tag, current):
         raise ValueError('This updater only supports MAIN code updates without database migrations')
     if current not in data.get('from_versions', []):
         raise ValueError('This release does not support the installed version')
+    profile = data.get('management_profile')
+    if profile is not None and profile != ('hosted-full' if headless(ROOT) else 'local'):
+        raise ValueError('MAIN management profile mismatch')
     files = data.get('files')
     if not isinstance(files, dict) or not files or len(files) > 15000:
         raise ValueError('Invalid update file list')
@@ -199,15 +216,22 @@ def target_path(name):
 
 
 def health():
+    management = ROOT / '.runtime-state/main/management.json'
+    mode = json.loads(management.read_text()).get('mode') if management.exists() else 'local'
+    if mode not in ('local', 'hosted'):
+        raise ValueError('Invalid MAIN management mode')
+    path = '/.well-known/horus-main' if mode == 'hosted' else '/horus_xc/login'
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for attempt in range(20):
         try:
-            with urllib.request.urlopen('http://127.0.0.1:18080/horus_xc/login', timeout=3) as response:
-                if response.status == 200:
+            with client.open('http://127.0.0.1:18080' + path, timeout=3) as response:
+                if response.status == 200 and (mode == 'local' or json.loads(response.read(4097)) == {
+                        'service': 'horus-main', 'management': 'hosted', 'status': 'ok'}):
                     return
         except Exception:
             pass
         time.sleep(1)
-    raise RuntimeError('MAIN login health check failed')
+    raise RuntimeError('MAIN readiness check failed')
 
 
 def restart():
@@ -223,6 +247,11 @@ def apply_update(candidate, current):
         raise ValueError('MAIN update must be newer than installed')
     manifest = json.loads(get(candidate['assets'][MANIFEST], binary=True))
     files = validate_manifest(manifest, candidate['version'], current)
+    # A legacy code update may contain GUI pages; a headless MAIN keeps them absent.
+    if headless(ROOT):
+        files = {name: digest for name, digest in files.items() if main_file(name)}
+        if not files:
+            raise ValueError('No MAIN business files in update')
     backup = STATE / 'backups' / (str(time.time_ns()) + '-' + current)
     backup.mkdir(parents=True, mode=0o700)
     old = {}

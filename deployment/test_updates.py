@@ -11,6 +11,53 @@ import update_worker as worker
 
 
 class UpdateTests(unittest.TestCase):
+    def test_hosted_health_requires_local_readiness_and_never_the_gui(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            state = root / '.runtime-state/main'
+            state.mkdir(parents=True)
+            (state / 'management.json').write_text('{"mode":"hosted"}')
+            class Response(io.BytesIO):
+                status = 200
+            seen = []
+            class Client:
+                def open(self, url, timeout):
+                    seen.append(url)
+                    return Response(b'{"service":"horus-main","management":"hosted","status":"ok"}')
+            with patch.object(worker, 'ROOT', root), patch.object(worker.urllib.request, 'build_opener', return_value=Client()):
+                worker.health()
+            self.assertEqual(seen, ['http://127.0.0.1:18080/.well-known/horus-main'])
+            class WrongClient:
+                def open(self, *args, **kwargs):
+                    return Response(b'{"service":"unrelated","status":"ok"}')
+            with patch.object(worker, 'ROOT', root), patch.object(worker.urllib.request, 'build_opener', return_value=WrongClient()), patch.object(worker.time, 'sleep'):
+                with self.assertRaisesRegex(RuntimeError, 'readiness'):
+                    worker.health()
+
+    def test_headless_update_cannot_reintroduce_graphical_controllers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            install, state = root / 'install', root / 'state'
+            install.mkdir(); state.mkdir()
+            (install / 'release.json').write_text('{"management_profile":"hosted-full"}')
+            business = 'panel/src/Core/example.php'
+            graphical = 'panel/src/Public/Controllers/Admin/TestController.php'
+            entries = [(name, b'<?php echo "new";', tarfile.REGTYPE) for name in [business, graphical]]
+            payload = self.archive(root, entries)
+            manifest = self.manifest()
+            manifest['sha256'] = hashlib.sha256(payload.read_bytes()).hexdigest()
+            manifest['files'][graphical] = manifest['files'][business]
+            candidate = {'version': manifest['version'], 'assets': {worker.MANIFEST: 'manifest', worker.PAYLOAD: 'payload'}}
+            def download(url, *args, **kwargs):
+                return json.dumps(manifest).encode() if url == 'manifest' else payload.read_bytes()
+            with patch.object(worker, 'ROOT', install), patch.object(worker, 'STATE', state), patch.object(worker, 'get', side_effect=download), patch.object(worker, 'panel_user', contextlib.nullcontext), patch.object(worker.subprocess, 'run'), patch.object(worker, 'stop_web'), patch.object(worker, 'restart'), patch.object(worker, 'health'):
+                worker.apply_update(candidate, 'v0.1.0-lab.4')
+                self.assertTrue((install / business).is_file())
+                self.assertFalse((install / graphical).exists())
+                manifest['management_profile'] = 'local'
+                with self.assertRaisesRegex(ValueError, 'profile'):
+                    worker.validate_manifest(manifest, manifest['version'], 'v0.1.0-lab.4')
+
     def test_main_same_or_older_release_is_refused_before_download(self):
         for tag in ['v0.1.0-lab.4', 'v0.1.0-lab.3']:
             with patch.object(worker, 'get', side_effect=AssertionError('Must not download')):

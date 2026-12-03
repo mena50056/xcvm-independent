@@ -1,8 +1,12 @@
 # فريش MAIN واللود
 
-حزمة التنصيب الذاتي الخاصة المرشحة هي `v0.1.0-lab.13`. تُبنى وتُختبر قبل
+حزمة التنصيب الذاتي الخاصة المرشحة هي `v0.1.0-lab.14`. تُبنى وتُختبر قبل
 تحديث كتالوج مركز إعداد العميل. رفع المصدر إلى GitHub لا ينشر إصدارًا عامًا،
 ولا يغيّر الوسم العام الثابت `installer-public-v13` أو الأصول المنشورة سابقًا.
+
+لبناء MAIN واللود والواجهة وتحديثاتها من نفس الكود والتحقق من توافقها، راجع
+[دليل الحزمة الموحدة](UNIFIED_RELEASE.md). يُنتج البناء كتالوجًا خاصًا للاختبار
+ولا يفعّله تلقائيًا على العملاء.
 
 ## المنصة والتحقق
 
@@ -61,7 +65,7 @@ python3 -c 'import subprocess,sys,urllib.request; u="https://raw.githubuserconte
 الوكيل. تُراجع الحزمة المدمجة وبصمتها مع MAIN قبل تنصيب أي لود جديد.
 
 ```sh
-python3 install.py --role main --tag v0.1.0-lab.13 \
+python3 install.py --role main --tag v0.1.0-lab.14 \
   --server-ip MAIN_IP --package-file xcvm-independent-main-linux-amd64.tar.gz \
   --checksum-file SHA256SUMS
 ```

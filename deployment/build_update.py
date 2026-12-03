@@ -7,6 +7,8 @@ import pathlib
 import subprocess
 import tarfile
 from update_worker import allowed, version, REPOSITORY, MANIFEST, PAYLOAD
+from build import release_archive
+from update_worker import main_file
 
 
 def main():
@@ -16,6 +18,7 @@ def main():
     parser.add_argument('--version', required=True)
     parser.add_argument('--from-version', action='append', required=True)
     parser.add_argument('--vendor-isolation', action='store_true')
+    parser.add_argument('--management-profile', choices=['local', 'hosted-full'])
     args = parser.parse_args()
     version(args.version)
     for current in args.from_version:
@@ -24,10 +27,12 @@ def main():
     # Only tracked files from the reviewable source checkout enter the package.
     tracked = subprocess.check_output(['git', '-C', str(args.source), 'ls-files', '-z']).decode().split('\0')
     files = sorted(name for name in tracked if allowed(name))
+    if args.management_profile == 'hosted-full':
+        files = [name for name in files if main_file(name)]
     args.output.mkdir(parents=True, exist_ok=True)
     hashes = {}
     payload = args.output / PAYLOAD
-    with tarfile.open(payload, 'w:gz') as archive:
+    with release_archive(payload) as archive:
         for name in files:
             data = (args.source / name).read_bytes()
             hashes[name] = hashlib.sha256(data).hexdigest()
@@ -40,6 +45,8 @@ def main():
                 'sha256': hashlib.sha256(payload.read_bytes()).hexdigest(), 'files': hashes}
     if args.vendor_isolation:
         manifest['vendor_isolation'] = True
+    if args.management_profile is not None:
+        manifest['management_profile'] = args.management_profile
     (args.output / MANIFEST).write_text(json.dumps(manifest, indent=2) + '\n')
     print('Built', args.version, len(files), 'files;', payload.stat().st_size, 'bytes')
 

@@ -7,6 +7,7 @@ import pathlib
 import tarfile
 import node_update as node
 import update_worker as common
+from build import release_archive
 
 
 def main():
@@ -29,7 +30,7 @@ def main():
             if content[:4]!=b'\x7fELF':raise ValueError('Expected Linux native binary')
             files[name]=content
     payload=args.output/(node.POLICY_PAYLOAD if args.vendor_isolation else node.PAYLOAD)
-    with tarfile.open(payload,'w:gz') as archive:
+    with release_archive(payload) as archive:
         for name,content in files.items():
             member=tarfile.TarInfo(name);member.mode=0o755;member.size=len(content)
             archive.addfile(member,io.BytesIO(content))

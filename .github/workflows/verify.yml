@@ -167,6 +167,7 @@ jobs:
       - run: python3 deployment/test_packaging.py
       - run: python3 deployment/test_bootstrap.py
       - run: python3 deployment/test_fresh_install.py
+      - run: python3 deployment/test_suite.py
       - run: python3 deployment/test_migration_runtime.py
       - run: python3 deployment/test_node_main_readiness.py
       - run: python3 deployment/test_service_units.py

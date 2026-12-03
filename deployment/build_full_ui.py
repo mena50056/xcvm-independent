@@ -18,7 +18,7 @@ def sources():
         yield name,ROOT/name
     yield 'LICENSE',ROOT/'LICENSE' if (ROOT/'LICENSE').is_file() else ROOT/'panel/LICENSE'
     yield 'hosted-ui/MIGRATION.md',ROOT/'hosted-ui/MIGRATION.md'
-def build(output,php='php'):
+def build(output,php='php',release=None):
     output=pathlib.Path(output)
     if output.exists():raise ValueError('Use a new output archive')
     files=list(sources());manifest={}
@@ -31,7 +31,9 @@ def build(output,php='php'):
             with output.open('xb') as raw,gzip.GzipFile(filename='',fileobj=raw,mode='wb',mtime=0) as gz,tarfile.open(fileobj=gz,mode='w') as archive:
                 for name,file in files:
                     data=file.read_bytes();manifest[name]=hashlib.sha256(data).hexdigest();item=tarfile.TarInfo(name);item.size=len(data);item.mode=0o644;item.mtime=0;archive.addfile(item,io.BytesIO(data))
-                data=json.dumps({'schema':1,'role':'original-gui-php','main_html_relay':False,'backups_stored_on':'MAIN','source_sha256':manifest},sort_keys=True).encode();item=tarfile.TarInfo('full-ui-source.json');item.size=len(data);item.mode=0o644;archive.addfile(item,io.BytesIO(data))
+                metadata={'schema':1,'role':'original-gui-php','main_html_relay':False,'backups_stored_on':'MAIN','source_sha256':manifest}
+                if release is not None:metadata['release']=release
+                data=json.dumps(metadata,sort_keys=True).encode();item=tarfile.TarInfo('full-ui-source.json');item.size=len(data);item.mode=0o644;archive.addfile(item,io.BytesIO(data))
         except BaseException:
             output.unlink(missing_ok=True);raise
     print('Original GUI archive SHA256: '+hashlib.sha256(output.read_bytes()).hexdigest())
