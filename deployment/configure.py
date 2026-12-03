@@ -127,7 +127,8 @@ if role == 'main':
         mode=ROOT/'.runtime-state/main/management.json'
         write(mode,json.dumps({'mode':'hosted','ui_origin':ui_origin(options.get('ui_origin'))}),0o600)
         shutil.chown(mode,'xcvm_lab','xcvm_lab')
-    unit('xcvm-independent-monitor', f'{php} {ROOT}/runtime/monitor.php')
+    unit('xcvm-independent-monitor', f'{php} {ROOT}/runtime/monitor.php',
+         after='mariadb.service redis-server.service', restart='always')
     from setup_backups import write_units
     write_units(ROOT, '/etc/systemd/system')
     from setup_connections import write_units as write_connection_units
@@ -145,7 +146,8 @@ if role == 'main':
     unit('xcvm-independent-signals', f'{php} {SRC}/console.php signals',
          'mariadb.service redis-server.service nginx.service xcvm-independent-lab.service',
          restart='always')
-    unit('xcvm-independent-fanout-sync', f'{php} {SRC}/console.php fanout_sync')
+    unit('xcvm-independent-fanout-sync', f'{php} {SRC}/console.php fanout_sync',
+         after='mariadb.service redis-server.service xcvm-independent-fanout.service', restart='always')
     write(ROOT / 'deployment/maintenance.sh', f'''#!/bin/sh
 set -eu
 export XCVM_LAB_STATE={ROOT}/.runtime-state/main PHPRC={ROOT}/php.ini PHP_INI_SCAN_DIR=

@@ -1,6 +1,6 @@
 {
   "deployment/trusted-node.py": "4560485f9e6c00598dd557f62f4230a528d156632acd8dc855bfc46ff10a95a7",
-  "deployment/configure.py": "df9e47b5fbba2ba8fab41dc0ba5c7b58876019da3b0cb6cfa9f8852743755aed",
+  "deployment/configure.py": "fd45dddc9e615541da09509e4ce624c10c84070560cc156223469cce844f7e21",
   "deployment/fetch_release.py": "c9f52e0201cf051f55be8ee7b3bebe1834a604f1f4c6297f45f3bebbf1bac9e3",
   "deployment/install.py": "9dbf03dcd1dc1e1a7142eeacca9b9a0bb99473fae6def2eadd4a93234e3d393a",
   "deployment/migration_runtime.py": "1eb4f8eff9e3d0a9bfed0969ba6e634cf1c85b74b2117c9db878520c338c29ef",
