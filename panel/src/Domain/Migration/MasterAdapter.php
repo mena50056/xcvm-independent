@@ -31,7 +31,8 @@ final class MasterAdapter {
         }finally{umask($mask);}
     }
     private function query(string $sql,array $args=[]): \PDOStatement {$q=$this->queries[$sql]??=$this->db->prepare($sql);$q->execute($args);return $q;}
-    private static function id(mixed $v): string {if(!is_int($v)&&!is_string($v)||!preg_match('/^[1-9][0-9]{0,18}$/D',(string)$v))throw new \RuntimeException('MIGRATION_SOURCE_ID');return (string)$v;}
+    private static function id(mixed $v): string {if(!is_int($v)&&!is_string($v)||!preg_match('/^[1-9][0-9]{0,19}$/D',(string)$v))throw new \RuntimeException('MIGRATION_SOURCE_ID');return (string)$v;}
+    private static function compareIds(string $a,string $b): int {return (strlen($a)<=>strlen($b))?:strcmp($a,$b);}
     private function count(string $key,int $n=1): void {$this->counts[$key]=($this->counts[$key]??0)+$n;}
     private function issue(string $code,string $source,mixed $id,bool $blocking=true): void {
         $key=$code.':'.($blocking?'block':'notice');$this->issues[$key]??=['code'=>$code,'blocking'=>$blocking,'count'=>0];$this->issues[$key]['count']++;
@@ -97,7 +98,11 @@ final class MasterAdapter {
         foreach($this->source->rows('series_episodes') as $n=>$raw){$this->checkpoint();try{$id=self::id($raw['id']??null);$stream=self::id($raw['stream_id']??null);$type=$this->query('SELECT type,episode_num FROM content WHERE id=?',[$stream])->fetch(\PDO::FETCH_ASSOC);if(!$type||(int)$type['type']!==5){$this->issue('missing_episode_stream','series_episodes',$id);continue;}$series=$this->series($raw['series_id']??null,'series_episodes',$id);$row=$this->project('series_episodes','streams_episodes',$raw);$row['series_id']=$series;$episode=$raw['episode_num']??$type['episode_num'];if($episode===null&&$this->options['episode_numbers']==='sort')$episode=$raw['sort']??null;if(!is_scalar($episode)||!preg_match('/^[1-9][0-9]{0,5}$/D',(string)$episode)){$this->issue('episode_number_missing','series_episodes',$id);$episode=null;}$row['episode_num']=$episode;$this->emit('streams_episodes',$id,$row);}catch(\Throwable){$this->issue('invalid_episode','series_episodes',$raw['id']??$n);}}
         foreach($this->source->rows('bouquets') as $n=>$raw){$this->checkpoint();try{$this->emit('bouquets',self::id($raw['id']??null),$this->project('bouquets','bouquets',$raw));}catch(\Throwable){$this->issue('invalid_bouquet','bouquets',$raw['id']??$n);}}
     }
-    private static function timestamp(mixed $v): int {if(is_int($v)||is_string($v)&&ctype_digit($v))return max(0,(int)$v);return is_string($v)?max(0,(int)strtotime($v)):0;}
+    private static function timestamp(mixed $v): int {
+        if(is_int($v)||is_string($v)&&ctype_digit($v))return max(0,(int)$v);
+        if(!is_string($v)||!preg_match('/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?$/D',$v))return 0;
+        try{return max(0,(new \DateTimeImmutable($v,new \DateTimeZone('UTC')))->getTimestamp());}catch(\Exception){return 0;}
+    }
     private function signature(string $source,array $row): string {
         $out=[];foreach(['active','user_id','username','password','start_date','expire_date','admin_enabled','enabled','owner','created_by','pool_id','package_id','package_source','bouquet','max_connections','is_trial','forced_country','protocol','mac','serial'] as $key){$v=$row[$key]??'';if(is_array($v))throw new \RuntimeException('MIGRATION_BINARY_VALUE');$out[$key]=(string)$v;}
         $pool=$this->raw($source==='code_active'?'pools_active':'pool_grand',$row['pool_id']??0)??[];foreach(['duration','duration_unit','max_connections','bouquets','pack_id','package_source','stream_output_format'] as $field)$out['pool_'.$field]=$pool[$field]??null;return hash('sha256',json_encode($out,JSON_THROW_ON_ERROR));
@@ -123,7 +128,7 @@ final class MasterAdapter {
         $this->db->beginTransaction();foreach(['code_active','code_grand'] as $source)foreach($this->source->rows($source) as $n=>$raw){$this->checkpoint();$this->count('source_codes');try{$id=self::id($raw['id']??null);$clean=strtoupper(trim((string)($raw['code']??'')));if(!preg_match('/^[A-Z0-9]{6,50}$/D',$clean)){$this->issue('invalid_code',$source,$id);continue;}$identity=hash_hmac('sha256',$clean,$this->secret);$this->query('INSERT INTO codes VALUES(?,?,?,?)',[$identity,$source,$id,json_encode($raw,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);}catch(\Throwable){$this->issue('invalid_code',$source,$raw['id']??$n);}}$this->db->commit();$this->db->beginTransaction();$cursor=$this->db->query('SELECT DISTINCT identity FROM codes ORDER BY identity');
         while(($identity=$cursor->fetchColumn())!==false){$this->checkpoint();$query=$this->query('SELECT source,id,body FROM codes WHERE identity=?',[$identity]);$chosen=null;$signature=null;$different=false;$n=0;$preferred=$this->options['code_conflicts'];
             while($r=$query->fetch(\PDO::FETCH_ASSOC)){$n++;$r['row']=json_decode($r['body'],true,32,JSON_THROW_ON_ERROR);$sig=$this->signature($r['source'],$r['row']);if($signature!==null&&$signature!==$sig)$different=true;$signature??=$sig;$r['time']=self::timestamp($r['row']['updated_at']??0);
-                if($chosen===null||(($r['source']===$preferred?0:1)<=>($chosen['source']===$preferred?0:1))<0||($r['source']===$preferred)===($chosen['source']===$preferred)&&($r['time']>$chosen['time']||$r['time']===$chosen['time']&&(int)$r['id']>(int)$chosen['id']))$chosen=$r;
+                if($chosen===null||(($r['source']===$preferred?0:1)<=>($chosen['source']===$preferred?0:1))<0||($r['source']===$preferred)===($chosen['source']===$preferred)&&($r['time']>$chosen['time']||$r['time']===$chosen['time']&&self::compareIds($r['id'],$chosen['id'])>0))$chosen=$r;
             }
             if($different){$this->count('code_conflicts');$this->issue('code_conflict',$chosen['source'],$chosen['id'],$preferred==='block');}$this->count('deduplicated_code_rows',$n-1);$this->count('unique_codes');
             try{$this->code($chosen['source'],$chosen['row'],$identity);}catch(\Throwable $e){if($e instanceof \PDOException)throw $e;$this->issue('invalid_code_configuration',$chosen['source'],$chosen['id']);}
