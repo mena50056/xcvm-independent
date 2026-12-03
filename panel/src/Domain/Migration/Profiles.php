@@ -19,11 +19,13 @@ final class Profiles {
         'tickets'=>['member_id'=>['users','one'],'user_id'=>['users','one']], 'tickets_replies'=>['ticket_id'=>['tickets','one'],'user_id'=>['users','one']],
     ];
     public static function detect(array $inventory): string {
-        $tables=array_column($inventory,'columns','name');if(isset($tables['reg_users'])||isset($tables['streaming_servers'])||isset($tables['member_groups']))return 'xtream';
+        $tables=array_column($inventory,'columns','name');
+        foreach(['code_active','code_grand'] as $name)if(isset($tables[$name])&&!array_diff(['id','code','active','user_id','expire_date'],$tables[$name])&&(isset($tables['pools_active'])||isset($tables['pool_grand']))&&(isset($tables['reg_users'])||isset($tables['member_groups'])))return 'xtream_master';
+        if(isset($tables['reg_users'])||isset($tables['streaming_servers'])||isset($tables['member_groups']))return 'xtream';
         if(isset($tables['cluster_nodes'])||isset($tables['activation_codes']))return 'horus';if(isset($tables['migrations']))return 'xcvm';if(isset($tables['access_codes'])&&isset($tables['lines']))return 'xui';return 'custom';
     }
     public static function target(string $source,string $profile): ?string {
-        if($profile==='xtream'){$aliases=['reg_users'=>'users','members'=>'users','users'=>'lines','stream_categories'=>'streams_categories','categories'=>'streams_categories','series'=>'streams_series','series_episodes'=>'streams_episodes','member_groups'=>'users_groups','groups'=>'users_groups','packages'=>'users_packages','transcoding_profiles'=>'profiles','epg_sources'=>'epg'];if(isset($aliases[$source]))return $aliases[$source];}
+        if(in_array($profile,['xtream','xtream_master'],true)){$aliases=['reg_users'=>'users','members'=>'users','users'=>'lines','stream_categories'=>'streams_categories','categories'=>'streams_categories','series'=>'streams_series','series_episodes'=>'streams_episodes','member_groups'=>'users_groups','groups'=>'users_groups','packages'=>'users_packages','transcoding_profiles'=>'profiles','epg_sources'=>'epg'];if(isset($aliases[$source]))return $aliases[$source];}
         return in_array($source,self::TABLES,true)?$source:null;
     }
     public static function allowedColumn(string $table,string $column): bool {
@@ -32,7 +34,7 @@ final class Profiles {
         return !preg_match('/(?:^|_)(?:pid|nonce|secret|session|token)(?:_|$)|^last_|^now_playing|^time_last_|^keep_alive/',$column);
     }
     public static function automatic(array $inventory,array $schema,string $profile): array {
-        if(!in_array($profile,['xtream','xui','xcvm','horus','custom'],true))throw new \RuntimeException('MIGRATION_PROFILE');$out=[];$used=[];
+        if(!in_array($profile,['xtream','xtream_master','xui','xcvm','horus','custom'],true))throw new \RuntimeException('MIGRATION_PROFILE');$out=[];$used=[];
         foreach($inventory as $table){$target=self::target($table['name'],$profile);if(!$target||!isset($schema[$target])||isset($used[$target])||!$table['rows'])continue;$columns=[];
             foreach($schema[$target]['columns'] as $name=>$definition){if(!self::allowedColumn($target,$name))continue;$candidates=[$name];if($name===$schema[$target]['primary'])$candidates=[$name,'id'];$candidates=array_merge($candidates,match($name){'movie_properties'=>['movie_propeties'],'release_date'=>['releasedate'],'is_mag'=>['can_gen_mag'],'is_e2'=>['can_gen_e2'],default=>[]});foreach($candidates as $candidate)if(in_array($candidate,$table['columns'],true)){$columns[$name]=$candidate;break;}}
             if(!isset($columns[$schema[$target]['primary']]))continue;$out[$table['name']]=['target'=>$target,'columns'=>$columns];$used[$target]=true;

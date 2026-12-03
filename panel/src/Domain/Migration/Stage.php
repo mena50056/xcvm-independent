@@ -16,6 +16,7 @@ final class Stage {
         }finally{umask($mask);}
     }
     public static function identifier(string $name): string {if(!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/D',$name))throw new \RuntimeException('MIGRATION_IDENTIFIER');return strtolower($name);}
+    public function path(): string {return $this->file;}
     public function table(string $name,array $columns): void {
         $name=self::identifier($name);if(!$columns||count($columns)>1024)throw new \RuntimeException('MIGRATION_COLUMNS');$columns=array_map(self::identifier(...),$columns);if(count($columns)!==count(array_unique($columns)))throw new \RuntimeException('MIGRATION_COLUMNS');
         $q=$this->db->prepare('SELECT columns_json FROM source_tables WHERE name=?');$q->execute([$name]);$old=$q->fetchColumn();$json=json_encode($columns,JSON_THROW_ON_ERROR);

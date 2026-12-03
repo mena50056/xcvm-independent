@@ -1,6 +1,8 @@
 """Disposable private-socket MariaDB; never connects to a system/customer service."""
 import pathlib,tempfile,subprocess,os,pwd,time,json,shutil,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+master_only=sys.argv[1:]==['--master-only']
+if sys.argv[1:] and not master_only:raise RuntimeError('Unknown test selection')
 with tempfile.TemporaryDirectory(prefix='horus-migration-mysql-') as temp:
     work=pathlib.Path(temp);work.chmod(0o700);data=work/'data';sock=work/'mysql.sock';user=pwd.getpwuid(os.geteuid()).pw_name
     with (work/'install.log').open('wb') as log:subprocess.run(['mariadb-install-db','--no-defaults','--datadir='+str(data),'--user='+user,'--auth-root-authentication-method=normal','--skip-test-db'],stdout=log,stderr=log,check=True,timeout=60)
@@ -12,13 +14,20 @@ with tempfile.TemporaryDirectory(prefix='horus-migration-mysql-') as temp:
             if sock.exists() and subprocess.run(client+['-e','SELECT 1'],capture_output=True).returncode==0:break
             time.sleep(.1)
         else:raise RuntimeError('Disposable database readiness timeout')
-        for profile in ['horus','xcvm','xui','xtream']:
+        for profile in ([] if master_only else ['horus','xcvm','xui','xtream']):
             name='migration_qa_'+profile;subprocess.run(client+['-e','CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4'],check=True,capture_output=True)
             with (ROOT/'panel/src/bin/install/database.sql').open('rb') as schema:subprocess.run(client+[name],stdin=schema,check=True,capture_output=True,timeout=30)
             env=dict(os.environ,HORUS_MIGRATION_TEST_SOCKET=str(sock),HORUS_MIGRATION_TEST_DATABASE=name)
             result=subprocess.run(['php',str(ROOT/'tests/migration-conversion.php'),profile],env=env,text=True,capture_output=True,timeout=60)
             if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('Conversion test failed: '+profile)
             print('PASS real MariaDB conversion: '+profile,flush=True)
+        name='migration_qa_master';subprocess.run(client+['-e','CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4'],check=True,capture_output=True)
+        with (ROOT/'panel/src/bin/install/database.sql').open('rb') as schema:subprocess.run(client+[name],stdin=schema,check=True,capture_output=True,timeout=30)
+        master_env=dict(os.environ,HORUS_MIGRATION_TEST_SOCKET=str(sock),HORUS_MIGRATION_TEST_DATABASE=name)
+        master=subprocess.run(['php',str(ROOT/'tests/migration-master.php')],env=master_env,text=True,capture_output=True,timeout=120)
+        if master.returncode:print(master.stdout+'\n'+master.stderr,flush=True);raise RuntimeError('Master conversion test failed')
+        print(master.stdout,flush=True)
+        if master_only:sys.exit(0)
         result=subprocess.run(['php',str(ROOT/'tests/migration-center.php')],env=env,text=True,capture_output=True,timeout=60)
         if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('MAIN-local coordinator test failed')
         print(result.stdout,flush=True)

@@ -15,7 +15,9 @@ final class Conversion {
     private function external(array $links): array {
         if(count($links)>count(Profiles::TABLES))throw new \RuntimeException('MIGRATION_LINKS');$out=[];foreach($links as $table=>$ids){if(!in_array($table,Profiles::TABLES,true)||!is_array($ids)||count($ids)>1000)throw new \RuntimeException('MIGRATION_LINKS');foreach($ids as $old=>$new){$old=self::key((string)$old);if(!is_int($new)||$new<1||!$this->target->exists($table,$new))throw new \RuntimeException('MIGRATION_LINKS');$out[$table][$old]=$new;}}return $out;
     }
-    public function prepare(string $profile,array $mapping,array $links=[],?\Closure $progress=null): array {
+    public function prepare(string $profile,array $mapping,array $links=[],?\Closure $progress=null,array $masterOptions=[]): array {
+        if($profile==='xtream_master')return $this->prepareMaster($mapping,$links,$progress,$masterOptions);
+        if($masterOptions)throw new \RuntimeException('MIGRATION_MASTER_POLICY');
         if(!in_array($profile,['horus','xcvm','xui','xtream','custom'],true)||!$mapping||count($mapping)>count(Profiles::TABLES))throw new \RuntimeException('MIGRATION_MAPPING');$schema=$this->target->schema();$inventory=array_column($this->source->inventory(),null,'name');$links=$this->external($links);$used=[];$tables=[];$errors=[];$missing=[];$streamTypes=[];
         foreach($mapping as $source=>$map){$source=Stage::identifier($source);$target=$map['target']??'';$columns=$map['columns']??[];if(!isset($inventory[$source],$schema[$target])||!is_array($columns)||count($columns)>1024||!in_array($target,Profiles::TABLES,true)||isset($used[$target]))throw new \RuntimeException('MIGRATION_MAPPING');$used[$target]=true;$pk=$schema[$target]['primary'];
             foreach($columns as $field=>$column)if(!isset($schema[$target]['columns'][$field])||!Profiles::allowedColumn($target,$field)||!is_string($column)||!in_array($column,$inventory[$source]['columns'],true))throw new \RuntimeException('MIGRATION_MAPPING_COLUMN');if(!isset($columns[$pk]))throw new \RuntimeException('MIGRATION_SOURCE_ID');
@@ -44,6 +46,15 @@ final class Conversion {
         $messages=[];foreach($errors as $key=>$count){[$table,$code]=explode(':',$key,2);$messages[]=['table'=>$table,'code'=>$code,'count'=>$count];}$omitted=array_values(array_diff(array_keys($inventory),array_keys($mapping)));
         $plan=['profile'=>$profile,'mapping'=>$mapping,'links'=>$links,'tables'=>$tables,'new_rows'=>array_sum(array_column($tables,'new')),'existing_rows'=>array_sum(array_column($tables,'existing')),'omitted_tables'=>$omitted,'errors'=>$messages,'missing_references'=>array_slice(array_values($missing),0,100),'missing_reference_count'=>count($missing),'target_fingerprint'=>$fingerprint,'can_apply'=>!$errors&&!$missing&&array_sum(array_column($tables,'new'))>0,'policy'=>'additive-new-ids'];
         $plan['rows_fingerprint']=$this->rowsFingerprint();$plan['hash']=hash('sha256',json_encode($plan,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));return $plan;
+    }
+    private function prepareMaster(array $mapping,array $links,?\Closure $progress,array $options): array {
+        require_once __DIR__.'/MasterAdapter.php';$schema=$this->target->schema();$inventory=$this->source->inventory();$expected=Profiles::automatic($inventory,$schema,'xtream_master');
+        if($mapping!=$expected)throw new \RuntimeException('MIGRATION_MASTER_MAPPING');
+        $adapter=new MasterAdapter($this->source,$schema,$this->file.'.master-stage',$options,$progress);$normalized=$adapter->normalize();$original=$this->source;
+        try{$this->source=$normalized['stage'];$plan=$this->prepare('horus',Profiles::automatic($this->source->inventory(),$schema,'horus'),$links,$progress);}finally{$this->source=$original;}
+        $plan['profile']='xtream_master';$plan['mapping']=$mapping;$plan['master']=$normalized['report'];$plan['omitted_tables']=$plan['master']['unsupported_tables'];
+        if($plan['master']['blocking_count']){$plan['can_apply']=false;$plan['errors'][]=['table'=>'Master','code'=>'MIGRATION_MASTER_REVIEW','count'=>$plan['master']['blocking_count']];}
+        unset($plan['hash']);$plan['hash']=hash('sha256',json_encode($plan,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));return $plan;
     }
     private function rowsFingerprint(): string {$hash=hash_init('sha256');foreach($this->db->query('SELECT target,old_id,n,body,existing_id FROM converted ORDER BY target,n') as $row)hash_update($hash,json_encode(array_intersect_key($row,array_flip(['target','old_id','n','body','existing_id'])),JSON_THROW_ON_ERROR));return hash_final($hash);}
     private function resolve(string $table,mixed $old,array $links): ?int {

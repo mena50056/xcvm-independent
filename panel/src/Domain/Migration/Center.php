@@ -19,7 +19,7 @@ final class Center {
     }
     public function request(string $scope,string $operation,array $data=[]): array {
         JobStore::scope($scope);
-        if($operation==='features')return ['version'=>1,'profiles'=>['xtream','xui','xcvm','horus','custom'],'formats'=>['sql','sql.gz','zip-sql','horus-encrypted'],'max_bytes'=>SourceArchive::MAX_UPLOAD,'chunk_bytes'=>524288,'policy'=>'additive-new-ids'];
+        if($operation==='features')return ['version'=>1,'profiles'=>['xtream','xtream_master','xui','xcvm','horus','custom'],'formats'=>['sql','sql.gz','zip-sql','horus-encrypted'],'max_bytes'=>SourceArchive::MAX_UPLOAD,'chunk_bytes'=>524288,'policy'=>'additive-new-ids'];
         if($operation==='list')return ['jobs'=>array_map(static fn($j)=>JobStore::public($j,false),$this->store->list($scope))];
         if($operation==='create'){if(!is_int($data['size']??null))throw new \RuntimeException('MIGRATION_REQUEST');return JobStore::public($this->store->create($scope,self::text($data,'name'),$data['size']));}
         $id=JobStore::id(self::text($data,'id'));$job=$this->store->read($scope,$id);
@@ -34,8 +34,8 @@ final class Center {
                 $secret=self::text($data,'passphrase',1024);$input=['encoding'=>$encoding];if($secret!=='')$input['passphrase']=$this->store->secret($secret);unset($job['analysis'],$job['plan'],$job['result']);return $this->queue($job,'analyze',$input);
             }
             if($operation==='plan'){
-                if(!isset($job['analysis'])||!in_array($job['state'],['review','planned','failed'],true))throw new \RuntimeException('MIGRATION_PLAN_REQUIRED');$profile=self::text($data,'profile');if(!in_array($profile,['xtream','xui','xcvm','horus','custom'],true))throw new \RuntimeException('MIGRATION_PROFILE');
-                $mapping=$data['mapping']??null;$links=$data['links']??[];if($mapping!==null&&!is_array($mapping)||!is_array($links))throw new \RuntimeException('MIGRATION_MAPPING');unset($job['plan']);return $this->queue($job,'plan',['profile'=>$profile,'mapping'=>$mapping,'links'=>$links]);
+                if(!isset($job['analysis'])||!in_array($job['state'],['review','planned','failed'],true))throw new \RuntimeException('MIGRATION_PLAN_REQUIRED');$profile=self::text($data,'profile');if(!in_array($profile,['xtream','xtream_master','xui','xcvm','horus','custom'],true))throw new \RuntimeException('MIGRATION_PROFILE');
+                $options=$data['master_options']??[];if(!is_array($options)||$profile!=='xtream_master'&&$options)throw new \RuntimeException('MIGRATION_MASTER_POLICY');if($profile==='xtream_master'){require_once __DIR__.'/MasterAdapter.php';$options=MasterAdapter::policies($options);}$mapping=$data['mapping']??null;$links=$data['links']??[];if($mapping!==null&&!is_array($mapping)||!is_array($links))throw new \RuntimeException('MIGRATION_MAPPING');unset($job['plan']);return $this->queue($job,'plan',['profile'=>$profile,'mapping'=>$mapping,'links'=>$links,'master_options'=>$options]);
             }
             if($operation==='apply'){
                 if(!in_array($job['state'],['planned','failed','succeeded'],true)||empty($job['plan']['can_apply'])||!hash_equals($job['plan']['hash'],self::text($data,'hash',64))||self::text($data,'confirmation')!=='IMPORT '.$job['id'])throw new \RuntimeException('MIGRATION_CONFIRMATION');
@@ -67,7 +67,7 @@ final class Center {
             $progress=function(array $counts)use(&$job,&$last){if(time()-$last<1)return;$last=time();$job['progress']=$counts;$this->store->save($job);};$applyLock=null;
             try{
                 if($action==='analyze'){
-                    self::clear($dir,['source.sql','stage.sqlite','stage.sqlite-wal','stage.sqlite-shm','converted.sqlite','converted.sqlite-wal','converted.sqlite-shm']);
+                    self::clear($dir,['source.sql','stage.sqlite','stage.sqlite-wal','stage.sqlite-shm','converted.sqlite','converted.sqlite-wal','converted.sqlite-shm','converted.sqlite.master-stage','converted.sqlite.master-stage-wal','converted.sqlite.master-stage-shm','converted.sqlite.master-stage.index','converted.sqlite.master-stage.index-wal','converted.sqlite.master-stage.index-shm']);
                     if(!hash_equals($job['sha256'],hash_file('sha256',$dir.'/upload.bin')))throw new \RuntimeException('MIGRATION_UPLOAD_MISMATCH');
                     $input=$job['input'];$secret=isset($input['passphrase'])?$this->store->open($input['passphrase']):'';$archive=SourceArchive::prepare($dir.'/upload.bin',$dir.'/source.sql',$secret);if($secret!=='')sodium_memzero($secret);
                     $stage=new Stage($dir.'/stage.sqlite');$counts=(new SqlDumpReader($input['encoding']))->read($dir.'/source.sql',$stage,$progress);$inventory=$stage->inventory();$target=($this->target)();$schema=$target->schema();$profile=Profiles::detect($inventory);$safe=[];
@@ -75,7 +75,7 @@ final class Center {
                     $job['analysis']=['inventory'=>$inventory,'detected'=>$profile,'mapping'=>Profiles::automatic($inventory,$schema,$profile),'targets'=>$safe,'counts'=>$counts];$job['format']=$archive['format'];$job['profile']=$profile;$job['state']='review';
                 }elseif($action==='plan'){
                     self::clear($dir,['converted.sqlite','converted.sqlite-wal','converted.sqlite-shm']);$stage=new Stage($dir.'/stage.sqlite');$target=($this->target)();$input=$job['input'];$profile=$input['profile'];$mapping=$input['mapping']??Profiles::automatic($stage->inventory(),$target->schema(),$profile);
-                    $job['plan']=(new Conversion($stage,$target,$dir.'/converted.sqlite'))->prepare($profile,$mapping,$input['links'],$progress);$job['profile']=$profile;$job['state']='planned';
+                    $job['plan']=(new Conversion($stage,$target,$dir.'/converted.sqlite'))->prepare($profile,$mapping,$input['links'],$progress,$input['master_options']??[]);$job['profile']=$profile;$job['state']='planned';
                 }elseif($action==='apply'){
                     $applyLock=$this->applyLock?->__invoke();if($this->applyLock&&!is_resource($applyLock))throw new \RuntimeException('MIGRATION_BACKUP_BUSY');
                     $stage=new Stage($dir.'/stage.sqlite');$target=($this->target)();$receipt=hash('sha256',$job['scope'].':'.$job['id']);$job['result']=(new Conversion($stage,$target,$dir.'/converted.sqlite'))->apply($receipt,$job['plan'],$this->backup,$progress);$job['state']='succeeded';
