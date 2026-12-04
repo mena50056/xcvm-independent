@@ -131,15 +131,34 @@ def main():
             manifest['files']['runtime/router.php']=hashlib.sha256(content).hexdigest()
             def get(url, *args, **kwargs):
                 return json.dumps(manifest).encode() if url == 'manifest' else payload.read_bytes()
+            extract=worker.extract_checked
+            checked_staging=[]
+            def private_extract(*args):
+                extract(*args)
+                directory=args[2];staged=directory/name
+                assert directory.parent.stat().st_mode&0o777==0o700
+                assert directory.stat().st_mode&0o777==0o700
+                assert staged.stat().st_mode&0o777==0o600
+                assert staged.read_bytes()==content
+                # Reproduce the original failure with the real application user.
+                denied=subprocess.run(['runuser','-u','xcvm_lab','--',str(binary),'-n','-l',str(staged)],capture_output=True)
+                assert denied.returncode!=0,'The regression fixture must be unreadable to the application account'
+                checked_staging.append(directory)
             with patch.object(worker, 'ROOT', root), patch.object(worker, 'STATE', state), \
-                 patch.object(worker, 'get', side_effect=get), patch.object(worker, 'stop_web'), patch.object(worker, 'restart'), patch.object(worker, 'health'):
-                worker.apply_update(candidate, 'v0.1.0-lab.4')
+                 patch.object(worker, 'get', side_effect=get), patch.object(worker, 'extract_checked',side_effect=private_extract), patch.object(worker, 'stop_web'), patch.object(worker, 'restart'), patch.object(worker, 'health'):
+                state.chmod(0o700)
+                previous_mask=os.umask(0o077)
+                try:worker.apply_update(candidate, 'v0.1.0-lab.4')
+                finally:os.umask(previous_mask)
+                assert checked_staging
                 assert target.read_bytes() == content
                 assert target.stat().st_uid == account.pw_uid
                 assert runtime.read_bytes()==content and runtime.stat().st_uid==0
                 assert secret.read_bytes() == b'private configuration' and secret.stat().st_uid == 0
+                assert state.stat().st_mode&0o777==0o700
                 assert os.geteuid() == 0
-            print('PASS: real PHP lint, unprivileged installation writes and preserved private configuration')
+            state.chmod(0o755)
+            print('PASS: real unprivileged PHP stdin lint under umask077/private staging, application writes and preserved private configuration')
             installer_checks(base,root,state,account)
     finally:
         subprocess.run(['userdel', 'xcvm_lab'], check=True)

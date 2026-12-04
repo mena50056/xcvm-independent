@@ -442,9 +442,10 @@ def apply_update(candidate, current):
             changed[name] = expected
             if name.endswith('.php'):
                 # PHP is installation-owned: never execute it with root privileges.
-                stage.chmod(0o755)
-                subprocess.run(['runuser', '-u', 'xcvm_lab', '--', str(ROOT / 'panel/src/bin/php/bin/php'), '-n', '-l', str(stage / 'files' / name)],
-                               check=True, stdout=subprocess.DEVNULL, timeout=30)
+                # Send verified bytes over stdin: staging stays root-private even
+                # when the maintenance worker uses umask 077 or a private STATE.
+                subprocess.run(['runuser', '-u', 'xcvm_lab', '--', str(ROOT / 'panel/src/bin/php/bin/php'), '-n', '-l'],
+                               input=(stage / 'files' / name).read_bytes(), check=True, stdout=subprocess.DEVNULL, timeout=30)
             old[name] = target.exists()
             if target.exists():
                 saved = backup / name
