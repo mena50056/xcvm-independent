@@ -28,6 +28,27 @@ def digest(path):
     return checksum.hexdigest()
 
 
+def component_json(path, role):
+    """Parse a bounded component document without widening the signed envelope.
+
+    MAIN's existing file-hash map is much larger than the small signed release
+    envelope. Its separate 2MiB artifact limit applies here; NODE remains64KiB.
+    Duplicate keys/non-finite values still fail before signing compatibility.
+    """
+    if role not in ['main_manifest', 'node_manifest']:
+        raise ValueError('Unsupported component manifest role')
+    raw=signed._read(path, signed.ARTIFACTS[role][1])
+    def nonfinite(value):
+        raise ValueError('Non-finite component JSON number')
+    try:
+        document=json.loads(raw.decode('utf-8'),object_pairs_hook=signed._pairs,parse_constant=nonfinite)
+    except (UnicodeError,json.JSONDecodeError,RecursionError) as error:
+        raise ValueError('Invalid component manifest JSON') from error
+    if not isinstance(document,dict):
+        raise ValueError('Component manifest must be an object')
+    return document
+
+
 def public_bytes(private_key):
     der = _command('pkey', '-in', private_key, '-pubout', '-outform', 'DER')
     if len(der) != len(signed.SPKI_PREFIX) + 32 or not der.startswith(signed.SPKI_PREFIX):
@@ -155,7 +176,7 @@ def build(suite, source, output, private_key, sequence, issued_at, expires_at, f
             document['artifacts'][role] = {'file': name, 'sha256': digest(target), 'bytes': target.stat().st_size}
         signed.validate_document(document)
         for role, name in [('main', 'xcvm-independent-update.json'), ('node', 'xcvm-independent-node-update.json')]:
-            update = signed.strict_json((output / name).read_bytes())
+            update = component_json(output / name, role+'_manifest')
             if update.get('version') != document['version'] or update.get('repository') != document['repository'] or set(update.get('from_versions', [])) != set(document['from_versions'][role]):
                 raise ValueError('Signed compatibility does not match component update manifest')
         sign_document(document, private_key, output / signed.MANIFEST, output / signed.SIGNATURE)

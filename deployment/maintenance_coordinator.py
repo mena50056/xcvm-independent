@@ -218,15 +218,42 @@ class Coordinator:
         if result.returncode:
             raise PermissionError('ACCOUNT_OR_SUBSCRIPTION_REVOKED')
 
-    def release(self, rid):
+    def _release_stamps(self,folder,document):
+        paths=[folder/signed.MANIFEST,folder/signed.SIGNATURE,pathlib.Path(self.config['trust'])]
+        paths.extend(folder/value['file'] for value in document['artifacts'].values())
+        result={}
+        for path in paths:
+            path=signed.protected_path(path);info=path.stat()
+            result[str(path)]={name:getattr(info,'st_'+name) for name in ['dev','ino','size','mtime_ns','ctime_ns','mode','uid','gid']}
+        return result
+
+    def release(self, rid, *, use_status_cache=False):
         if not isinstance(rid, str) or not RELEASE.fullmatch(rid):
             raise ValueError('MAINTENANCE_SIGNATURE')
         folder = pathlib.Path(self.config['catalog']) / rid
         document = signed.verify_release(folder / signed.MANIFEST, folder / signed.SIGNATURE, self.config['trust'])
         if signed.release_id(document) != rid:
             raise ValueError('MAINTENANCE_SIGNATURE')
+        # Signature, expiry and independently pinned key/revocation policy are
+        # always checked. This cache saves payload I/O for display refresh only;
+        # run/apply continue through the unconditional full verification below.
+        cache_path=None;stamps=None
+        if use_status_cache:
+            directory=self.state/'release-cache'
+            if not directory.exists():directory.mkdir(mode=0o700,exist_ok=True)
+            signed.protected_path(directory,directory=True);cache_path=directory/(rid+'.json')
+            stamps=self._release_stamps(folder,document)
+            if cache_path.exists() or cache_path.is_symlink():
+                try:cached=load(cache_path)
+                except (ValueError,OSError):cached={}
+                if cached.get('schema')==1 and cached.get('release_id')==rid and cached.get('stamps')==stamps and type(cached.get('checked_at')) is int and 0<cached['checked_at']<=int(time.time())+300:
+                    self._release_checked_at=cached['checked_at'];return folder,document
         for role, value in document['artifacts'].items():
             signed.verify_artifact(document, role, folder / value['file'])
+        self._release_checked_at=int(time.time())
+        if cache_path is not None:
+            if self._release_stamps(folder,document)!=stamps:raise ValueError('MAINTENANCE_SIGNATURE')
+            write(cache_path,{'schema':1,'release_id':rid,'stamps':stamps,'checked_at':self._release_checked_at})
         return folder, document
 
     def targets(self, panel):
@@ -282,7 +309,7 @@ class Coordinator:
             view['current'] = self.public_current(inspected)
             index = load(pathlib.Path(self.config['catalog']) / 'current.json')
             rid = index['release_id']
-            _, doc = self.release(rid)
+            _, doc = self.release(rid,use_status_cache=True)
             compatible = True
             for name, current in inspected.items():
                 role = 'node' if name.startswith('node:') else name
@@ -292,6 +319,7 @@ class Coordinator:
                     compatible = False
             view['release'] = {'id': rid, 'version': doc['version'], 'signed': True, 'compatible': compatible,
                                'source_commit': doc['source_commit'], 'created_at': doc['issued_at'],
+                               'checked_at':self._release_checked_at,
                                'components': [{'role': role, 'version': doc['version']} for role in ['main', 'node', 'gui']]}
             for path in sorted((self.state / 'runs').glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
                 j = load(path)
@@ -403,6 +431,8 @@ class Coordinator:
             if previous.get('request_digest')!=request_digest:
                 raise ValueError('IDEMPOTENCY_CONFLICT')
             if previous['state'] in ['succeeded', 'failed', 'needs_attention']:
+                if previous['state']=='succeeded' and previous.get('error') is not None:
+                    self.job=previous;self.save(error=None,retry_at=0);return self.job
                 return previous
             self.job = previous
         else:
@@ -415,16 +445,19 @@ class Coordinator:
             self.save(state='needs_attention',phase='needs_attention',error='MAINTENANCE_TARGET_CHANGED');return self.job
         self.save(route_digest=routing)
         receipt = self.job.get('main_checkpoint')
+        lease_released=False
         try:
             if self.job.get('phase')=='releasing':
                 targets[0][1].lease(job['id'],False)
-                terminal=self.job['terminal_state'];self.save(state=terminal,phase='completed' if terminal=='succeeded' else 'failed');return self.job
+                lease_released=True
+                terminal=self.job['terminal_state'];self.save(state=terminal,phase='completed' if terminal=='succeeded' else 'failed',error=None if terminal=='succeeded' else self.job.get('terminal_error',self.job.get('error')),retry_at=0);return self.job
             if self.job.get('rollback_required'):
                 self.rollback(targets, receipt)
                 return self.job
             self.reconcile(targets)
             self.authorize(job)
             targets[0][1].lease(job['id'],True)
+            self.save(state='running',error=None,retry_at=0)
             if job['operation'] == 'update':
                 rid = job['release_id']
                 directory, doc = self.release(rid)
@@ -483,7 +516,7 @@ class Coordinator:
                         raise ValueError('MAINTENANCE_FAILED')
                     self.save(completed=self.job['completed'] + [name], inflight=None)
                 write(self.state / 'active' / (job['panel'] + '.json'), {'job_id': None, 'restored_from': checkpoint})
-            self.save(state='succeeded', phase='completed', inflight=None, progress={'completed': len(targets), 'total': len(targets)})
+            self.save(state='succeeded', phase='completed', inflight=None, error=None,retry_at=0,progress={'completed': len(targets), 'total': len(targets)})
         except (ConnectionError, subprocess.TimeoutExpired) as error:
             # Outcome can be uncertain. Resume the exact host job after reconnection;
             # never mark a blind retry successful or roll back another live operation.
@@ -501,9 +534,9 @@ class Coordinator:
             except Exception:
                 self.save(state='needs_attention', phase='needs_attention', rollback=False)
         finally:
-            if self.job.get('state') in ['succeeded','failed']:
+            if self.job.get('state') in ['succeeded','failed'] and not lease_released:
                 try:targets[0][1].lease(job['id'],False)
-                except (ConnectionError,subprocess.TimeoutExpired):self.save(terminal_state=self.job['state'],state='recovering',phase='releasing',retry_at=int(time.time())+15)
+                except (ConnectionError,subprocess.TimeoutExpired) as error:self.save(terminal_state=self.job['state'],terminal_error=self.job.get('error'),state='recovering',phase='releasing',error=self.safe_error(error),retry_at=int(time.time())+15)
                 except Exception:self.save(state='needs_attention',phase='needs_attention',error='MAINTENANCE_BUSY')
             self.refresh(job['panel'])
         return self.job

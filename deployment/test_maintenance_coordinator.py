@@ -276,12 +276,14 @@ class CoordinatorTests(unittest.TestCase):
         request = self.request()
         result = self.worker.run(request)
         self.assertEqual(result['state'], 'recovering')
+        self.assertEqual(result['error'],'MAINTENANCE_CONNECTION')
         self.assertEqual(result['inflight'], 'main')
         self.assertEqual(self.main.applies, 1)
         result = coordinator.Coordinator(self.config).run(request)
         self.assertEqual(result['state'], 'succeeded')
         self.assertEqual(self.versions(), ['v0.1.0-lab.15'] * 3)
         self.assertEqual(self.main.applies, 1)
+        self.assertIsNone(result.get('error'));self.assertEqual(result.get('retry_at'),0)
 
     def test_unknown_main_outcome_remains_recovering_and_does_not_start_nodes(self):
         self.main.drop['apply'] = 2
@@ -480,6 +482,50 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(self.versions(), ['v0.1.0-lab.15'] * 3)
         self.assertEqual([h.applies for h in self.hosts], [1, 1, 1])
         self.assertEqual([h.restores for h in self.hosts], [0, 0, 0])
+        self.assertIsNone(result.get('error'));self.assertEqual(result.get('retry_at'),0)
+
+    def test_cleanup_resume_releases_once_and_clears_success_error_receipt(self):
+        self.main.drop['lease_release']=1;request=self.request();releases=[];original=FakeRemote.lease
+        def lease(remote,job,active):
+            if not active:releases.append(job)
+            return original(remote,job,active)
+        with patch.object(FakeRemote,'lease',lease):
+            first=self.worker.run(request);self.assertEqual(first['state'],'recovering');self.assertEqual(first['error'],'MAINTENANCE_CONNECTION')
+            result=coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(releases,[self.job,self.job]);self.assertEqual(result['state'],'succeeded');self.assertIsNone(result['error']);self.assertEqual(result['retry_at'],0)
+
+    def test_completed_success_receipt_drops_a_stale_old_connection_error_on_replay(self):
+        request=self.request();result=self.worker.run(request);result['error']='MAINTENANCE_CONNECTION';coordinator.write(self.state/'runs'/(self.job+'.json'),result)
+        result=coordinator.Coordinator(self.config).run(request);self.assertEqual(result['state'],'succeeded');self.assertIsNone(result['error']);self.assertEqual([h.applies for h in self.hosts],[1,1,1])
+
+    def test_status_cache_avoids_payload_reads_but_rechecks_signature_every_refresh(self):
+        with patch.object(signed,'verify_artifact',wraps=signed.verify_artifact) as artifacts,patch.object(signed,'verify_release',wraps=signed.verify_release) as signature:
+            first=self.worker.refresh('TEST');self.assertIsNotNone(first['release']);self.assertEqual(artifacts.call_count,len(signed.ARTIFACTS))
+            # A new CLI/coordinator instance still reuses the protected disk cache.
+            second=coordinator.Coordinator(self.config).refresh('TEST');self.assertIsNotNone(second['release']);self.assertEqual(artifacts.call_count,len(signed.ARTIFACTS));self.assertEqual(signature.call_count,2)
+        self.assertEqual(first['release']['checked_at'],second['release']['checked_at'])
+
+    def test_changed_payload_invalidates_status_cache_even_if_mtime_is_restored(self):
+        self.assertIsNotNone(self.worker.refresh('TEST')['release']);payload=self.catalog/self.rid/signed.ARTIFACTS['gui'][0];before=payload.stat();raw=payload.read_bytes();payload.write_bytes(b'X'*len(raw));os.utime(payload,ns=(before.st_atime_ns,before.st_mtime_ns))
+        with patch.object(signed,'verify_artifact',wraps=signed.verify_artifact) as artifacts:
+            result=coordinator.Coordinator(self.config).refresh('TEST')
+        self.assertIsNone(result['release']);self.assertIn('error',result);self.assertGreater(artifacts.call_count,0)
+
+    def test_run_never_uses_the_status_cache_as_artifact_authority(self):
+        self.assertIsNotNone(self.worker.refresh('TEST')['release'])
+        with patch.object(signed,'verify_artifact',wraps=signed.verify_artifact) as artifacts:
+            result=self.worker.run(self.request())
+        self.assertEqual(result['state'],'succeeded');self.assertGreaterEqual(artifacts.call_count,len(signed.ARTIFACTS))
+
+    def test_cached_display_cannot_hide_expired_or_revoked_release_policy(self):
+        self.assertIsNotNone(self.worker.refresh('TEST')['release']);trust=self.trust.read_bytes();value=json.loads(trust);next(iter(value['keys'].values()))['revoked']=True;self.trust.write_bytes(signed.canonical(value))
+        with patch.object(signed,'verify_artifact',wraps=signed.verify_artifact) as artifacts:
+            result=coordinator.Coordinator(self.config).refresh('TEST')
+        self.assertIsNone(result['release']);self.assertIn('error',result);self.assertEqual(artifacts.call_count,0)
+        self.trust.write_bytes(trust);document=json.loads((self.catalog/self.rid/signed.MANIFEST).read_text())
+        with patch.object(signed.time,'time',return_value=document['expires_at']+1),patch.object(signed,'verify_artifact',wraps=signed.verify_artifact) as artifacts:
+            result=coordinator.Coordinator(self.config).refresh('TEST')
+        self.assertIsNone(result['release']);self.assertIn('error',result);self.assertEqual(artifacts.call_count,0)
 
     def test_client_can_reapply_same_valid_catalog_after_successful_restore(self):
         self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')

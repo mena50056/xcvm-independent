@@ -205,6 +205,44 @@ class SignatureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'owner-only'):
             builder.sign_document(self.document, self.key, self.root/'new.json', self.root/'new.sig')
 
+    def test_builder_signs_realistic_large_MAIN_component_without_widening_envelope(self):
+        import build_suite
+        source=self.root/'source';source.mkdir();suite=self.root/'verified-suite';suite.mkdir();output=self.root/'signed-output'
+        for name in signed.BOOTSTRAP_REQUIRED:
+            p=source/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'# reviewed synthetic helper\n')
+        identity={key:self.document[key] for key in ['repository','version','source_commit','source_sha256']}
+        (suite/build_suite.MANIFEST).write_text(json.dumps({'schema':1,**identity}))
+        main={'schema':1,**identity,'from_versions':['v0.1.0-lab.14'],'files':{'panel/src/Core/RealisticModule'+str(i)+'/Handler.php':'d'*64 for i in range(5600)}}
+        node={'schema':1,**identity,'from_versions':['v0.1.0-lab.14'],'files':{'panel/src/bin/xc_agent/xc_agent':'e'*64}}
+        for role,(name,_) in signed.ARTIFACTS.items():
+            if role=='bootstrap':continue
+            data=json.dumps(main).encode() if role=='main_manifest' else json.dumps(node).encode() if role=='node_manifest' else ('already verified synthetic '+role).encode()
+            (suite/name).write_bytes(data)
+        self.assertGreater((suite/signed.ARTIFACTS['main_manifest'][0]).stat().st_size,signed.MAX_MANIFEST)
+        # Suite-byte and Git-source validity are upstream boundaries here; this
+        # regression exercises the actual builder/Ed25519 path after them.
+        with patch.object(build_suite,'verify',return_value={'schema':1,**identity}),patch.object(builder.subprocess,'check_output',side_effect=[identity['source_commit']+'\n','']):
+            result=builder.build(suite,source,output,self.key,15,self.now-10,self.now+3600,self.document['from_versions'])
+        verified=signed.verify_release(output/signed.MANIFEST,output/signed.SIGNATURE,self.trust,now=self.now)
+        self.assertEqual(verified,result);self.assertEqual(builder.component_json(output/signed.ARTIFACTS['main_manifest'][0],'main_manifest'),main)
+        self.assertLess((output/signed.MANIFEST).stat().st_size,signed.MAX_MANIFEST)
+        with self.assertRaisesRegex(ValueError,'exceeds limit'):signed.strict_json(b'{"padding":"'+b'x'*signed.MAX_MANIFEST+b'"}')
+
+
+class ComponentParserTests(unittest.TestCase):
+    def setUp(self):self.temp=tempfile.TemporaryDirectory();self.path=pathlib.Path(self.temp.name)/'component.json'
+    def tearDown(self):self.temp.cleanup()
+    def test_component_bounds_and_strict_JSON_policy_are_role_specific(self):
+        large=json.dumps({'files':{'module'+str(i):'a'*64 for i in range(1200)}}).encode();self.assertGreater(len(large),signed.MAX_MANIFEST);self.path.write_bytes(large)
+        self.assertEqual(len(builder.component_json(self.path,'main_manifest')['files']),1200)
+        with self.assertRaises(ValueError):builder.component_json(self.path,'node_manifest')
+        for raw in [b'{"a":1,"a":2}',b'{"nested":{"a":1,"a":2}}',b'{"a":NaN}',b'{"a":Infinity}',b'[]',b'\xff']:
+            self.path.write_bytes(raw)
+            with self.assertRaises(ValueError):builder.component_json(self.path,'main_manifest')
+        self.path.write_bytes(b'x'*(signed.ARTIFACTS['main_manifest'][1]+1))
+        with self.assertRaises(ValueError):builder.component_json(self.path,'main_manifest')
+        with self.assertRaisesRegex(ValueError,'Unsupported component'):builder.component_json(self.path,'gui')
+
 
 class BootstrapTests(unittest.TestCase):
     def setUp(self):
