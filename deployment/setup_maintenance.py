@@ -275,6 +275,11 @@ def preflight(proposed, output):
     else:
         config = configuration(value, create_state=False, allow_missing=True)
         if value['role'] in ['main', 'node']:
+            # PHP checks the protected public markers as the application user.
+            # A private legacy updater directory hides them and defeats those
+            # guards; preserve its permissions and require operator correction.
+            if config['update_state'].exists() and not config['update_state'].stat().st_mode & stat.S_IXOTH:
+                raise ValueError('Legacy updater state must be traversable by tenant PHP')
             if value['role'] == 'node':
                 version_marker = config['update_state'] / 'node-version.json'
                 if version_marker.exists() or version_marker.is_symlink():

@@ -170,6 +170,25 @@ class EnrollmentTests(unittest.TestCase):
             setup.enroll(self.proposed, self.output, True)
         self.assertEqual(before, self.files())
 
+    def test_private_legacy_updater_state_is_refused_before_any_enrollment_writes(self):
+        self.updates.chmod(0o700)
+        for role in ['main', 'node']:
+            value = self.value | {'role': role}
+            if role == 'node':
+                value['main_instance'] = 'b' * 64
+            self.write(self.proposed, value)
+            before = self.files()
+            paths = set(self.base.rglob('*'))
+            with self.assertRaisesRegex(ValueError, 'traversable by tenant PHP'):
+                setup.enroll(self.proposed, self.output, True)
+            self.assertEqual(before, self.files())
+            self.assertEqual(paths, set(self.base.rglob('*')))
+            self.assertEqual(stat.S_IMODE(self.updates.stat().st_mode), 0o700)
+            self.assertFalse(self.output.exists())
+            self.assertFalse((self.updates / 'signed-mode.json').exists())
+            for name in ['state', 'catalog', 'etc']:
+                self.assertFalse((self.base / name).exists())
+
     def test_main_enrollment_installs_matching_worker_and_permanent_gate_without_services(self):
         with patch.object(setup.subprocess, 'run', side_effect=AssertionError('Host enrollment must not execute a service or network process')):
             result = setup.enroll(self.proposed, self.output, True)
@@ -183,10 +202,12 @@ class EnrollmentTests(unittest.TestCase):
         self.assertEqual((self.workers / 'worker.py').read_bytes(), self.kernel['update_worker.py'])
         self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE((self.base / 'state').stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(self.updates.stat().st_mode), 0o755)
         self.assertTrue((pathlib.Path(result['recovery']) / 'restore.json').is_file())
         # The same proposed file omits the default updater directory; retries
         # normalize it identically and do not require editing the proposal.
         self.assertTrue(setup.enroll(self.proposed, self.output, True)['applied'])
+        self.assertEqual(stat.S_IMODE(self.updates.stat().st_mode), 0o755)
 
     def test_node_uses_node_lock_and_never_replaces_main_worker_directory(self):
         value = self.value | {'role': 'node', 'main_instance': 'b' * 64}
