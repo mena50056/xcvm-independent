@@ -303,6 +303,146 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(self.main.applies, 1)
         self.assertIsNone(result.get('error'));self.assertEqual(result.get('retry_at'),0)
 
+    def test_busy_main_after_checkpoint_keeps_lease_and_resumes_same_job_without_rebackup(self):
+        request = self.request()
+        original = self.main.apply
+        busy = [True]
+        def apply(*args, **kwargs):
+            if busy:
+                busy.pop()
+                return {'state': 'failed', 'error': 'MAINTENANCE_BUSY'}
+            return original(*args, **kwargs)
+        with patch.object(self.main, 'apply', side_effect=apply):
+            result = self.worker.run(request)
+            self.assertEqual(result['state'], 'recovering')
+            self.assertEqual(result['error'], 'MAINTENANCE_BUSY')
+            self.assertEqual(result['inflight'], 'main')
+            self.assertEqual(result['completed'], [])
+            self.assertEqual(self.main.jobs[self.job]['operation'], 'checkpoint')
+            self.assertFalse(result['rollback'])
+            self.assertNotIn('rollback_required', result)
+            self.assertEqual(self.main.leased_job, self.job)
+            self.assertEqual(self.main.backups, 1)
+            self.assertEqual([h.restore_attempts for h in self.hosts], [0, 0, 0])
+            result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertEqual(self.main.backups, 1)
+        self.assertEqual([h.applies for h in self.hosts], [1, 1, 1])
+        self.assertEqual(self.versions(), ['v0.1.0-lab.15'] * 3)
+        self.assertIsNone(self.main.leased_job)
+
+    def test_busy_direct_checkpoint_is_transient_before_any_backup_or_mutation(self):
+        request = self.request()
+        with patch.object(self.main, 'checkpoint', return_value={'state': 'failed', 'error': 'MAINTENANCE_BUSY'}):
+            result = self.worker.run(request)
+        self.assertEqual(result['state'], 'recovering')
+        self.assertEqual(result['error'], 'MAINTENANCE_BUSY')
+        self.assertEqual(self.main.backups, 0)
+        self.assertEqual([h.applies for h in self.hosts], [0, 0, 0])
+        self.assertEqual(self.main.leased_job, self.job)
+        self.assertFalse(result['rollback'])
+        result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertEqual(self.main.backups, 1)
+
+    def test_local_restore_lock_exception_keeps_lease_and_safety_backup_for_resume(self):
+        self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')
+        restore_id = '2' * 32
+        request = self.request(restore_id, 'restore')
+        with patch.object(self.gui, 'restore', side_effect=MaintenanceError('MAINTENANCE_BUSY')):
+            result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'recovering')
+        self.assertEqual(result['error'], 'MAINTENANCE_BUSY')
+        self.assertEqual(result['inflight'], 'gui')
+        self.assertEqual(self.main.leased_job, restore_id)
+        self.assertEqual(self.main.backups, 2)
+        self.assertEqual(self.versions(), ['v0.1.0-lab.15'] * 3)
+        self.assertFalse(result['rollback'])
+        self.assertEqual([h.restore_attempts for h in self.hosts], [0, 0, 0])
+        result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertEqual(self.main.backups, 2)
+        self.assertEqual(self.versions(), ['v0.1.0-lab.14'] * 3)
+        self.assertIsNone(self.main.leased_job)
+
+    def test_busy_restore_status_preserves_unknown_reply_until_same_job_reconciles(self):
+        self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')
+        restore_id = '2' * 32
+        self.gui.drop['restore'] = 1
+        request = self.request(restore_id, 'restore')
+        self.assertEqual(coordinator.Coordinator(self.config).run(request)['state'], 'recovering')
+        with patch.object(self.gui, 'status', return_value={'state': 'failed', 'error': 'MAINTENANCE_BUSY'}):
+            result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'recovering')
+        self.assertEqual(result['error'], 'MAINTENANCE_BUSY')
+        self.assertEqual(result['inflight'], 'gui')
+        self.assertEqual(result['completed'], [])
+        self.assertEqual(self.main.leased_job, restore_id)
+        self.assertEqual(self.main.backups, 2)
+        self.assertEqual(self.gui.restores, 1)
+        self.assertFalse(result['rollback'])
+        result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertEqual(self.main.backups, 2)
+        self.assertEqual([h.restores for h in self.hosts], [1, 1, 1])
+        self.assertEqual(self.versions(), ['v0.1.0-lab.14'] * 3)
+
+    def test_busy_rollback_retries_restore_without_new_update_or_sql_backup(self):
+        self.gui.failed_apply = 'rollback'
+        request = self.request()
+        with patch.object(self.node, 'restore', return_value={'state': 'failed', 'error': 'MAINTENANCE_BUSY'}):
+            result = self.worker.run(request)
+        self.assertEqual(result['state'], 'recovering')
+        self.assertEqual(result['phase'], 'rolling_back')
+        self.assertEqual(result['error'], 'MAINTENANCE_BUSY')
+        self.assertTrue(result['rollback_required'])
+        self.assertEqual(self.main.leased_job, self.job)
+        self.assertEqual(self.main.backups, 1)
+        self.assertFalse(result['rollback'])
+        result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'failed')
+        self.assertTrue(result['rollback'])
+        self.assertEqual(self.main.backups, 1)
+        self.assertEqual(self.versions(), ['v0.1.0-lab.14'] * 3)
+        self.assertEqual([h.applies for h in self.hosts], [1, 1, 1])
+
+    def test_busy_lease_cleanup_resumes_cleanup_without_rollback_or_reapply(self):
+        request = self.request()
+        original = FakeRemote.lease
+        def lease(remote, job, active):
+            if not active:
+                return {'state': 'failed', 'error': 'MAINTENANCE_BUSY'}
+            return original(remote, job, active)
+        with patch.object(FakeRemote, 'lease', lease):
+            result = self.worker.run(request)
+        self.assertEqual(result['state'], 'recovering')
+        self.assertEqual(result['phase'], 'releasing')
+        self.assertEqual(result['error'], 'MAINTENANCE_BUSY')
+        self.assertEqual(self.main.leased_job, self.job)
+        self.assertEqual(self.versions(), ['v0.1.0-lab.15'] * 3)
+        result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertIsNone(self.main.leased_job)
+        self.assertEqual([h.applies for h in self.hosts], [1, 1, 1])
+        self.assertEqual([h.restore_attempts for h in self.hosts], [0, 0, 0])
+
+    def test_full_failed_job_with_busy_error_is_not_a_transient_lock_reply(self):
+        self.gui.failed_apply = 'prepare'
+        self.gui.prepare_receipt_overrides = {'error': 'MAINTENANCE_BUSY', 'mutation_started': None, 'unchanged': None}
+        result = self.worker.run(self.request())
+        self.assertEqual(result['state'], 'needs_attention')
+        self.assertFalse(result['rollback'])
+        self.assertEqual(self.gui.restore_attempts, 1)
+        self.assertNotIn('gui', result['rolled_back'])
+
+    def test_malformed_busy_reply_retains_conservative_recovery(self):
+        with patch.object(self.gui, 'apply', return_value={'state': 'failed', 'error': 'MAINTENANCE_BUSY', 'extra': None}):
+            result = self.worker.run(self.request())
+        self.assertEqual(result['state'], 'needs_attention')
+        self.assertFalse(result['rollback'])
+        self.assertEqual(self.gui.restore_attempts, 1)
+        self.assertEqual(set(result['rolled_back']), {'main', 'node:2'})
+
     def test_legacy_success_receipts_without_mutation_flag_still_reconcile_and_restore(self):
         original_apply, original_status, original_restore = Host.apply, Host.status, Host.restore
         def legacy(value):

@@ -64,10 +64,24 @@ class TransportTests(unittest.TestCase):
         remote = self.remote()
         body = json.dumps({'state': 'failed', 'error': 'MAINTENANCE_BUSY'})
         with patch.object(coordinator.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, body, '')):
-            response = remote.inspect()
-        self.assertEqual(response, {'state': 'failed', 'error': 'MAINTENANCE_BUSY'})
-        with self.assertRaisesRegex(ValueError, '^MAINTENANCE_BUSY$'):
-            coordinator.Coordinator.inspect_response(response)
+            with self.assertRaisesRegex(coordinator.HostBusy, '^MAINTENANCE_BUSY$'):
+                remote.inspect()
+
+    def test_only_exact_top_level_busy_reply_is_transient_across_all_remote_calls(self):
+        remote = self.remote()
+        body = json.dumps({'state': 'failed', 'error': 'MAINTENANCE_BUSY'})
+        with patch.object(coordinator.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, body, '')):
+            for operation in ['checkpoint', 'apply', 'restore', 'status']:
+                with self.subTest(operation=operation), self.assertRaises(coordinator.HostBusy):
+                    remote.call(operation, 'a' * 32, release='b' * 64, checkpoint='c' * 32)
+            with self.assertRaises(coordinator.HostBusy):
+                remote.lease('a' * 32, True)
+        for response in [{'state': 'failed', 'error': 'MAINTENANCE_BUSY', 'id': 'a' * 32},
+                         {'state': 'failed', 'error': 'MAINTENANCE_BUSY', 'extra': None},
+                         {'state': 'needs_attention', 'error': 'MAINTENANCE_BUSY'}]:
+            with self.subTest(response=response), patch.object(
+                    coordinator.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, json.dumps(response), '')):
+                self.assertEqual(remote.python('fixture'), response)
 
     def test_role_host_and_private_identity_are_not_http_controlled_options(self):
         for extra in [{'host':'-oProxyCommand=untrusted'},{'host':'example.com'},{'host':'fe80::1%eth0'},{'port':True},{'port':'22'},{'role':'gui'}]:
@@ -135,9 +149,8 @@ class RemoteGuardTests(unittest.TestCase):
                 executor.inspect()
         body = json.dumps({'state': 'failed', 'error': str(raised.exception)})
         with patch.object(coordinator.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, body, '')):
-            response = self.remote.inspect()
-        with self.assertRaisesRegex(ValueError, '^MAINTENANCE_BUSY$') as propagated:
-            coordinator.Coordinator.inspect_response(response)
+            with self.assertRaisesRegex(coordinator.HostBusy, '^MAINTENANCE_BUSY$') as propagated:
+                self.remote.inspect()
         self.assertEqual(coordinator.Coordinator.safe_error(propagated.exception), 'MAINTENANCE_BUSY')
 
     def test_writable_or_symlinked_remote_config_runner_and_catalog_are_refused(self):

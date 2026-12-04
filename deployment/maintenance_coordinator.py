@@ -13,7 +13,7 @@ import time
 import urllib.parse
 
 import signed_release as signed
-from maintenance_runtime import Executor, compatibility_sequence
+from maintenance_runtime import Executor, MaintenanceError, compatibility_sequence
 
 ID = re.compile(r'[a-f0-9]{32}\Z')
 RELEASE = re.compile(r'[a-f0-9]{64}\Z')
@@ -21,6 +21,28 @@ PANEL = re.compile(r'[A-Z][A-Z0-9_]{0,23}\Z')
 REMOTE_RUNNER = '/opt/horus_xc/deployment/maintenance_runtime.py'
 REMOTE_CONFIG = '/etc/horus-maintenance/config.json'
 ACTIVE = {'queued', 'running', 'recovering', 'needs_attention'}
+
+
+class HostBusy(ValueError):
+    """A top-level busy refusal without a host job receipt."""
+
+
+def host_response(value):
+    # The CLI's top-level lock refusal has no job envelope. A full failed job
+    # or a malformed extra field must retain the normal conservative handling.
+    if isinstance(value, dict) and value == {'state': 'failed', 'error': 'MAINTENANCE_BUSY'}:
+        raise HostBusy('MAINTENANCE_BUSY')
+    return value
+
+
+def host_call(operation, *args, **kwargs):
+    try:
+        value = operation(*args, **kwargs)
+    except MaintenanceError as error:
+        if str(error) == 'MAINTENANCE_BUSY':
+            raise HostBusy('MAINTENANCE_BUSY') from None
+        raise
+    return host_response(value)
 
 
 def write(path, value):
@@ -92,7 +114,7 @@ class Remote:
             raise ValueError('MAINTENANCE_INVALID_RESPONSE') from None
         if result.returncode and response.get('state') not in ['failed', 'needs_attention']:
             raise ValueError('MAINTENANCE_INVALID_RESPONSE')
-        return response
+        return host_response(response)
 
     def _preamble(self):
         # Check installed remote control files before reading any path from
@@ -286,6 +308,7 @@ class Coordinator:
         # The remote CLI returns a failed receipt when the executor's lock is
         # held. It is an operation result, not an inventory with a new identity.
         # Apply this boundary to local GUI results too, before comparing pins.
+        value = host_response(value)
         if not isinstance(value, dict):
             raise ValueError('MAINTENANCE_INVALID_RESPONSE')
         if 'state' in value or 'error' in value:
@@ -296,7 +319,7 @@ class Coordinator:
         return value
 
     def inspect(self, panel):
-        inspected = {name: self.inspect_response(target.inspect()) for name, target in self.targets(panel)}
+        inspected = {name: self.inspect_response(host_call(target.inspect)) for name, target in self.targets(panel)}
         expected = self.panel(panel)
         main = inspected['main']
         if main.get('main_instance') != expected['main_instance']:
@@ -370,14 +393,14 @@ class Coordinator:
         if isinstance(target, Remote):
             for attempt in range(2):
                 try:
-                    return target.call(operation, job_id, rid, checkpoint, receipt)
+                    return host_call(target.call, operation, job_id, rid, checkpoint, receipt)
                 except (ConnectionError, subprocess.TimeoutExpired):
                     if attempt:
                         raise
         if operation == 'apply':
-            return target.apply(job_id, rid, main_checkpoint=receipt)
+            return host_call(target.apply, job_id, rid, main_checkpoint=receipt)
         if operation == 'restore':
-            return target.restore(job_id, checkpoint, main_checkpoint=receipt)
+            return host_call(target.restore, job_id, checkpoint, main_checkpoint=receipt)
         raise ValueError('INVALID_MAINTENANCE_REQUEST')
 
     @staticmethod
@@ -409,7 +432,8 @@ class Coordinator:
         if not inflight:
             return
         target = dict(targets)[inflight]
-        answer = target.call('status', self.job['id']) if isinstance(target, Remote) else target.status(self.job['id'])
+        answer = (host_call(target.call, 'status', self.job['id']) if isinstance(target, Remote)
+                  else host_call(target.status, self.job['id']))
         state = answer.get('state')
         if answer.get('error') == 'MAINTENANCE_JOB_NOT_FOUND':
             # Retry the same operation if authorized. Absence alone is not an
@@ -490,7 +514,7 @@ class Coordinator:
         lease_released=False
         try:
             if self.job.get('phase')=='releasing':
-                targets[0][1].lease(job['id'],False)
+                host_call(targets[0][1].lease,job['id'],False)
                 lease_released=True
                 terminal=self.job['terminal_state'];self.save(state=terminal,phase='completed' if terminal=='succeeded' else 'failed',error=None if terminal=='succeeded' else self.job.get('terminal_error',self.job.get('error')),retry_at=0);return self.job
             if self.job.get('rollback_required'):
@@ -498,7 +522,7 @@ class Coordinator:
                 return self.job
             self.reconcile(targets)
             self.authorize(job)
-            targets[0][1].lease(job['id'],True)
+            host_call(targets[0][1].lease,job['id'],True)
             self.save(state='running',error=None,retry_at=0)
             if job['operation'] == 'update':
                 rid = job['release_id']
@@ -511,7 +535,7 @@ class Coordinator:
                         signed.assert_compatible(doc, 'node' if name.startswith('node:') else name, item['version'], compatibility_sequence(doc,item))
                     self.save(previous_version=current['main']['version'], preflight_complete=True)
                 self.save(phase='backing_up')
-                receipt = receipt or targets[0][1].call('checkpoint', job['id'])['main_checkpoint']
+                receipt = receipt or host_call(targets[0][1].call, 'checkpoint', job['id'])['main_checkpoint']
                 if not receipt.get('verified') or receipt['main_instance'] != self.panel(job['panel'])['main_instance']:
                     raise ValueError('MAINTENANCE_CHECKPOINT')
                 self.save(main_checkpoint=receipt, backup={'location': 'main', 'verified': True})
@@ -522,7 +546,7 @@ class Coordinator:
                     self.save(phase='updating_nodes' if name.startswith('node:') else 'updating_' + ('ui' if name == 'gui' else 'main'),
                               inflight=name, progress={'completed': index, 'total': len(targets)})
                     if isinstance(target, Remote):
-                        target.stage(directory, doc)
+                        host_call(target.stage, directory, doc)
                     answer = self.invoke(name, target, 'apply', job['id'], rid=rid, receipt=None if name == 'main' else receipt)
                     if answer.get('state') != 'succeeded':
                         self.failed_host(name, answer)
@@ -541,7 +565,7 @@ class Coordinator:
                 if original.get('panel') != job['panel'] or original.get('state') != 'succeeded' or original.get('operation') != 'update':
                     raise ValueError('MAINTENANCE_CHECKPOINT')
                 self.save(phase='backing_up', checkpoint_id=checkpoint)
-                receipt = receipt or targets[0][1].call('checkpoint', job['id'])['main_checkpoint']
+                receipt = receipt or host_call(targets[0][1].call, 'checkpoint', job['id'])['main_checkpoint']
                 self.save(main_checkpoint=receipt, backup={'location': 'main', 'verified': True})
                 for name, target in reversed(targets):
                     self.authorize(job)
@@ -555,9 +579,10 @@ class Coordinator:
                     self.save(completed=self.job['completed'] + [name], inflight=None)
                 write(self.state / 'active' / (job['panel'] + '.json'), {'job_id': None, 'restored_from': checkpoint})
             self.save(state='succeeded', phase='completed', inflight=None, error=None,retry_at=0,progress={'completed': len(targets), 'total': len(targets)})
-        except (ConnectionError, subprocess.TimeoutExpired) as error:
-            # Outcome can be uncertain. Resume the exact host job after reconnection;
-            # never mark a blind retry successful or roll back another live operation.
+        except (ConnectionError, subprocess.TimeoutExpired, HostBusy) as error:
+            # BUSY refused this attempt before an operation receipt; network
+            # loss leaves its outcome unknown. Preserve request/inflight/lease,
+            # resume the same host journal and leave its high-water unchanged.
             self.save(state='recovering', error=self.safe_error(error), retry_at=int(time.time()) + 15)
         except Exception as error:
             names=list(self.job['completed'])
@@ -567,14 +592,14 @@ class Coordinator:
                       rollback_targets=list(dict.fromkeys(names)))
             try:
                 self.rollback(targets, receipt)
-            except (ConnectionError, subprocess.TimeoutExpired):
-                self.save(state='recovering', phase='rolling_back', retry_at=int(time.time())+15)
+            except (ConnectionError, subprocess.TimeoutExpired, HostBusy) as recovery_error:
+                self.save(state='recovering', phase='rolling_back', error=self.safe_error(recovery_error), retry_at=int(time.time())+15)
             except Exception:
                 self.save(state='needs_attention', phase='needs_attention', rollback=False)
         finally:
             if self.job.get('state') in ['succeeded','failed'] and not lease_released:
-                try:targets[0][1].lease(job['id'],False)
-                except (ConnectionError,subprocess.TimeoutExpired) as error:self.save(terminal_state=self.job['state'],terminal_error=self.job.get('error'),state='recovering',phase='releasing',error=self.safe_error(error),retry_at=int(time.time())+15)
+                try:host_call(targets[0][1].lease,job['id'],False)
+                except (ConnectionError,subprocess.TimeoutExpired,HostBusy) as error:self.save(terminal_state=self.job['state'],terminal_error=self.job.get('error'),state='recovering',phase='releasing',error=self.safe_error(error),retry_at=int(time.time())+15)
                 except Exception:self.save(state='needs_attention',phase='needs_attention',error='MAINTENANCE_BUSY')
             self.refresh(job['panel'])
         return self.job
