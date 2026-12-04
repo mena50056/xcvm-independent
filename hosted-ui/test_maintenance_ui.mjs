@@ -64,14 +64,25 @@ function makeUI(api){
 }
 
 // Ambiguous transport failures reuse the same key, never announce completion,
-// and clear passwords before a background request is accepted.
+// and clear passwords before a background request is accepted. Once that exact
+// request is acknowledged, an intentional retry after failure starts a new job.
 {
  const state=fixture(),posts=[];let fail=true;
- const x=makeUI(async(p,d)=>{if(p==='maintenance/status')return structuredClone(state);posts.push(structuredClone(d));if(fail){fail=false;throw Error('offline');}state.job={id:'job-1',request_id:'job-1',operation:'update',state:'queued',phase:'queued'};state.last_request={id:'job-1',idempotency_key:d.idempotency_key};return {request_id:'job-1'};});await x.start();
+ const x=makeUI(async(p,d)=>{if(p==='maintenance/status')return structuredClone(state);posts.push(structuredClone(d));if(fail){fail=false;throw Error('offline');}const id='job-'+(posts.length-1);state.job={id,request_id:id,operation:'update',state:'queued',phase:'queued'};state.last_request={id,idempotency_key:d.idempotency_key};return {request_id:id};});await x.start();
  x.elements.get('maintenance-update').onclick();x.fill();await x.submit();await x.flush();assert.equal(x.elements.get('maintenance-account-password').value,'');assert.equal(posts.length,1);assert.equal(x.elements.get('maintenance-confirm').open,true);
  assert.match(x.elements.get('maintenance-message').textContent,/before the request was confirmed/);x.elements.get('maintenance-confirm-cancel').onclick();x.elements.get('maintenance-update').onclick();x.fill();await x.submit();await x.flush();
  assert.equal(posts.length,2);assert.equal(posts[0].idempotency_key,posts[1].idempotency_key);assert.match(posts[0].idempotency_key,/^[a-f0-9]{32}$/);assert.equal(posts[1].release_id,'release-15');assert.equal(posts[1].checkpoint_id,undefined);assert.equal(x.elements.get('maintenance-confirm').open,false);assert.equal(x.elements.get('maintenance-update').disabled,true);assert.match(x.elements.get('maintenance-progress-detail').textContent,/Waiting/);assert.doesNotMatch(x.elements.get('maintenance-progress-detail').textContent,/Update completed/);
  state.job.state='failed';state.job.phase='completed';state.job.rollback=true;state.job.error='HEALTH_FAILED';await x.ui.refresh();assert.match(x.elements.get('maintenance-progress-detail').textContent,/previous software and configuration were restored/);
+ assert.equal(x.elements.get('maintenance-update').disabled,false);x.elements.get('maintenance-update').onclick();x.fill();await x.submit();await x.flush();assert.equal(posts.length,3);assert.notEqual(posts[2].idempotency_key,posts[1].idempotency_key);assert.equal(state.job.id,'job-2');assert.equal(state.job.state,'queued');assert.equal(x.elements.get('maintenance-update').disabled,true);
+}
+
+// Publishing a request ID alone does not retire its key or unblock mutations.
+// Unrelated status data cannot acknowledge it; the exact job can do so later.
+{
+ const state=fixture(),posts=[];const x=makeUI(async(p,d)=>{if(p==='maintenance/status')return structuredClone(state);posts.push(structuredClone(d));return {request_id:'request-'+posts.length};});await x.start();
+ x.elements.get('maintenance-update').onclick();x.fill();await x.submit();await x.flush();assert.equal(posts.length,1);assert.equal(x.elements.get('maintenance-update').disabled,true);assert.equal(x.elements.get('maintenance-confirm').open,false);
+ state.last_request={id:'unrelated-request',idempotency_key:'unrelated-key'};state.job={id:'unrelated-job',request_id:'unrelated-request',operation:'update',state:'failed',phase:'completed'};await x.ui.refresh();assert.equal(x.elements.get('maintenance-update').disabled,true);x.elements.get('maintenance-update').onclick();assert.equal(x.elements.get('maintenance-confirm').open,false);assert.equal(posts.length,1);
+ state.last_request=null;state.job={id:'accepted-job',request_id:'request-1',operation:'update',state:'failed',phase:'completed'};await x.ui.refresh();assert.equal(x.elements.get('maintenance-update').disabled,false);x.elements.get('maintenance-update').onclick();x.fill();await x.submit();await x.flush();assert.equal(posts.length,2);assert.notEqual(posts[1].idempotency_key,posts[0].idempotency_key);assert.equal(x.elements.get('maintenance-update').disabled,true);
 }
 
 // Recovery sends the reviewed checkpoint, and a changed selection is refused.

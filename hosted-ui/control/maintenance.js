@@ -63,7 +63,7 @@ window.HorusMaintenance=(()=>{
   clearTimeout(timer);if(!ready||refreshing)return;const generation=serial;refreshing=true;render();
   try{const next=await ctx.api('maintenance/status');if(generation!==serial)return;data=next;fetchedAt=Date.now();
    const ack=pending&&(next.last_request?.idempotency_key===pending.key||pending.id&&(next.job?.id===pending.id||next.job?.request_id===pending.id||next.last_request?.id===pending.id));
-   if(ack){const error=next.last_request?.error;pending=null;if(error)message(()=>ctx.error?ctx.error(error):t('requestFailed'),true);else {message('');if(selection)closeDialog();}}
+   if(ack){const error=next.last_request?.error,key=pending.operation+':'+pending.target;if(keys.get(key)===pending.key)keys.delete(key);pending=null;if(error)message(()=>ctx.error?ctx.error(error):t('requestFailed'),true);else {message('');if(selection)closeDialog();}}
    if(next.enabled===false)message(()=>t('unavailable'),true);else if(next.error)message(()=>ctx.error?ctx.error(next.error):t('requestFailed'),true);else if(next.job?.state==='needs_attention')message(()=>t('needsAttention'),true);else if(!pending)message('');
   }catch(error){if(generation!==serial)return;fetchedAt=0;message(()=>error.code?(ctx.error?ctx.error(error.code):error.message):t('requestFailed'),true);}
   finally{if(generation===serial){refreshing=false;render();planPoll();}}
