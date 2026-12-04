@@ -69,12 +69,14 @@ After U1D, the actual recovery-point dialog was reviewed for checkpoint
 `a1d3f1e93d1acb93d4eb930ffc4ad71b`, targeting baseline 14. The dialog explained
 the software-only scope, retention of current customer data and the new
 MAIN-local SQL backup made before restore. Cancel passed. This UI review did not
-execute R1; actual restore acceptance remains pending.
+execute R1; the separate actual R1 transaction was subsequently verified as
+recorded below.
 
 ## Final actual-host acceptance
 
 U1D and its GUI-outage media check passed for the exact sequence-19 release above.
-R1, U2, U3 and R2 remain pending while storage headroom is being recovered.
+R1 also passed after the storage-capacity blocker was resolved. U2, U3 and R2
+remain pending; final acceptance is still in progress.
 U1C and the other earlier failed candidates are recorded separately and are not
 counted as final acceptance passes.
 
@@ -82,7 +84,7 @@ counted as final acceptance passes.
 | --- | --- | --- |
 | U1D — signed update | Job `a1d3f1e93d1acb93d4eb930ffc4ad71b` completed all four components: MAIN, both native LBs and tenant GUI reached candidate 15. A 150,370-byte SQL backup and seal were verified on MAIN, with zero SQL files on the GUI. All 21 business/identity checks and native producer PIDs matched the controlled baseline; GUI application-root mode was `0755`. | PASS |
 | GUI outage and playback | A real tenant FPM stop produced HTTP 502. Both existing viewer connections continued, each receiving another 310,200 bytes while the GUI was down. Each LB also delivered valid newly authorized TS and HLS media during the outage. FPM was restored in cleanup and GUI health passed. Detailed media counts are below. | PASS |
-| R1 — requested software restore | A fresh MAIN-local SQL backup is sealed; all components return to baseline 14; current customer data and identities remain intact; the signed sequence high-water mark does not decrease. | PENDING |
+| R1 — requested software restore | Job `ab4d1f6f096e4373c048d8983cb42097` completed restore of all four components to baseline 14. A fresh MAIN-local SQL backup and seal were verified, with zero SQL files on the GUI. All 21 selected business/identity checks and native service/producer PIDs matched the controlled baseline. | PASS |
 | U2 — late GUI health failure | MAIN and both LBs update before the induced GUI health failure; the GUI verifies its own recovery and completed peers return to their pre-job software; rollback receipts identify the exact job, role, operation and checkpoint. | PENDING |
 | U3 — customer retry | A new authorized job retries the same still-valid immutable release after safe recovery and reaches candidate 15 without reducing the sequence high-water mark or duplicating an earlier mutation. | PENDING |
 | R2 — failed restore recovery | An induced restore health failure returns the affected component to its pre-restore candidate-15 state; all components remain on the verified pre-restore software, with current data and identities retained and a truthful durable result. | PENDING |
@@ -94,11 +96,10 @@ persistent viewer connections through U1D and the outage check. It received
 During the confirmed GUI outage, the separate new-viewer samples validated
 50 TS packets and 1,792 HLS packets on each LB.
 
-At this partial-acceptance checkpoint, QA is stable on candidate 15, with no
-active maintenance job, injected fault or media watch. Final package assets are
-retained. The remaining cases have not run to acceptance; available C: storage
-was approximately 500 MB, and the requested 5 GB of headroom was still being
-recovered.
+Final package assets are retained. The earlier storage-capacity blocker was
+resolved when the user freed 32 GB before R1. R1 then completed on the same
+executable source and signed release identified above. U2, U3 and R2 are
+continuing and have not yet been accepted in this record.
 
 Software restore does not import an older SQL dump. SQL remains on MAIN and is
 retained for a separate, explicitly authorized data-recovery operation. Neither
@@ -129,8 +130,8 @@ comparisons apply only within that post-reboot window; they do not establish
 continuity across the WSL reboot or supply final U1D/outage acceptance.
 
 The earlier failures explain the fixes. Their observations do not supply the
-evidence for U1D or its outage check, and they do not establish that the pending
-R1, U2, U3 or R2 rows passed. Their private receipts, generated
+evidence for U1D, its outage check or R1, and they do not establish that the
+pending U2, U3 or R2 rows passed. Their private receipts, generated
 signing material, compiled artifacts, VM state and customer fixtures remain
 outside Git.
 
