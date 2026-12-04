@@ -942,6 +942,21 @@ class SystemBackend:
             raise MaintenanceError('GUI_PACKAGE_INVALID')
         return {'archive': str(archive), 'metadata': metadata}
 
+    @staticmethod
+    def _gui_public_permissions(root, metadata):
+        # The root worker runs under umask 077. Normalize only verified public
+        # source paths, including a fully written stage resumed after a crash.
+        directories = {root}
+        for name in [*metadata['source_sha256'], 'full-ui-source.json']:
+            path = root / name
+            path.chmod(0o644)
+            parent = path.parent
+            while parent != root:
+                directories.add(parent)
+                parent = parent.parent
+        for directory in directories:
+            directory.chmod(0o755)
+
     def _apply_gui(self, document, plan):
         stage = self.root.parent / ('.horus-next-' + signed.release_id(document))
         if stage.exists():
@@ -956,12 +971,9 @@ class SystemBackend:
                     target = stage / member.name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(package.extractfile(member).read())
-                    target.chmod(0o644)
-            for directory in stage.rglob('*'):
-                if directory.is_dir():
-                    directory.chmod(0o755)
             if not self._verify_gui_tree(stage, plan['metadata']):
                 raise MaintenanceError('GUI_STAGE_INVALID')
+        self._gui_public_permissions(stage, plan['metadata'])
         # The durable checkpoint identifies this directory without trusting a
         # path from the downloaded archive or browser.
         journals = [read_json(p) for p in (self.state / 'jobs').glob('*.json') if ID.fullmatch(p.stem)]
@@ -1027,6 +1039,7 @@ class SystemBackend:
             shutil.copytree(previous, stage)
             if not self._verify_gui_tree(stage, metadata):
                 raise MaintenanceError('GUI_STAGE_INVALID')
+        self._gui_public_permissions(stage, metadata)
         retained = self.root.parent / (('.horus-before-' + preserve) if preserve else ('.horus-after-' + checkpoint['id'] + '-' + os.urandom(4).hex()))
         if retained.exists() or retained.is_symlink():
             raise MaintenanceError('GUI_RESTORE_CONFLICT')

@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -149,6 +150,100 @@ class MaintenanceTests(unittest.TestCase):
 
     def receipt(self, job='9' * 32):
         return {'main_instance': 'b' * 64, 'checkpoint_id': job, 'sql_sha256': 'c' * 64, 'verified': True, 'job_id': job}
+
+    def gui_fixture(self, name):
+        base = self.base / name
+        root, state = base / 'tenant' / 'app', base / 'state'
+        root.mkdir(parents=True, mode=0o755)
+        state.mkdir(mode=0o700)
+        for directory in ['jobs', 'checkpoints']:
+            (state / directory).mkdir(mode=0o700)
+        backend = runtime.SystemBackend(dict(self.config, role='gui', root=root, state=state))
+        old = {'hosted-ui/router.php': b'<?php echo "old GUI";',
+               'panel/src/Public/assets/style.css': b'/* old GUI */'}
+        new = {'hosted-ui/router.php': b'<?php echo "new GUI";',
+               'panel/src/Public/assets/style.css': b'/* new GUI */'}
+        def metadata(files, version):
+            return {'schema': 1, 'role': 'original-gui-php', 'main_html_relay': False,
+                    'backups_stored_on': 'MAIN',
+                    'source_sha256': {n: hashlib.sha256(data).hexdigest() for n, data in files.items()},
+                    'release': dict(self.document, version=version)}
+        def files_with_metadata(files, version):
+            return dict(files, **{'full-ui-source.json': json.dumps(metadata(files, version)).encode()})
+        for filename, data in files_with_metadata(old, 'v0.1.0-lab.14').items():
+            path = root / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            path.chmod(0o644)
+        for path in [root, *[p for p in root.rglob('*') if p.is_dir()]]:
+            path.chmod(0o755)
+        archive = base / 'gui.tar.gz'
+        with tarfile.open(archive, 'w:gz', format=tarfile.GNU_FORMAT) as package:
+            for filename, data in files_with_metadata(new, self.document['version']).items():
+                member = tarfile.TarInfo(filename)
+                member.mode, member.size = 0o644, len(data)
+                package.addfile(member, io.BytesIO(data))
+        plan = backend._prepare_gui(self.document, archive)
+        runtime.atomic(state / 'jobs' / (self.job + '.json'),
+                       {'id': self.job, 'state': 'running', 'release_id': self.release})
+        checkpoint_dir = state / 'checkpoints' / self.job
+        checkpoint_dir.mkdir(mode=0o700)
+        checkpoint = {'id': self.job, 'version': 'v0.1.0-lab.14',
+                      'snapshot': backend.snapshot(checkpoint_dir, {})}
+        runtime.atomic(checkpoint_dir / 'checkpoint.json', checkpoint)
+        return backend, plan, checkpoint, old, new
+
+    def assert_gui_public_permissions_and_private_journal(self, backend, files):
+        self.assertEqual(backend.root.stat().st_mode & 0o777, 0o755)
+        for path in backend.root.rglob('*'):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o755 if path.is_dir() else 0o644, str(path))
+        # Popen enters cwd before dropping privileges. Reading relative to cwd
+        # tests app traversal without granting access to /root fixture ancestors.
+        result = subprocess.run([sys.executable, '-c',
+                                 "import pathlib;print(pathlib.Path('hosted-ui/router.php').read_text())"],
+                                cwd=backend.root, user=65534, group=65534, extra_groups=[],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), files['hosted-ui/router.php'].decode())
+        for directory in [backend.state, backend.state / 'jobs', backend.state / 'checkpoints']:
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((backend.state / 'jobs' / (self.job + '.json')).stat().st_mode & 0o777, 0o600)
+
+    def test_gui_fresh_and_resumed_apply_and_restore_publish_readable_code_under_umask_077(self):
+        previous_umask = os.umask(0o077)
+        try:
+            for resumed in [False, True]:
+                with self.subTest(resumed=resumed):
+                    backend, plan, checkpoint, old, new = self.gui_fixture('gui-mode-' + str(resumed))
+                    if resumed:
+                        stage = backend.root.parent / ('.horus-next-' + self.release)
+                        stage.mkdir(mode=0o755)
+                        with tarfile.open(plan['archive'], 'r:gz') as package:
+                            for member in package:
+                                path = stage / member.name
+                                path.parent.mkdir(parents=True, exist_ok=True)
+                                path.write_bytes(package.extractfile(member).read())
+                        self.assertEqual(stage.stat().st_mode & 0o777, 0o700)
+                        self.assertEqual((stage / 'hosted-ui').stat().st_mode & 0o777, 0o700)
+                        self.assertEqual((stage / 'hosted-ui/router.php').stat().st_mode & 0o777, 0o600)
+                    with patch.object(backend, '_fpm') as fpm:
+                        backend._apply_gui(self.document, plan)
+                        self.assert_gui_public_permissions_and_private_journal(backend, new)
+                        if resumed:
+                            previous = backend.root.parent / ('.horus-before-' + self.job)
+                            stage = backend.root.parent / ('.horus-restore-' + self.job)
+                            stage.mkdir(mode=0o755)
+                            for source in previous.rglob('*'):
+                                if source.is_file():
+                                    path = stage / source.relative_to(previous)
+                                    path.parent.mkdir(parents=True, exist_ok=True)
+                                    path.write_bytes(source.read_bytes())
+                            self.assertEqual(stage.stat().st_mode & 0o777, 0o700)
+                            self.assertEqual((stage / 'hosted-ui/router.php').stat().st_mode & 0o777, 0o600)
+                        backend._restore_gui(backend.state / 'checkpoints' / self.job, checkpoint)
+                        self.assert_gui_public_permissions_and_private_journal(backend, old)
+                    self.assertEqual([args.args[0] for args in fpm.call_args_list], ['stop', 'start', 'stop', 'start'])
+        finally:
+            os.umask(previous_umask)
 
     def test_successful_real_signed_transaction_is_idempotent_and_preserves_customers(self):
         result = self.executor.apply(self.job, self.release)
