@@ -1,25 +1,36 @@
 # Signed maintenance acceptance — 2026-12-04
 
-**Status: in progress. Final acceptance is not complete.**
+**Status: complete for the isolated QA scope recorded below. Production activation was not performed.**
 
-This record covers the private `v0.1.0-lab.15` maintenance candidate from
-executable source `c2706515c0653b77cb9c6726b5ce18f74b78d988`.
-Its immutable signed release ID is
-`7cab1ebb6ccd3389f8798ac564bbd42987f1fc5e9ab484b89ae007eb5059260a`,
-with release sequence `20`. The tenant GUI artifact SHA256 is
-`B3A7477C241B22BD7B654A4954E21AA75D344BF88259011A5FFB00476B156AC8`.
+This record covers the private `v0.1.0-lab.15` maintenance candidate from latest
+executable source `f6ed81d44bcf915c64150774eb6e356abc6f7356`, for release sequence
+`21`. Its verified signed release ID is
+`99b6143c50b1586052784b3f703c69faf368e60277b16d5580dc442481e27d8d`.
+The tenant GUI artifact SHA256 is
+`2732870f54de8f79dc31f2a62e6bb3e66077b75b15059b43d2af382486525800`.
 The existing software baseline is
 `v0.1.0-lab.14`.
+
+Completed sequence-20 cases below used executable source
+`c2706515c0653b77cb9c6726b5ce18f74b78d988`, signed release ID
+`7cab1ebb6ccd3389f8798ac564bbd42987f1fc5e9ab484b89ae007eb5059260a`
+and GUI SHA256
+`B3A7477C241B22BD7B654A4954E21AA75D344BF88259011A5FFB00476B156AC8`.
 
 Completed sequence-19 cases below used executable source
 `a4772aa03ab93102d9088c8aa9c9394d141ebf00`, signed release ID
 `9795d68647cbcb4cc8dbc4dd039b82b7967a9ceac14e295a29ebaf9e2062bb78`
 and GUI SHA256
 `59ec9bf6e86e023d55470b4eb811182f24f1a2f473220cd420fcbf603c4d627c`.
-The only source differences from that revision to current sequence 20 are
+The only source differences from sequence 19 to sequence 20 are
 `maintenance.js`, its JavaScript regression test and this report. Backend,
-root-driver, cryptographic and PHP sources are byte-identical. The table below
-keeps actual results for the two signed artifacts separate.
+root-driver, cryptographic and PHP sources were byte-identical between those
+two revisions. Executable changes from sequence 20 to 21 are limited to the
+coordinator's exact transient-BUSY reply handling, with corresponding test
+changes; this report also changed. Per-host runtime, cryptographic and PHP
+sources, and browser JavaScript/CSS/templates are unchanged. The GUI archive
+does change because it includes the deployment coordinator and source/release
+metadata. The tables below keep actual results for the signed artifacts separate.
 
 This is isolated QA with synthetic accounts and media. No production SSH,
 production deployment, public release publication or public customer-catalog
@@ -31,12 +42,14 @@ production. Source delivery and acceptance do not authorize production activatio
 | Check | Observed result |
 | --- | --- |
 | Executable source | The private candidate identifies the exact source commit above. This acceptance document is not part of that executable package. |
-| Exact-source CI | Current sequence-20 [run 47335071992](https://github.com/mena50056/xcvm-independent/actions/runs/47335071992) passed all four jobs: `horus-ui`, `full-gui-runtime`, `verify` and `native-controls`. The earlier sequence-19 [run 47328872345](https://github.com/mena50056/xcvm-independent/actions/runs/47328872345) also passed all four. |
-| Signed artifacts | Read-only verification passed the signature and all seven fixed artifact hashes for the release ID above. |
-| GUI archive | Read-only strict parsing of the actual sequence-19 and sequence-20 archives passed all 6,540 source files in each, including the complete long vendor filename without PAX headers. Sequence 19 was applied in U1D; sequence 20 was verified before U3. |
-| Recovery regressions | The focused root suites passed 44 runtime tests and 42 coordinator tests. These exercise the recovery state machines; they do not substitute for actual host and playback acceptance below. |
+| Exact-source CI | Current sequence-21 [run 47339798576](https://github.com/mena50056/xcvm-independent/actions/runs/47339798576) passed all four jobs: `horus-ui`, `full-gui-runtime`, `verify` and `native-controls`. The earlier sequence-20 [run 47335071992](https://github.com/mena50056/xcvm-independent/actions/runs/47335071992) and sequence-19 [run 47328872345](https://github.com/mena50056/xcvm-independent/actions/runs/47328872345) also passed all four. |
+| Signed artifacts | Read-only verification passed the signature and all seven fixed artifact hashes for sequence 21 and for the earlier sequence-19/20 releases identified above. |
+| GUI archive | Actual archive/tree verification passed all 6,540 source files for sequence 21 during operator refresh; U5 subsequently applied and verified the sequence-21 tenant GUI. Earlier sequence-19/20 strict parsing also passed 6,540 source files each, including the complete long vendor filename without PAX headers. |
+| QA operator refresh | Sequence-21 operator code refresh passed. The old operator kernel was retained; protected accounts, configuration and keys were unchanged. Both tenant applications remained on baseline 14 unchanged. Actual HTTPS session and login checks returned 200. |
+| Recovery regressions | The current focused root suites passed 50 coordinator, 11 transport and 44 runtime tests: 105 total. These exercise recovery and BUSY handling; they do not substitute for actual host and playback acceptance below. |
 | GUI source permissions | The mode helper covers fresh and resumed apply/restore paths. It sets public code directories/files to `0755`/`0644` while retaining private journal directories/files at `0700`/`0600`. Regression checks included access by UID `65534`. |
-| UI retry identity | Fix `73a3344`, included in current source, retires the request key after authoritative acknowledgement so a subsequent deliberate attempt can create a new job. An unknown network outcome preserves the same key for safe replay. Its focused JavaScript regression and actual same-checkpoint retry R3 passed. U4 also created a distinct job and request key, but its unexpected backend failure remains unaccepted. |
+| UI retry identity | Fix `73a3344`, retained in current source, retires the request key after authoritative acknowledgement so a subsequent deliberate attempt can create a new job. An unknown network outcome preserves the same key for safe replay. Its focused JavaScript regression and actual sequence-20 same-checkpoint retry R3 passed. U4 also created a distinct job and request key, but its backend update failed safely and is not counted as a pass. |
+| Exact transient BUSY response | A controlled six-second held-lock test made the actual CLI emit exactly `state: failed` and `error: MAINTENANCE_BUSY`, without a job journal or software mutation. The new coordinator retains the same request, inflight target and lease for recovery/retry of this exact top-level response; full failed-job receipts retain conservative handling. This reproduces that response class, not the unproven cause of historical U4. |
 
 Signatures and checksums establish which bytes were tested. Unit tests exercise
 authorization, journals and failure handling with focused host adapters. Actual
@@ -76,6 +89,38 @@ interactions.
 These observations cover layout and interaction. Completion of a browser action
 is not evidence that the corresponding root transaction or media check passed.
 
+The final sequence-21 layout review, performed during U6, also passed:
+
+| Viewport width | Language / direction | DOM client width = scroll width |
+| --- | --- | --- |
+| Desktop 1,440 | Arabic RTL | 1,425 = 1,425 |
+| Mobile 390 | Arabic RTL | 375 = 375 |
+| Mobile 390 | English LTR | 375 = 375 |
+| Mobile 320 | French LTR | 305 = 305 |
+| Mobile 320 | Spanish LTR | 305 = 305 |
+
+Screenshots and DOM checks showed no horizontal overflow or clipping.
+JavaScript error count was zero for these interactions before the intentional
+whole-web outage. Expected network errors during that outage are outside this
+layout/error-count observation. The language was returned to Arabic and the
+viewport override was reset. U6 terminal verification is separate from this UI
+layout review.
+
+For sequence 21, root loaded the refreshed browser page once. U5, R4 and U6 were
+submitted through that same document without reloading. U5 completed after BUSY
+recovery; R4 completed restore of the exact U5 checkpoint to 14; U6 subsequently
+completed update of the same immutable release back to 15.
+
+After final HTTP recovery, automatic polling and Refresh showed all four
+components ready on 15 and the update complete at 4/4, with the expected
+sequence-21 release/source identity. An earlier global `Failed to fetch` outage
+notification remained despite successful data refresh. A normal page reload
+cleared that notice; the final page was clean, authenticated and healthy. That
+reload occurred only after all U5/R4/U6 submissions and proofs, so the
+same-document retry evidence remains intact. This is an observed notification
+limitation: successful polling does not necessarily clear an earlier outage
+notice automatically.
+
 After U1D, the actual recovery-point dialog was reviewed for checkpoint
 `a1d3f1e93d1acb93d4eb930ffc4ad71b`, targeting baseline 14. The dialog explained
 the software-only scope, retention of current customer data and the new
@@ -85,57 +130,68 @@ recorded below.
 
 ## Final actual-host acceptance
 
-U1D, its GUI-outage media check, R1 and the induced late GUI health-failure case
-U2 passed for sequence 19. U3 and the same-checkpoint restore retry R3 passed for
-current sequence 20; R2 passed its expected failed-restore recovery check. U4
-returned an unexpected failure and is under investigation; it is not accepted
-as a backend update pass. The optional final sequence-20 outage check was not
-performed.
-Final acceptance is still in progress.
-U1C and the other earlier failed candidates are recorded separately and are not
-counted as final acceptance passes.
+The earlier sequence-19/20 results below remain separately qualified evidence.
+U4 failed safely; its original failure cause has not been proven, and it is not
+converted into a backend-update pass by the controlled BUSY reproduction.
+The actual sequence-21 U5 update, its BUSY-recovery subcheck, R4 restore, U6
+same-release update, stronger final outage and final invariant checks all
+passed. The earlier source-specific results and failed historical U4 run retain
+their separate qualifications.
 
-| Case | Signed artifact / source | Version result or target | Actual evidence or remaining requirement | Status |
+Earlier signed candidates:
+
+| Case | Signed artifact / source | Version result | Actual evidence | Status |
 | --- | --- | --- | --- | --- |
-| U1D — signed update | 19 / `a4772aa` | 14 → 15, all four | Job `a1d3f1e93d1acb93d4eb930ffc4ad71b` completed MAIN, both native LBs and tenant GUI. A 150,370-byte SQL backup and seal were verified on MAIN, with zero SQL files on the GUI. All 21 business/identity checks and native producer PIDs matched the controlled baseline; GUI application-root mode was `0755`. | PASS |
+| U1D — signed update | 19 / `a4772aa` | 14 → 15, all four | Job `a1d3f1e93d1acb93d4eb930ffc4ad71b` completed MAIN, both native LBs and tenant GUI. A 150,370-byte SQL backup and seal were verified on MAIN, with no SQL backup files in GUI maintenance state. All 21 business/identity checks and native producer PIDs matched the controlled baseline; GUI application-root mode was `0755`. | PASS |
 | GUI outage and playback | 19 / `a4772aa` | All four remain 15 | A real tenant FPM stop produced HTTP 502. Both existing viewer connections continued, each receiving another 310,200 bytes while the GUI was down. Each LB also delivered valid newly authorized TS and HLS media during the outage. FPM was restored in cleanup and GUI health passed. Detailed media counts are below. | PASS |
-| R1 — requested software restore | 19 / `a4772aa` | 15 → 14, all four | Job `ab4d1f6f096e4373c048d8983cb42097` completed restore of all four components. A fresh 154,191-byte MAIN-local SQL backup and seal were verified, with zero SQL files on the GUI. All 21 selected business/identity checks and native service/producer PIDs matched the controlled baseline. All four protected high-water marks retained sequence 19 and its release ID. | PASS |
+| R1 — requested software restore | 19 / `a4772aa` | 15 → 14, all four | Job `ab4d1f6f096e4373c048d8983cb42097` completed restore of all four components. A fresh 154,191-byte MAIN-local SQL backup and seal were verified, with no SQL backup files in GUI maintenance state. All 21 selected business/identity checks and native service/producer PIDs matched the controlled baseline. All four protected high-water marks retained sequence 19 and its release ID. | PASS |
 | U2 — late GUI health failure | 19 / `a4772aa` | Three remote components update; all four recover 14 | Job `89141ff083f52ba76b1018f1d8c147de` induced real GUI HTTP 503 after MAIN and both LBs updated. Recovery returned all four components to 14. A 154,180-byte SQL backup and seal were verified on MAIN only; all 21 checks and native producer PIDs matched. The protected high-water sequence remained 19 with the same release ID retained. | PASS |
-| U3 — actual GUI update | 20 / `c270651` | 14 → 15, all four | Root submitted the Arabic confirmation button without a page reload. Job `9aed3bd38d7d714fcd1f48fb4adf5d8e` completed all four components. A 154,188-byte MAIN SQL backup and seal were verified, with zero SQL files on the GUI. All 21 business/identity checks and native/producer PIDs matched. All four protected high-water marks recorded sequence 20 and this release ID. | PASS |
-| R2 — failed restore recovery | 20 / `c270651` | Expected failed restore; all four remain 15 | Actual GUI job `ea20bbd90008c5a7f21947485b6f736b` ended `failed` with `rollback=true` and `host_auto_rollback=true`. Real GUI health 503 triggered recovery to that GUI's own pre-restore candidate-15 state. Zero of four restore stages completed. MAIN made its checkpoint only; LB restores did not execute, and all native software remained on 15. A 154,192-byte MAIN SQL backup and seal were verified, with zero GUI SQL files. All 21 checks and native/producer PIDs matched; all four high-water marks retained sequence 20 and the same release ID. This passes the failure-recovery check, not the requested restore. | PASS |
-| R3 — same-checkpoint retry | 20 / `c270651` | 15 → 14, all four | At 14:49 Cairo time, root submitted the same checkpoint `9aed3bd38d7d714fcd1f48fb4adf5d8e` once through the existing GUI page without reloading. A request key and job ID distinct from R2 created job `62ee63d8ecbfeee49e5106bbe7f360e0`, which completed all four restores. A 154,187-byte MAIN SQL backup and seal were verified, with zero GUI SQL files. All 21 checks and native/producer PIDs matched; all four high-water marks retained sequence 20 and the same release ID despite effective software 14. | PASS |
-| U4 — same-release update again | 20 / `c270651` | Unexpected failure; all four verified 14 | The GUI created job `4f4f8473a90e1e08de21aca7afc0bdbe` with a request key distinct from U3, so UI retry identity passed. After about 11 seconds, the coordinator failed with `rollback=true` and zero of four stages completed. MAIN's checkpoint succeeded with `mutation_started=false`; no actual update journal was created. A strict MAIN restore to its own backup succeeded on 14. GUI/LB update jobs did not execute. All four components were ready on 14 with high-water 20 and the same release ID retained; the 158,029-byte MAIN SQL seal, zero GUI SQL files and unchanged 21 checks/native/producer PIDs were verified. The failure cause remains unconfirmed; no successful backend update is claimed. | FAIL (investigating) |
+| U3 — actual GUI update | 20 / `c270651` | 14 → 15, all four | Root submitted the Arabic confirmation button without a page reload. Job `9aed3bd38d7d714fcd1f48fb4adf5d8e` completed all four components. A 154,188-byte MAIN SQL backup and seal were verified, with no SQL backup files in GUI maintenance state. All 21 business/identity checks and native/producer PIDs matched. All four protected high-water marks recorded sequence 20 and this release ID. | PASS |
+| R2 — failed restore recovery | 20 / `c270651` | Expected failed restore; all four remain 15 | Actual GUI job `ea20bbd90008c5a7f21947485b6f736b` ended `failed` with `rollback=true` and `host_auto_rollback=true`. Real GUI health 503 triggered recovery to that GUI's own pre-restore candidate-15 state. Zero of four restore stages completed. MAIN made its checkpoint only; LB restores did not execute, and all native software remained on 15. A 154,192-byte MAIN SQL backup and seal were verified, with no SQL backup files in GUI maintenance state. All 21 checks and native/producer PIDs matched; all four high-water marks retained sequence 20 and the same release ID. This passes the failure-recovery check, not the requested restore. | PASS |
+| R3 — same-checkpoint retry | 20 / `c270651` | 15 → 14, all four | At 14:49 Cairo time, root submitted the same checkpoint `9aed3bd38d7d714fcd1f48fb4adf5d8e` once through the existing GUI page without reloading. A request key and job ID distinct from R2 created job `62ee63d8ecbfeee49e5106bbe7f360e0`, which completed all four restores. A 154,187-byte MAIN SQL backup and seal were verified, with no SQL backup files in GUI maintenance state. All 21 checks and native/producer PIDs matched; all four high-water marks retained sequence 20 and the same release ID despite effective software 14. | PASS |
+| U4 — same-release update again | 20 / `c270651` | Unexpected failure; all four verified 14 | The GUI created job `4f4f8473a90e1e08de21aca7afc0bdbe` with a request key distinct from U3, so UI retry identity passed. After about 11 seconds, the coordinator failed with `rollback=true` and zero of four stages completed. MAIN's checkpoint succeeded with `mutation_started=false`; no actual update journal was created. A strict MAIN restore to its own backup succeeded on 14. GUI/LB update jobs did not execute. All four components were ready on 14 with high-water 20 and the same release ID retained; the 158,029-byte MAIN SQL seal, no SQL backup files in GUI maintenance state and unchanged 21 checks/native/producer PIDs were verified. The original cause remains unconfirmed; no successful backend update is claimed. | FAIL (safe recovery verified) |
 | Optional GUI outage and playback | 20 / `c270651` | No final candidate-15 outage result | The planned final sequence-20 outage check was not performed after the unexpected U4 failure. The earlier sequence-19 outage evidence remains separate. | NOT PERFORMED (optional) |
 
-Watch `433546b2f304b0fd5afbc0764a18a1cb` ran for 461.81 seconds over the same
-persistent viewer connections through U1D and the outage check. It received
-140,900 packets from the first LB and 140,800 from the second. Each LB passed
-35 newly authorized TS requests and 35 HLS checks, with zero observed errors.
-During the confirmed GUI outage, the separate new-viewer samples validated
-50 TS packets and 1,792 HLS packets on each LB.
+Latest signed candidate:
 
-The separate sequence-19 U2 watch ran for 595.55 seconds. It received 180,900
-packets from the first LB and 180,850 from the second. Each LB passed 49 newly
-authorized TS requests and 49 HLS checks, with zero observed errors. These are
-U2 observations, separate from the U1D/outage watch and from sequence-20
-cases.
+| Case | Signed artifact / source | Version / continuity result | Actual evidence | Status |
+| --- | --- | --- | --- | --- |
+| U5 — actual GUI update | 21 / `f6ed81d` | 14 → 15, all four | Browser job `dced55ea84c0d9c17976566ff46989e8` automatically resumed after the verified BUSY subcheck and completed all four components on 15, without another POST. A 158,204-byte MAIN SQL backup and seal were verified, with no SQL backup files in GUI maintenance state. The immutable MAIN checkpoint receipt was identical through BUSY and terminal success. All 21 business/identity checks and native/producer PIDs matched; all four high-water marks recorded sequence 21 and its release ID. | PASS |
+| U5 — controlled BUSY recovery subcheck | 21 / `f6ed81d` | Same job automatically resumed, no second POST | After the exact MAIN checkpoint succeeded with `mutation_started=false` and a valid same-job lease, the fixture held the primary MAIN lock for 20.008 seconds. The actual coordinator reported `MAINTENANCE_BUSY`, `updating_main`, a scheduled retry and `inflight=main`; the checkpoint receipt, checkpoint journal and lease remained unchanged. The lock was released in cleanup and the same job resumed automatically. The fixture made zero HTTP POSTs, zero apply calls and no software writes. This proves this controlled scenario, not the original U4 cause. | PASS |
+| R4 — GUI software restore | 21 / `f6ed81d` | 15 → 14, all four | At 15:18 Cairo time, root submitted the exact U5 recovery point `dced55ea84c0d9c17976566ff46989e8` once through the same document. Job `208ff508223e29767332a13ea747d18f` completed all four restores. A fresh 158,232-byte MAIN SQL backup and seal were verified, with no SQL backup files in GUI maintenance state. All 21 business/identity checks and native/producer PIDs matched; all four high-water marks retained sequence 21 and its release ID despite effective software 14. | PASS |
+| U6 — same-release GUI update again | 21 / `f6ed81d` | 14 → 15, all four | Root selected the same immutable sequence-21 release again through the same GUI document. Browser job `f27907097ecdbb0243ad1f073974ba16` and its request key were distinct from U5; all four stages completed on 15. A 162,028-byte MAIN SQL backup and seal were verified, with no SQL backup files in GUI maintenance state. All 21 business/identity checks and native/producer PIDs matched; all four high-water marks retained sequence 21 and the same release ID. | PASS |
+| Final GUI outage and playback | 21 / `f6ed81d` | Existing and fresh native media continue while HTTP is down | Only the isolated QA web service and dedicated SUITE1 FPM service were stopped. All four SUITE1/SUITE2 login/control HTTP probes returned `ConnectionRefused` during a 4.93056-second window. The same persistent media connections each gained 244,400 bytes; each LB also delivered 50 valid fresh TS packets and 1,788 HLS packets while HTTP was down. Both services were restored in cleanup with zero restoration errors. SUITE1 login/control returned 200/200; SUITE2 returned its baseline login 303 and control 200. SUITE2 FPM PID/source and transport pins were unchanged. Final watch and invariant closure passed. | PASS |
 
-Sequence-20 watch `f967726f2da289f46075d9edf2d24fba` covered U3 and R2 in a
-separate 435.73-second window. Its persistent TS connections received 133,100
-valid packets from LB server 2 and 133,050 from LB server 4. Each LB passed 36
-fresh TS requests and 36 HLS checks. All error arrays were empty and connection
-continuity passed. This window does not stand in for the later optional
-sequence-20 GUI-outage check.
+## Media observation windows
 
-Final package assets are retained. The earlier storage-capacity blocker was
-resolved when the user freed 32 GB before R1. R1 and U2 completed using the
-sequence-19 artifact explicitly identified above. Sequence-20 U3, R3 and the R2
-failure-recovery check are verified; the unexpected U4 failure remains under
-investigation and has not been accepted in this record.
-The final watch stopped with QA stable and ready on baseline 14, not candidate
-15. No final sequence-20 outage pass is claimed.
-Later documentation commits do not change the
-tested executable candidate `c270651` or require another executable rebuild.
+Each row is a separate observation window. Packet and request counts are not
+combined, and no connection or PID continuity is claimed across the WSL reboot.
+
+| Sequence / cases / watch | Duration (seconds) | Valid TS packets, first / second LB | Fresh TS / HLS checks per LB | Media errors |
+| --- | --- | --- | --- | --- |
+| 19 — U1D/outage — `433546b2f304b0fd5afbc0764a18a1cb` | 461.81 | 140,900 / 140,800 | 35 / 35 | 0 |
+| 19 — U2, separate watch | 595.55 | 180,900 / 180,850 | 49 / 49 | 0 |
+| 20 — U3/R2 — `f967726f2da289f46075d9edf2d24fba` | 435.73 | 133,100 / 133,050 | 36 / 36 | 0 |
+| 20 — R3/U4 — `1570cfb1e4540104beddb7baa89cbb2b` | 334.01 | 102,300 / 102,900 | 28 / 28 | 0 |
+| 21 — U5/R4 — `71342054dcf03039760bb3573439727b` | 632.33 | 191,700 / 191,650 | 52 / 52 | 0 |
+| 21 — U6 — `c7fbff7bce85adb1ab2db53c94396c7d` | 900.339 | 271,500 / 271,500 | 72 / 72 | 0 |
+| 21 — final outage — `73f671ab6a1eced2d69d0d712e0da8d1` | 70.989424 | 24,950 / 24,900 | 6 / 6 | 0 |
+
+Persistent-connection continuity passed in the verified sequence-20/21 watches.
+The historical R3/U4 window does not turn U4 into a successful update or claim
+an unperformed sequence-20 GUI outage. In the sequence-19 GUI-only outage,
+separate new-viewer samples validated 50 TS packets and 1,792 HLS packets per LB.
+
+The final 70.989424-second watch included observations around the stronger
+sequence-21 outage; confirmed HTTP unavailability lasted 4.93056 seconds. Its
+existing connections and fresh TS/HLS samples passed during that actual outage,
+as detailed in the case row. Two earlier QA pre-stop guard attempts aborted
+before any outage or service change. The successful test used a serialized
+15-second baseline guard; the aborted attempts are not counted as outages.
+
+Signed package assets and private receipts are retained. The earlier capacity
+blocker was resolved when the user freed 32 GB before R1. Documentation edits
+do not change the executable source identified for each signed candidate.
 
 Software restore does not import an older SQL dump. SQL remains on MAIN and is
 retained for a separate, explicitly authorized data-recovery operation. Neither
@@ -166,16 +222,34 @@ comparisons apply only within that post-reboot window; they do not establish
 continuity across the WSL reboot or supply final U1D/outage acceptance.
 
 The earlier failures explain the fixes. Their observations do not supply the
-evidence for the completed sequence-19 cases, and they do not establish that the
-unresolved sequence-20 U4 row passed. Their private receipts, generated
+evidence for the completed sequence-19/20 cases, and they do not establish that
+historical U4 passed. The latest sequence-21 results have their own verified receipts. Their private receipts, generated
 signing material, compiled artifacts, VM state and customer fixtures remain
 outside Git.
 
-## Completion criteria
+## Final closure and delivery boundary
 
-Resolve and verify the unexpected U4 failure before completing this record.
-Review the remaining final receipts and fill in actual transaction outcomes,
-backup/seal counts, media counts and PID comparisons. Report the verified source
-push separately from release publication,
-catalog activation and deployment. Production activation remains a separate
-authorized step.
+Final proof passed: MAIN, both LBs and the tenant GUI are ready on candidate 15.
+All four high-water marks retain sequence 21 and its immutable release ID.
+The 21 selected business/identity checks and native service/producer PIDs match
+the controlled baseline. Tenant GUI and operator source each verified 6,540
+file hashes against `f6ed81d`; protected transport pins are unchanged.
+
+All three sequence-21 MAIN SQL backups are retained with verified seals. Final
+scoped searches found no SQL backup copies in GUI maintenance state or active
+source, or in either LB's maintenance/backups scopes. This is not a whole-host
+claim about every possible SQL file.
+
+No active maintenance job, MAIN lease, held test-lock fixture or media-watch
+process remains. Health faults are disarmed and the original QA nginx fragment
+is restored. The QA web service and both tenant FPM services are active; SUITE2
+source and FPM PID are unchanged. Exactly one verified supervised QA worker is
+active, with an empty queue and unchanged PHP 8.3/ssh2 runtime and protected
+configuration. The prior verified background worker was replaced by that single
+supervised instance.
+
+Isolated QA acceptance is complete with the notification limitation recorded
+above. Historical U4 remains a safely failed run with an unproven original
+cause. Source delivery is separate from release publication, customer-catalog
+activation and production deployment; none was performed for production in this
+task. Production activation remains a separate authorized step.
