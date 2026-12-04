@@ -116,6 +116,7 @@ class BackupService {
 	 * @return bool|null true: restored. false: the import failed. null: refused, the live database could not be dumped first.
 	 */
 	public static function restore(string $filename, bool $rForce = false): ?bool {
+        if(file_exists('/var/lib/xcvm-independent-updates/maintenance-active.json'))return false;
         if (!is_file($filename) || is_link($filename) || BackupIntegrity::inspect($filename) === 'failed') return false;
         $lock = BackupIntegrity::lock();
         if (!$lock) return false;

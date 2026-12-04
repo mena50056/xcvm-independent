@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import {webcrypto} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+
+const root=path.dirname(fileURLToPath(import.meta.url));
+const source=fs.readFileSync(path.join(root,'control/maintenance.js'),'utf8');
+const html=fs.readFileSync(path.join(root,'control/index.html'),'utf8');
+const words=JSON.parse(fs.readFileSync(path.join(root,'control/i18n/en.json'),'utf8'));
+const required=new Set([...html.matchAll(/data-i18n="(maintenance_[^"]+)"/g)].map(v=>v[1]));
+for(const match of source.matchAll(/\bt\('([A-Za-z0-9_]+)'/g))if(!match[1].endsWith('_'))required.add('maintenance_'+match[1]);
+for(const lang of ['en','ar','fr','es']){
+ const dictionary=JSON.parse(fs.readFileSync(path.join(root,'control/i18n/'+lang+'.json'),'utf8'));
+ for(const key of required)assert.equal(typeof dictionary[key],'string',lang+' lacks '+key);
+}
+
+function fixture(){return {enabled:true,paired:true,current:{main:{version:'v0.1.0-lab.14',status:'online'},ui:{version:'v0.1.0-lab.14',status:'ready'},nodes:[]},release:{id:'release-15',version:'v0.1.0-lab.15',signed:true,compatible:true,source_commit:'a'.repeat(40),created_at:1796340000,summary:'Verified candidate',components:[{role:'main'},{role:'nodes'},{role:'ui'}]},checkpoints:[{id:'point-14',version:'v0.1.0-lab.14',created_at:1796340000,verified:true,restorable:true,components:['main','nodes','ui']}],job:null,history:[]};}
+function makeUI(api){
+ let activeElement=null,clock=1796340000000;
+ class Element{
+  constructor(tag='div',id=''){this.tagName=tag.toUpperCase();this.id=id;this.children=[];this.attributes={};this.dataset={};this.hidden=false;this.disabled=false;this.value='';this.checked=false;this.open=false;this.listeners={};this.isConnected=true;this._text='';}
+  set innerHTML(v){throw new Error('Untrusted HTML insertion');}
+  set textContent(value){this._text=String(value);this.children=[];}
+  get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this._text='';this.children=[...nodes];}
+  setAttribute(name,value){this.attributes[name]=String(value);if(name==='open')this.open=true;}
+  removeAttribute(name){delete this.attributes[name];if(name==='open')this.open=false;}
+  addEventListener(name,fn){(this.listeners[name]??=[]).push(fn);}
+  focus(){activeElement=this;}
+  showModal(){assert.equal(this.open,false);this.open=true;}
+  close(){this.open=false;}
+  querySelectorAll(selector){const tags=selector.split(',').map(s=>s.toUpperCase()),out=[];for(const child of this.children){if(tags.includes(child.tagName))out.push(child);out.push(...child.querySelectorAll(selector));}return out;}
+  reset(){for(const child of this.querySelectorAll('input')){child.value='';child.checked=false;}}
+  reportValidity(){return elements.get('maintenance-reviewed').checked&&!!elements.get('maintenance-account-password').value;}
+ }
+ const elements=new Map([...html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bid="([^"]+)"/g)].map(v=>[v[2],new Element(v[1],v[2])]));
+ const form=elements.get('maintenance-confirm-form');form.append(...['maintenance-reviewed','maintenance-account-password','maintenance-confirm-submit','maintenance-confirm-cancel','maintenance-confirm-close'].map(id=>elements.get(id)));
+ const listeners={},timers=new Map();let timerId=0;
+ const document={hidden:false,getElementById:id=>{assert.ok(elements.has(id),id);return elements.get(id);},createElement:tag=>new Element(tag),addEventListener:(name,fn)=>{listeners[name]=fn;}};
+ const context={window:{},document,crypto:webcrypto,Uint8Array,Date:class extends Date{static now(){return clock;}},setTimeout:(fn,delay)=>{const id=++timerId;timers.set(id,{fn,delay});return id;},clearTimeout:id=>timers.delete(id),console};vm.createContext(context);vm.runInContext(source,context);
+ const ui=context.window.HorusMaintenance,translate=(key,values={})=>Object.entries(values).reduce((text,[name,value])=>text.replaceAll('{'+name+'}',String(value)),words[key]||key);
+ ui.mount({base:'/QA',api,t:translate,error:code=>'ERROR '+code,stamp:value=>'time '+value});
+ return {ui,elements,timers,clock:amount=>{clock+=amount;},activeElement:()=>activeElement,flush:async()=>{for(let i=0;i<8;i++)await Promise.resolve();},start:async()=>{ui.session(true,'qa-main-1');await ui.view(true);},submit:async()=>form.listeners.submit[0]({preventDefault(){}}),fill:()=>{elements.get('maintenance-reviewed').checked=true;elements.get('maintenance-account-password').value='private-fixture-password';}};
+}
+
+// An invalid release or checkpoint never gains an actionable confirmation.
+{
+ const state=fixture();state.release.signed=false;state.checkpoints[0].verified=false;const requests=[];
+ const x=makeUI(async(p,d)=>{requests.push([p,d]);return structuredClone(state);});await x.start();
+ assert.equal(x.elements.get('maintenance-update').disabled,true);x.elements.get('maintenance-update').onclick();assert.equal(x.elements.get('maintenance-confirm').open,false);
+ assert.match(x.elements.get('maintenance-current').textContent,/No registered load balancers/);
+ const checkpoints=x.elements.get('maintenance-checkpoints');assert.equal(checkpoints.children[0]?.children.length,2,checkpoints.textContent+' | '+x.elements.get('maintenance-message').textContent);const restore=checkpoints.children[0].children[1].children[1];assert.equal(restore.disabled,true);restore.onclick();assert.equal(x.elements.get('maintenance-confirm').open,false);
+ state.release.signed=true;state.release.compatible=false;await x.ui.refresh();assert.equal(x.elements.get('maintenance-update').disabled,true);
+ assert.ok(requests.every(([p])=>p==='maintenance/status'));
+}
+
+// Ambiguous transport failures reuse the same key, never announce completion,
+// and clear passwords before a background request is accepted.
+{
+ const state=fixture(),posts=[];let fail=true;
+ const x=makeUI(async(p,d)=>{if(p==='maintenance/status')return structuredClone(state);posts.push(structuredClone(d));if(fail){fail=false;throw Error('offline');}state.job={id:'job-1',request_id:'job-1',operation:'update',state:'queued',phase:'queued'};state.last_request={id:'job-1',idempotency_key:d.idempotency_key};return {request_id:'job-1'};});await x.start();
+ x.elements.get('maintenance-update').onclick();x.fill();await x.submit();await x.flush();assert.equal(x.elements.get('maintenance-account-password').value,'');assert.equal(posts.length,1);assert.equal(x.elements.get('maintenance-confirm').open,true);
+ assert.match(x.elements.get('maintenance-message').textContent,/before the request was confirmed/);x.elements.get('maintenance-confirm-cancel').onclick();x.elements.get('maintenance-update').onclick();x.fill();await x.submit();await x.flush();
+ assert.equal(posts.length,2);assert.equal(posts[0].idempotency_key,posts[1].idempotency_key);assert.match(posts[0].idempotency_key,/^[a-f0-9]{32}$/);assert.equal(posts[1].release_id,'release-15');assert.equal(posts[1].checkpoint_id,undefined);assert.equal(x.elements.get('maintenance-confirm').open,false);assert.equal(x.elements.get('maintenance-update').disabled,true);assert.match(x.elements.get('maintenance-progress-detail').textContent,/Waiting/);assert.doesNotMatch(x.elements.get('maintenance-progress-detail').textContent,/Update completed/);
+ state.job.state='failed';state.job.phase='completed';state.job.rollback=true;state.job.error='HEALTH_FAILED';await x.ui.refresh();assert.match(x.elements.get('maintenance-progress-detail').textContent,/previous software and configuration were restored/);
+}
+
+// Recovery sends the reviewed checkpoint, and a changed selection is refused.
+{
+ const state=fixture(),posts=[];const x=makeUI(async(p,d)=>{if(p==='maintenance/status')return structuredClone(state);posts.push(structuredClone(d));return {request_id:'restore-1'};});await x.start();
+ const button=()=>x.elements.get('maintenance-checkpoints').children[0].children[1].children[1];button().onclick();x.fill();state.checkpoints[0].version='replaced-without-review';await x.ui.refresh();await x.submit();assert.equal(posts.length,0);assert.equal(x.elements.get('maintenance-confirm').open,false);assert.match(x.elements.get('maintenance-message').textContent,/changed/);
+ button().onclick();x.fill();await x.submit();await x.flush();assert.equal(posts.length,1);assert.equal(posts[0].operation,'restore');assert.equal(posts[0].checkpoint_id,'point-14');assert.equal(posts[0].release_id,undefined);
+}
+
+// Logout/MAIN changes invalidate late responses and clear open confirmation.
+{
+ let resolve;const stale=new Promise(done=>{resolve=done;});const x=makeUI(async()=>stale);x.ui.session(true,'old-main');x.ui.view(true);x.ui.session(false,'new-main');resolve(fixture());await x.flush();assert.equal(x.elements.get('maintenance-update').disabled,true);assert.equal(x.elements.get('maintenance-confirm').open,false);assert.doesNotMatch(x.elements.get('maintenance-current').textContent,/lab\.14/);
+}
+
+// A language change requires a new review and does not retain a typed password.
+{
+ const state=fixture();const x=makeUI(async()=>structuredClone(state));await x.start();x.elements.get('maintenance-update').onclick();x.fill();x.ui.language();assert.equal(x.elements.get('maintenance-confirm').open,false);assert.equal(x.elements.get('maintenance-account-password').value,'');
+}
+
+// No second request can be created while a submit is in flight. A logout also
+// restores disabled form fields, so a new session can make its own request.
+{
+ let resolve,posts=0;const waiting=new Promise(done=>{resolve=done;});const state=fixture();const x=makeUI(async(p)=>p==='maintenance/status'?structuredClone(state):(posts++,waiting));await x.start();x.elements.get('maintenance-update').onclick();x.fill();const first=x.submit();const second=x.submit();await second;assert.equal(posts,1);assert.equal(x.elements.get('maintenance-account-password').value,'');x.ui.session(false,'signed-out');resolve({request_id:'late'});await first;await x.flush();assert.equal(x.elements.get('maintenance-account-password').disabled,false);assert.equal(x.elements.get('maintenance-confirm').open,false);assert.equal(x.elements.get('maintenance-update').disabled,true);
+}
+
+console.log('Maintenance UI: trust gates, confirmation identity, idempotency, job states, secret clearing, stale sessions and four-language coverage passed.');

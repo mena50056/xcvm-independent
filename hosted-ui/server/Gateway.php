@@ -33,6 +33,7 @@ final class HorusHostedGateway {
             $this->respond($this->sessionView());return;
         }
         if($method==='GET'&&$path==='/api/control/password-status'){$this->respond($this->passwordStatus());return;}
+        if($method==='GET'&&$path==='/api/maintenance/status'){$this->account(true);require_once dirname(__DIR__).'/maintenance/ClientQueue.php';$this->respond((new \Horus\Maintenance\ClientQueue($this->state))->status());return;}
         if($method==='GET'&&$path==='/api/control/status'){
             $account=$this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$status=(new \Horus\Lifecycle\ClientQueue($this->state))->status();
             // MAIN has no administrator UI in hosted mode. Deliver the tenant's GUI login.
@@ -48,6 +49,11 @@ final class HorusHostedGateway {
         if(!is_array($data))throw new HorusConnectError(400,'INVALID_REQUEST');
         if($path==='/api/login'){$this->login($data,$ip);$this->respond($this->sessionView());return;}
         if($path==='/api/logout'){$_SESSION=[];session_destroy();setcookie(HorusPanelPath::cookieName($this->base),'',['expires'=>1,'path'=>$this->base.'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);$this->respond(['authenticated'=>false]);return;}
+        if($path==='/api/maintenance/request'){
+            $account=$this->account(true);$this->confirmPassword($data['account_password']??null,$ip);require_once dirname(__DIR__).'/maintenance/ClientQueue.php';
+            $lock=$this->maintenanceLock();try{$this->migrationBarrier($account,$ip);$id=(new \Horus\Maintenance\ClientQueue($this->state))->request($data,$_SESSION['username'],$_SESSION['version']);}finally{flock($lock,LOCK_UN);fclose($lock);}
+            $this->respond(['request_id'=>$id]);return;
+        }
         if($path==='/api/control/migration'){$account=$this->account(true);$this->respond($this->migration($account,$data,$ip));return;}
         if($path==='/api/control/request'){
             $this->account(true);require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';
@@ -95,6 +101,8 @@ final class HorusHostedGateway {
         $lock=$this->maintenanceLock();
         try{
             if(!in_array($op,['features','list','status','cancel'],true)){
+                require_once dirname(__DIR__).'/maintenance/ClientQueue.php';$maintenance=(new \Horus\Maintenance\ClientQueue($this->state))->status();
+                if(in_array($maintenance['job']['state']??'', ['queued','running','recovering','needs_attention'],true))throw new HorusConnectError(409,'MIGRATION_MAINTENANCE_BUSY');
                 require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$status=(new \Horus\Lifecycle\ClientQueue($this->state))->status();
                 if(in_array($status['job']['state']??'',['queued','running','recovering','needs_attention','awaiting_confirmation'],true)||(glob($this->state.'/control-request-*.json')?:[]))throw new HorusConnectError(409,'MIGRATION_SETUP_BUSY');
             }

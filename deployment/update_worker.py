@@ -360,7 +360,60 @@ def stop_web():
     subprocess.run(['systemctl', 'stop', 'xcvm-independent-lab'], check=True, timeout=45)
 
 
+def signed_update_gate(candidate, current, role='main'):
+    """An enrolled target never falls back to the legacy unsigned apply path.
+
+    Only the independently installed root policy chooses trust. The local
+    maintenance executor owns sequence reservations/recovery; this second gate
+    rechecks signatures, pinned validity, current-version compatibility and the
+    exact local bytes consumed by the older component updater.
+    """
+    marker = STATE / 'signed-mode.json'
+    if not marker.exists() and not marker.is_symlink():
+        return None
+    import signed_release as signed
+    policy = signed.strict_json(signed._read(signed.protected_path(marker), signed.MAX_MANIFEST))
+    if set(policy) != {'schema', 'config'} or type(policy['schema']) is not int or policy['schema'] != 1 or not isinstance(policy['config'], str):
+        raise ValueError('Invalid root signed-mode policy')
+    config_path = signed.protected_path(policy['config'])
+    config = signed.strict_json(signed._read(config_path, signed.MAX_MANIFEST))
+    if type(config.get('schema')) is not int or config.get('schema') != 1 or config.get('role') != role or config.get('root') != str(ROOT) or config.get('update_state') != str(STATE) or not isinstance(config.get('trust'), str) or not isinstance(config.get('catalog'), str):
+        raise ValueError('Signed-mode target configuration mismatch')
+    trust = signed.protected_path(config['trust'])
+    attestation = candidate.get('signed_release')
+    if not isinstance(attestation, dict) or set(attestation) != {'manifest', 'signature', 'trust', 'release_id'} or attestation.get('trust') != str(trust):
+        raise ValueError('Signed-mode update requires a verified local release attestation')
+    if any(not isinstance(attestation.get(key), str) for key in ['manifest', 'signature', 'release_id']):
+        raise ValueError('Invalid signed-mode release attestation')
+    manifest = signed.protected_path(attestation['manifest'])
+    signature = signed.protected_path(attestation['signature'])
+    catalog = signed.protected_path(config['catalog'], directory=True)
+    if manifest.name != signed.MANIFEST or signature != manifest.parent / signed.SIGNATURE or manifest.parent != catalog / attestation['release_id']:
+        raise ValueError('Signed-mode release envelope path mismatch')
+    document = signed.verify_release(manifest, signature, trust)
+    if signed.release_id(document) != attestation['release_id'] or candidate.get('version') != document['version']:
+        raise ValueError('Signed-mode release identity mismatch')
+    # Replaying another job is refused by the executor's persistent high-water
+    # sequence. Using zero here permits that executor to resume the same reserved
+    # transaction without introducing an alternate trust/bypass switch.
+    signed.assert_compatible(document, role, current, previous_sequence=0)
+    roles = ('main_manifest', 'main_payload', 'node_installer') if role == 'main' else ('node_manifest', 'node_payload') if role == 'node' else ()
+    if not roles:
+        raise ValueError('Unsupported signed-mode component updater')
+    expected = {document['artifacts'][name]['file']: name for name in roles}
+    assets = candidate.get('assets')
+    if not isinstance(assets, dict) or set(assets) != set(expected):
+        raise ValueError('Signed-mode component asset roles mismatch')
+    for filename, name in expected.items():
+        path = manifest.parent / filename
+        if assets[filename] != str(path):
+            raise ValueError('Signed-mode updater only accepts its verified local artifact paths')
+        signed.verify_artifact(document, name, path)
+    return document
+
+
 def apply_update(candidate, current):
+    signed_update_gate(candidate, current)
     if version(candidate['version']) <= version(current):
         raise ValueError('MAIN update must be newer than installed')
     manifest = json.loads(get(candidate['assets'][MANIFEST], binary=True))
@@ -396,7 +449,13 @@ def apply_update(candidate, current):
             if target.exists():
                 saved = backup / name
                 saved.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(target, saved)
+                # App-owned source can be renamed concurrently by its account.
+                # Read it with that account's permissions so a raced link cannot
+                # smuggle a root-only file into a later application rollback.
+                with code_writer(name):
+                    info=target.stat();previous=target.read_bytes()
+                saved.write_bytes(previous)
+                saved.chmod(info.st_mode&0o777)
         files = changed
         bridge=bool(files and headless(ROOT) and subprocess.run(['systemctl','is-active','--quiet','horus-main-management'],capture_output=True).returncode==0)
         (backup / 'restore.json').write_text(json.dumps({'version': current, 'files': old}))

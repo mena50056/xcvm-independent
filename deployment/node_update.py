@@ -81,6 +81,7 @@ def health():
 
 
 def apply(item, current):
+    common.signed_update_gate(item, current, 'node')
     if common.version(item['version']) <= common.version(current):
         raise ValueError('Node update must be newer than installed')
     manifest, asset = (POLICY_MANIFEST, POLICY_PAYLOAD) if POLICY_MANIFEST in item['assets'] else (MANIFEST, PAYLOAD)

@@ -3,10 +3,12 @@
 `deployment/repository.json` supplies the candidate version. A suite is built
 from one clean committed checkout, not by patching an older runtime archive's
 application files. Existing runtime archives supply only the verified binaries.
-The current private candidate is `v0.1.0-lab.14`; this is not a public GitHub
+The current private candidate is `v0.1.0-lab.15`; this is not a public GitHub
 release. Building it does not move `installer-public-v13` or activate a customer
 catalog. The separately authorized production activation is recorded in the
-[acceptance record](UNIFIED_RELEASE_QA.md#production-activation--2026-12-04).
+[acceptance record for candidate 14](UNIFIED_RELEASE_QA.md#production-activation--2026-12-04).
+Candidate 15 adds the [signed client maintenance workflow](../hosted-ui/MAINTENANCE.md);
+its source push does not activate a production release or customer catalog.
 
 Build on Linux using the tested PHP migration extensions and Linux amd64
 management executable compiled from the same checkout:
@@ -21,7 +23,7 @@ python3 deployment/build_suite.py \
   --management-binary /private/horus-management \
   --migration-extensions /private/migration-extensions \
   --native-agent-gzip /private/xc_agent-linux-amd64.gz \
-  --from-version v0.1.0-lab.13
+  --from-version v0.1.0-lab.14
 python3 deployment/build_suite.py --verify /private/new-suite
 ```
 

@@ -12,7 +12,7 @@ final class ClientQueue {
         if(!preg_match('/^[a-f0-9]{64}$/D',$this->config['request_key']??'')||strlen(base64_decode($this->config['worker_public']??'',true)?:'')!==32)throw new \RuntimeException('CONTROL_NOT_CONFIGURED');
     }
     public function send(string $operation,array $data,string $actor,string $version): string {
-        if(!in_array($operation,['prepare','confirm','cancel','ack','account_password'],true))throw new \InvalidArgumentException('INVALID_CONTROL_OPERATION');
+        if(!in_array($operation,['prepare','confirm','cancel','ack','account_password','maintenance'],true))throw new \InvalidArgumentException('INVALID_CONTROL_OPERATION');
         $keyfile=$this->state.'/control-client.key';
         $lock=fopen($this->state.'/control-client.lock','c');chmod($this->state.'/control-client.lock',0600);flock($lock,LOCK_EX);
         try{

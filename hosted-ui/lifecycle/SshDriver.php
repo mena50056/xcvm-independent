@@ -63,7 +63,9 @@ final class SshDriver implements Driver {
             $this->script($connection,$job);$exists=trim($this->run($connection,'if test -f '.escapeshellarg($remote.'/started.json').' || systemctl show '.escapeshellarg('horus-bootstrap-'.$job['id']).' -p LoadState --value | grep -qx loaded; then echo yes; else echo no; fi'))==='yes';
             if(!$exists){
                 $checkpoint('uploading');if($job['action']!=='connect')$this->send($connection,$catalog['package'],$remote.'/main.tar.gz',$catalog['sha256']);
-                $options=['job'=>$job['id'],'panel'=>$job['panel'],'ip'=>$job['ip'],'action'=>$job['action'],'instance'=>$job['plan']['instance']??null,'package_sha256'=>$catalog['sha256'],'origin'=>$p['origin'],'base_path'=>$p['base_path'],'ui_root'=>$this->config['app_root'],'peer'=>$this->config['peer'],'test_tls'=>false];
+                $tenantRoot='/opt/horus-ui/tenants/'.$job['panel'].'/app';$uiRoot=$this->config['app_root'];
+                if(isset($this->config['maintenance_config'])&&is_dir($tenantRoot)&&!is_link($tenantRoot)&&fileowner($tenantRoot)===0&&(fileperms($tenantRoot)&0022)===0)$uiRoot=$tenantRoot;
+                $options=['job'=>$job['id'],'panel'=>$job['panel'],'ip'=>$job['ip'],'action'=>$job['action'],'instance'=>$job['plan']['instance']??null,'package_sha256'=>$catalog['sha256'],'origin'=>$p['origin'],'base_path'=>$p['base_path'],'ui_root'=>$uiRoot,'peer'=>$this->config['peer'],'test_tls'=>false];
                 if(isset($this->config['test_tls'])){
                     $options['test_tls']=true;foreach(['crt','key'] as $extension){$local=$this->config['test_tls'][$extension];$this->send($connection,$local,$remote.'/test.'.$extension,hash_file('sha256',$local));}
                 }

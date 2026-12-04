@@ -41,6 +41,7 @@ final class IndependentUpdates {
 
     public static function queue(string $action, string $version = ''): void {
         if (!in_array($action, ['check', 'apply'], true)) throw new \RuntimeException('Invalid update action');
+        if ($action==='apply'&&file_exists(self::STATE.'/signed-mode.json')) throw new \RuntimeException('Signed updates are managed from the client center');
         if ($action === 'apply' && !preg_match('/^v\d+\.\d+\.\d+(?:-lab\.\d+)?$/D', $version)) {
             throw new \RuntimeException('Invalid update version');
         }

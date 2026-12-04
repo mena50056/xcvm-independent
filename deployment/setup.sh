@@ -42,6 +42,8 @@ for path in "$ROOT/deployment" "$ROOT/runtime"; do
     find "$path" -type d -exec chmod 755 {} +
   fi
 done
+chown root:root "$ROOT/installed.json" "$ROOT/release.json"
+chmod 644 "$ROOT/installed.json" "$ROOT/release.json"
 chown root:xcvm_lab "$ROOT/tls"
 chmod 750 "$ROOT/tls"
 chown -R root:xcvm_lab "$ROOT/tls"

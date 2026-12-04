@@ -26,6 +26,7 @@ final class MigrationService {
     /** This is the only runtime-exported method. Scope is additionally bound to the signed MAIN grant. */
     public static function request(string $scope,string $operation,array $data=[]): array {
         $grant=(string)getenv('HORUS_UI_GRANT');if(!preg_match('/^[a-f0-9]{24}$/D',$grant))throw new \RuntimeException('MIGRATION_GATEWAY_REQUIRED');JobStore::scope($scope);
+        if(!in_array($operation,['features','list','status','cancel'],true)&&file_exists('/var/lib/xcvm-independent-updates/maintenance-active.json'))throw new \RuntimeException('MIGRATION_MAINTENANCE_BUSY');
         try{return self::center()->request(hash('sha256',$grant.':'.$scope),$operation,$data);}
         catch(\Throwable $e){throw new \RuntimeException(preg_match('/^MIGRATION_[A-Z0-9_]{1,65}$/D',$e->getMessage())?$e->getMessage():'MIGRATION_JOB_FAILED');}
     }

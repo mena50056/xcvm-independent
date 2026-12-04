@@ -32,6 +32,7 @@ jobs:
       - run: sudo python3 tests/manager-recovery.py
       - run: php -l deployment/manage_manager.php
       - run: php tests/lifecycle.php
+      - run: sudo php tests/maintenance-client.php
       - run: php tests/client-account.php
       - run: php tests/client-health.php
       - run: php -d memory_limit=512M tests/migration-reader.php
@@ -44,7 +45,7 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
           HORUS_MIGRATION_BROWSER_DRIVER: '["node","tests/migration-browser.cjs"]'
       - run: python3 tests/lifecycle-remote.py
-      - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/maintenance hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php
       - run: php -l deployment/setup_lifecycle.php
       - run: python3 deployment/build_full_ui.py --output "$RUNNER_TEMP/horus-original-gui.tar.gz"
@@ -64,6 +65,8 @@ jobs:
       - run: node --check hosted-ui/public/assets/app.js
       - run: node --check hosted-ui/control/control.js
       - run: node --check hosted-ui/control/migration.js
+      - run: node --check hosted-ui/control/maintenance.js
+      - run: node hosted-ui/test_maintenance_ui.mjs
       - run: node --check hosted-ui/manager/public/app.js
       - run: node --check hosted-ui/manager/public/operations.js
       - run: php tests/hosted-connect.php
@@ -150,7 +153,7 @@ jobs:
       - run: node --check panel/src/Public/assets/admin/xcvm/assistant.js
       - run: node --check panel/src/Public/assets/admin/horus/proxy.js
       - run: node --check panel/src/Public/assets/admin/horus/proxy-monitor.js
-      - run: sudo apt-get update -qq && sudo apt-get install -y nginx openssl
+      - run: sudo apt-get update -qq && sudo apt-get install -y nginx openssl openssh-client
       - run: sudo python3 -B deployment/test_proxy_runtime.py
       - run: sudo python3 -B deployment/test_proxy_monitor.py
       - run: python3 -B deployment/test_main_ip_tls.py
@@ -163,6 +166,15 @@ jobs:
       - run: python3 deployment/test_node_updates.py
       - run: python3 deployment/test_updates.py
       - run: sudo --preserve-env=GITHUB_ACTIONS python3 deployment/test_update_privileges.py
+      - name: Verify signed maintenance and tenant recovery
+        run: |
+          sudo python3 -B -m unittest discover -s deployment -p test_signed_release.py
+          sudo python3 -B -m unittest discover -s deployment -p test_signed_update_gate.py
+          sudo python3 -B -m unittest discover -s deployment -p test_coordinator_transport.py
+          sudo python3 -B -m unittest discover -s deployment -p test_maintenance_runtime.py
+          sudo python3 -B -m unittest discover -s deployment -p test_maintenance_coordinator.py
+          sudo python3 -B -m unittest discover -s deployment -p test_setup_maintenance.py
+          sudo python3 -B -m unittest discover -s deployment -p test_tenant_ui.py
       - run: php tests/independent-updates.php
       - run: python3 deployment/test_packaging.py
       - run: python3 deployment/test_bootstrap.py

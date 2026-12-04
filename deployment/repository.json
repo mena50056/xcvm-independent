@@ -2,7 +2,7 @@
   "repository": "mena50056/xcvm-independent",
   "private": false,
   "supported_platform": "ubuntu-22.04-amd64",
-  "release": "v0.1.0-lab.14",
+  "release": "v0.1.0-lab.15",
   "installer_ref": "installer-public-v13",
   "experimental": true
 }

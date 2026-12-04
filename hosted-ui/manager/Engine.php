@@ -25,6 +25,13 @@ final class Engine {
     public function __construct(private Store $store,private \HorusUiRegistry $registry,private PoolDriver $pools,private array $config) {}
     private function actor(array $job): void {$a=Common::read($this->config['web_state'].'/owner.json',8192);if(empty($a['enabled'])||!hash_equals($a['username'],(string)($job['actor']??''))||!hash_equals($a['version'],(string)($job['version']??'')))throw new \RuntimeException('OWNER_SESSION_CHANGED');}
     private function idle(string $panel): void {
+        $pointer=$this->config['lifecycle_state'].'/maintenance-state.json';
+        if(file_exists($pointer)){
+            $info=lstat($pointer);if(is_link($pointer)||!$info||$info['uid']!==0||($info['mode']&0022))throw new \RuntimeException('CUSTOMER_SETUP_UNAVAILABLE');
+            $ledger=\HorusConnectProtocol::load($pointer);$state=$ledger['state']??'';
+            if(!is_string($state)||!preg_match('~^/[A-Za-z0-9_./-]+$~D',$state)||in_array('..',explode('/',$state),true)||is_link($state)||fileowner($state)!==0||(fileperms($state)&0077))throw new \RuntimeException('CUSTOMER_SETUP_UNAVAILABLE');
+            if(is_file($state.'/jobs.sqlite')){$maintenance=new \PDO('sqlite:'.$state.'/jobs.sqlite',null,null,[\PDO::ATTR_ERRMODE=>\PDO::ERRMODE_EXCEPTION,\PDO::SQLITE_ATTR_OPEN_FLAGS=>\PDO::SQLITE_OPEN_READONLY]);$check=$maintenance->prepare("SELECT 1 FROM jobs WHERE panel=? AND state IN ('queued','running','recovering','needs_attention') LIMIT 1");$check->execute([$panel]);if($check->fetchColumn())throw new \RuntimeException('CUSTOMER_SETUP_BUSY');}
+        }
         $path=$this->config['lifecycle_state'].'/jobs.sqlite';if(!is_file($path))throw new \RuntimeException('CUSTOMER_SETUP_UNAVAILABLE');
         $db=new \PDO('sqlite:'.$path,null,null,[\PDO::ATTR_ERRMODE=>\PDO::ERRMODE_EXCEPTION,\PDO::SQLITE_ATTR_OPEN_FLAGS=>\PDO::SQLITE_OPEN_READONLY]);$q=$db->prepare("SELECT 1 FROM jobs WHERE panel=? AND state IN ('queued','running','recovering','awaiting_confirmation','needs_attention') LIMIT 1");$q->execute([$panel]);if($q->fetchColumn())throw new \RuntimeException('CUSTOMER_SETUP_BUSY');
     }

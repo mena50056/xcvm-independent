@@ -4,7 +4,7 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 DATA={'config','tmp','content','signals','storage','backups','bin','modules_archives','.module_backups'}
 FORBIDDEN={'.git','node_modules','private','.runtime-state','__pycache__'}
 def sources():
-    for folder in ['panel/src','hosted-ui/full','hosted-ui/control','hosted-ui/lifecycle','hosted-ui/manager','runtime/ui-shared']:
+    for folder in ['panel/src','hosted-ui/full','hosted-ui/control','hosted-ui/lifecycle','hosted-ui/manager','hosted-ui/maintenance','runtime/ui-shared']:
         base=ROOT/folder
         for directory,dirs,names in os.walk(base,followlinks=False):
             dirs[:]=sorted(d for d in dirs if d not in FORBIDDEN and not (folder=='panel/src' and pathlib.Path(directory)==base and d in DATA) and not (pathlib.Path(directory)/d).is_symlink())
@@ -18,6 +18,9 @@ def sources():
         yield name,ROOT/name
     yield 'LICENSE',ROOT/'LICENSE' if (ROOT/'LICENSE').is_file() else ROOT/'panel/LICENSE'
     yield 'hosted-ui/MIGRATION.md',ROOT/'hosted-ui/MIGRATION.md'
+    yield 'hosted-ui/MAINTENANCE.md',ROOT/'hosted-ui/MAINTENANCE.md'
+    for name in ['maintenance_coordinator.py','maintenance_runtime.py','signed_release.py','setup_maintenance.py','tenant_ui.py']:
+        yield 'deployment/'+name,ROOT/'deployment'/name
 def build(output,php='php',release=None):
     output=pathlib.Path(output)
     if output.exists():raise ValueError('Use a new output archive')
