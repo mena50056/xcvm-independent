@@ -509,7 +509,7 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_gui_members_allow_literal_vendor_scope_and_fixed_maintenance_helpers(self):
         self.assertTrue(runtime.SystemBackend._gui_name('panel/src/Public/assets/admin/libs/@algolia/autocomplete.js'))
-        for name in ['maintenance_coordinator.py', 'maintenance_runtime.py', 'signed_release.py', 'setup_maintenance.py', 'tenant_ui.py']:
+        for name in ['maintenance_coordinator.py', 'maintenance_runtime.py', 'signed_release.py', 'setup_maintenance.py', 'tenant_ui.py', 'update_worker.py', 'node_update.py']:
             self.assertTrue(runtime.SystemBackend._gui_name('deployment/' + name))
         self.assertFalse(runtime.SystemBackend._gui_name('deployment/arbitrary-hook.py'))
 

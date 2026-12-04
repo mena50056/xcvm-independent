@@ -19,7 +19,7 @@ def sources():
     yield 'LICENSE',ROOT/'LICENSE' if (ROOT/'LICENSE').is_file() else ROOT/'panel/LICENSE'
     yield 'hosted-ui/MIGRATION.md',ROOT/'hosted-ui/MIGRATION.md'
     yield 'hosted-ui/MAINTENANCE.md',ROOT/'hosted-ui/MAINTENANCE.md'
-    for name in ['maintenance_coordinator.py','maintenance_runtime.py','signed_release.py','setup_maintenance.py','tenant_ui.py']:
+    for name in ['maintenance_coordinator.py','maintenance_runtime.py','signed_release.py','setup_maintenance.py','tenant_ui.py','update_worker.py','node_update.py']:
         yield 'deployment/'+name,ROOT/'deployment'/name
 def build(output,php='php',release=None):
     output=pathlib.Path(output)

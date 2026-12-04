@@ -1,8 +1,27 @@
 """Full GUI/backend boundaries and packaging, without touching running services."""
 import hashlib,importlib.util,io,json,pathlib,sys,tarfile,tempfile,unittest
+from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'deployment'))
-import setup_full_ui,setup_main_management,build_headless_main,build_lifecycle_catalog,ui_mode,install
+import setup_full_ui,setup_main_management,build_headless_main,build_lifecycle_catalog,ui_mode,install,build_full_ui,setup_maintenance,maintenance_runtime
 class RuntimeDeployment(unittest.TestCase):
+    def test_full_GUI_package_carries_every_enrollment_kernel_dependency_as_verified_source(self):
+        packaged=list(build_full_ui.sources());sources=dict(packaged);required={'deployment/'+name for name in setup_maintenance.KERNEL}
+        self.assertEqual(len(packaged),len(sources));self.assertTrue(required<=set(sources))
+        for name in required:
+            self.assertTrue(sources[name].is_file());self.assertEqual(sources[name].suffix,'.py');self.assertTrue(maintenance_runtime.SystemBackend._gui_name(name))
+        self.assertFalse(any(name.startswith(('panel/src/bin/','private/','.runtime-state/')) or name.endswith(('.key','.enc','.sqlite')) for name in sources))
+        # Exercise the actual archive/manifest writer with the real dependency
+        # bytes. Only unrelated UI files and PHP reflection generation are
+        # reduced for this packaging regression; no service is started.
+        with tempfile.TemporaryDirectory() as temporary:
+            archive=pathlib.Path(temporary)/'kernel.tar.gz'
+            def proxies(arguments,**options):
+                generated=pathlib.Path(arguments[arguments.index('--out')+1]);generated.mkdir();(generated/'map.php').write_text('<?php return [];')
+            with patch.object(build_full_ui,'sources',return_value=[(n,sources[n]) for n in sorted(required)]),patch.object(build_full_ui.subprocess,'run',side_effect=proxies):build_full_ui.build(archive)
+            with tarfile.open(archive) as bundle:
+                manifest=json.load(bundle.extractfile('full-ui-source.json'))
+                for name in required:
+                    data=bundle.extractfile(name).read();self.assertEqual(data,sources[name].read_bytes());self.assertEqual(manifest['source_sha256'][name],hashlib.sha256(data).hexdigest())
     def test_local_renderer_and_isolated_state(self):
         a=setup_full_ui.configuration('SER1','/opt/horus-ui/full-app','/var/lib/horus-ui/panels');b=setup_full_ui.configuration('SER2','/opt/horus-ui/full-app','/var/lib/horus-ui/panels')
         self.assertNotEqual(a['user'],b['user']);self.assertNotEqual(a['state'],b['state']);self.assertIn('hosted-ui/full/router.php',a['nginx_location']);self.assertNotIn('proxy_pass',a['nginx_location']);self.assertIn('fastcgi_next_upstream off',a['nginx_location']);self.assertIn('fastcgi_max_temp_file_size 0',a['nginx_location']);self.assertIn('proc_open',a['pool']);self.assertIn('posix_kill',a['pool']);self.assertIn('128m',a['nginx_location'])
