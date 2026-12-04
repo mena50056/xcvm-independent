@@ -5,10 +5,13 @@ verification, request path checks, journal writes, authorization subprocess,
 reconciliation and rollback state machine. No live server is contacted.
 """
 import hashlib
+import contextlib
+import io
 import json
 import os
 import pathlib
 import shutil
+import sys
 import tempfile
 import time
 import unittest
@@ -30,6 +33,8 @@ class Host:
         self.applies = self.restores = self.backups = 0
         self.checkpoints, self.jobs, self.drop = {}, {}, {}
         self.failed_apply = self.failed_restore = None
+        self.prepare_receipt_overrides = {}
+        self.restore_attempts = 0
         self.on_apply = None
         self.leased_job = None
         self.always_unknown = False
@@ -75,13 +80,21 @@ class Host:
         old = self.jobs.get(job)
         if old and old.get('operation') == 'update':
             result = old
+        elif self.failed_apply == 'prepare':
+            result = {'id': job, 'role': self.role, 'operation': 'update', 'release_id': rid,
+                      'state': 'failed', 'phase': 'failed', 'error': 'MAINTENANCE_FAILED',
+                      'rollback': False, 'needs_attention': False, 'mutation_started': False, 'unchanged': True}
+            result.update(self.prepare_receipt_overrides)
+            self.jobs[job] = result
+            self.save()
         else:
             self.checkpoints.setdefault(job, self.version)
             self.version, self.sequence = 'v0.1.0-lab.15', 15
             self.highwater_release_id = rid
             self.applies += 1
-            result = {'id': job, 'operation': 'update', 'state': 'succeeded', 'phase': 'succeeded',
-                      'checkpoint_id': job, 'version': self.version, 'rollback': False}
+            result = {'id': job, 'role': self.role, 'operation': 'update', 'release_id': rid,
+                      'state': 'succeeded', 'phase': 'succeeded', 'mutation_started': True,
+                      'checkpoint_id': job, 'version': self.version, 'rollback': False, 'needs_attention': False}
             if self.failed_apply:
                 result['state'] = 'failed' if self.failed_apply == 'rollback' else 'needs_attention'
                 result['phase'] = 'failed'
@@ -100,17 +113,21 @@ class Host:
         return dict(result)
 
     def restore(self, job, checkpoint, receipt=None):
+        self.restore_attempts += 1
         if job in self.jobs and self.jobs[job].get('operation') == 'restore':
             result = self.jobs[job]
         elif checkpoint not in self.checkpoints:
-            result = {'state': 'failed', 'phase': 'failed', 'operation': 'restore', 'error': 'CHECKPOINT_NOT_FOUND'}
+            result = {'id': job, 'role': self.role, 'state': 'failed', 'phase': 'failed', 'operation': 'restore',
+                      'restore_checkpoint_id': checkpoint, 'error': 'CHECKPOINT_NOT_FOUND', 'needs_attention': False,
+                      'rollback': False, 'mutation_started': False, 'unchanged': True}
         else:
             self.checkpoints.setdefault(job, self.version)
             before = self.version
             self.version = self.checkpoints[checkpoint]
             self.restores += 1
-            result = {'id': job, 'operation': 'restore', 'state': 'succeeded', 'phase': 'succeeded',
-                      'version': self.version, 'checkpoint_id': job, 'restore_checkpoint_id': checkpoint, 'rollback': False}
+            result = {'id': job, 'role': self.role, 'operation': 'restore', 'state': 'succeeded', 'phase': 'succeeded',
+                      'version': self.version, 'checkpoint_id': job, 'restore_checkpoint_id': checkpoint,
+                      'rollback': False, 'needs_attention': False, 'mutation_started': True}
             if self.failed_restore:
                 result['state'] = 'failed' if self.failed_restore == 'rollback' else 'needs_attention'
                 result['phase'] = 'failed'
@@ -286,6 +303,28 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(self.main.applies, 1)
         self.assertIsNone(result.get('error'));self.assertEqual(result.get('retry_at'),0)
 
+    def test_legacy_success_receipts_without_mutation_flag_still_reconcile_and_restore(self):
+        original_apply, original_status, original_restore = Host.apply, Host.status, Host.restore
+        def legacy(value):
+            return {k: v for k, v in value.items() if k not in ['mutation_started', 'unchanged']}
+        def apply(host, *args, **kwargs):
+            return legacy(original_apply(host, *args, **kwargs))
+        def status(host, *args, **kwargs):
+            return legacy(original_status(host, *args, **kwargs))
+        def restore(host, *args, **kwargs):
+            return legacy(original_restore(host, *args, **kwargs))
+        self.main.drop['apply'] = 2
+        request = self.request()
+        with (patch.object(Host, 'apply', apply), patch.object(Host, 'status', status),
+              patch.object(Host, 'restore', restore)):
+            self.assertEqual(self.worker.run(request)['state'], 'recovering')
+            self.gui.failed_apply = 'rollback'
+            result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'failed')
+        self.assertTrue(result['rollback'])
+        self.assertEqual(self.versions(), ['v0.1.0-lab.14'] * 3)
+        self.assertEqual(self.main.applies, 1)
+
     def test_unknown_main_outcome_remains_recovering_and_does_not_start_nodes(self):
         self.main.drop['apply'] = 2
         request = self.request()
@@ -323,6 +362,83 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual([h.sequence for h in self.hosts], [15, 15, 15])
         self.assertEqual(self.worker.latest_applied('TEST'), None)
         self.assertIsNone(self.main.leased_job)
+
+    def test_gui_prepare_failure_skips_unchanged_gui_and_rolls_back_main_and_both_nodes(self):
+        second = Host(self.base / 'second-node-host', 'node')
+        second.inspect_extra.update(server_id=3, node_uuid='owned-node-3')
+        self.main.nodes.append({'server_id': 3, 'enabled': True, 'node_uuid': 'owned-node-3'})
+        FakeRemote.hosts['192.0.2.12'] = second
+        config = coordinator.load(self.config)
+        config['panels']['TEST']['nodes'].append(dict(config['panels']['TEST']['nodes'][0], id=3, host='192.0.2.12'))
+        coordinator.write(self.config, config)
+        self.gui.failed_apply = 'prepare'
+        result = coordinator.Coordinator(self.config).run(self.request())
+        self.assertEqual(result['state'], 'failed')
+        self.assertTrue(result['rollback'])
+        self.assertEqual([h.version for h in [self.main, self.node, second, self.gui]], ['v0.1.0-lab.14'] * 4)
+        self.assertEqual(set(result['rolled_back']), {'main', 'node:2', 'node:3'})
+        self.assertEqual(result['unchanged_targets'], ['gui'])
+        self.assertNotIn(self.job, self.gui.checkpoints)
+        self.assertEqual(self.gui.restore_attempts, 0)
+        self.assertIsNone(self.main.leased_job)
+
+    def test_lost_unchanged_receipt_is_reconciled_before_rolling_back_completed_hosts(self):
+        self.gui.failed_apply = 'prepare'
+        self.gui.drop['apply'] = 1
+        request = self.request()
+        self.assertEqual(self.worker.run(request)['state'], 'recovering')
+        result = coordinator.Coordinator(self.config).run(request)
+        self.assertEqual(result['state'], 'failed')
+        self.assertTrue(result['rollback'])
+        self.assertEqual(self.versions(), ['v0.1.0-lab.14'] * 3)
+        self.assertEqual(result['unchanged_targets'], ['gui'])
+        self.assertEqual(self.gui.restore_attempts, 0)
+
+    def test_legacy_failure_without_mutation_proof_requires_recovery_and_cannot_fake_rollback(self):
+        self.gui.failed_apply = 'prepare'
+        self.gui.prepare_receipt_overrides = {'mutation_started': None, 'unchanged': None}
+        result = self.worker.run(self.request())
+        self.assertEqual(result['state'], 'needs_attention')
+        self.assertFalse(result['rollback'])
+        self.assertEqual(self.gui.restore_attempts, 1)
+        self.assertNotIn('gui', result['rolled_back'])
+        self.assertEqual(set(result['rolled_back']), {'main', 'node:2'})
+        self.assertEqual(result['rollback_failed_targets'], ['gui'])
+        self.assertEqual(self.versions(), ['v0.1.0-lab.14'] * 3)
+        self.assertEqual(self.main.leased_job, self.job)
+
+    def test_unchanged_receipt_for_another_release_does_not_skip_recovery(self):
+        self.gui.failed_apply = 'prepare'
+        self.gui.prepare_receipt_overrides = {'release_id': 'f' * 64}
+        result = self.worker.run(self.request())
+        self.assertEqual(result['state'], 'needs_attention')
+        self.assertFalse(result['rollback'])
+        self.assertEqual(self.gui.restore_attempts, 1)
+        self.assertNotIn('gui', result['rolled_back'])
+
+    def test_successful_restore_receipt_for_another_checkpoint_cannot_complete_rollback(self):
+        self.gui.failed_apply = 'rollback'
+        original = self.node.restore
+        def mismatched(job, checkpoint, receipt=None):
+            return dict(original(job, checkpoint, receipt), restore_checkpoint_id='f' * 32)
+        with patch.object(self.node, 'restore', side_effect=mismatched):
+            result = self.worker.run(self.request())
+        self.assertEqual(result['state'], 'needs_attention')
+        self.assertFalse(result['rollback'])
+        self.assertNotIn('node:2', result['rolled_back'])
+        self.assertIn('main', result['rolled_back'])
+
+    def test_actual_coordinator_cli_prints_only_compact_public_receipt(self):
+        request = self.request()
+        output = io.StringIO()
+        argv = ['maintenance_coordinator.py', '--config', str(self.config), 'run', '--request', str(request)]
+        with patch.object(sys, 'argv', argv), contextlib.redirect_stdout(output):
+            coordinator.main()
+        result = json.loads(output.getvalue())
+        self.assertEqual(result['state'], 'succeeded')
+        self.assertEqual(set(result), {'id', 'state', 'phase', 'error'})
+        for private in ['sql_file', 'main_checkpoint', 'request_digest', 'identity', 'known_hosts', 'mutation_started']:
+            self.assertNotIn(private, output.getvalue())
 
     def test_unrecoverable_host_is_needs_attention_not_false_rollback_success(self):
         self.node.failed_apply = 'attention'

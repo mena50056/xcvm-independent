@@ -233,7 +233,18 @@ def configuration(value, *, create_state=True, allow_missing=False):
 def public_job(job):
     fields = ['id', 'operation', 'role', 'release_id', 'checkpoint_id', 'restore_checkpoint_id', 'version', 'previous_version',
               'state', 'phase', 'created', 'updated', 'error', 'rollback', 'needs_attention', 'signed']
-    return {key: job[key] for key in fields if key in job}
+    result = {key: job[key] for key in fields if key in job}
+    if type(job.get('mutation_started')) is bool:
+        result['mutation_started'] = job['mutation_started']
+        target = job.get('release_id') if job.get('operation') == 'update' else job.get('restore_checkpoint_id')
+        # Only a new, durably tracked transaction can prove that it never
+        # entered a software mutation. Legacy journals remain conservative.
+        if (job.get('operation') in ['update', 'restore'] and target is not None
+                and job.get('request_target') == target and job.get('state') == 'failed'
+                and job['mutation_started'] is False and job.get('rollback') is False
+                and job.get('needs_attention') is False):
+            result['unchanged'] = True
+    return result
 
 
 class Executor:
@@ -283,6 +294,12 @@ class Executor:
     def _phase(self, job, phase):
         job['phase'] = phase
         self._journal(job)
+
+    def _mutating(self, job, phase):
+        # Persist before calling any backend that can replace source, install
+        # bootstrap files, stop services or restore an earlier application.
+        job['mutation_started'] = True
+        self._phase(job, phase)
 
     def _receipt(self, value, job_id=None):
         if not isinstance(value, dict) or not {'main_instance', 'checkpoint_id', 'sql_sha256', 'verified'} <= set(value):
@@ -354,7 +371,8 @@ class Executor:
     def _new_job(self, job_id, operation, target):
         return {'id': job_id, 'role': self.role, 'operation': operation, 'request_target': target,
                 'state': 'running', 'phase': 'verifying', 'created': int(time.time()),
-                'previous_version': self.backend.current_version(), 'rollback': False, 'needs_attention': False}
+                'previous_version': self.backend.current_version(), 'rollback': False, 'needs_attention': False,
+                'mutation_started': False}
 
     def _failed(self, job, error):
         # Driver/SQL/path messages are private and never become a customer API error.
@@ -368,9 +386,15 @@ class Executor:
     def _recover(self, job):
         if job.get('state') != 'running':
             return self._result(job)
+        if job.get('mutation_started') is False:
+            # A checkpoint/SQL backup may exist, but no software write started.
+            self._failed(job, MaintenanceError('MAINTENANCE_FAILED'))
+            self._journal(job)
+            return self._result(job)
         path = self.state / 'checkpoints' / job['id'] / 'checkpoint.json'
         if not path.exists():
-            # No mutation is allowed before a durable complete checkpoint.
+            if job.get('mutation_started') is True:
+                job['needs_attention'] = True
             self._failed(job, MaintenanceError('MAINTENANCE_FAILED'))
             self._journal(job)
             return self._result(job)
@@ -392,7 +416,7 @@ class Executor:
                 self.backend.health()
                 job.update(state='succeeded', phase='succeeded')
             else:
-                self._phase(job, 'rolling_back')
+                self._mutating(job, 'rolling_back')
                 self.backend.restore(self.state / 'checkpoints' / job['id'], checkpoint)
                 self.backend.health()
                 job['rollback'] = True
@@ -432,7 +456,7 @@ class Executor:
                 atomic(self.state / 'highwater.json', {'sequence': document['sequence'], 'release_id': release_id})
                 checkpoint = self._checkpoint(job, plan, main_checkpoint)
                 job['version'] = document['version']
-                self._phase(job, 'updating')
+                self._mutating(job, 'updating')
                 self.backend.apply(document, assets, plan)
                 self._phase(job, 'health')
                 self._identity(checkpoint)
@@ -443,9 +467,9 @@ class Executor:
             except Exception as error:
                 if str(error) == 'CHECKPOINT_INSTANCE_MISMATCH':
                     job['needs_attention'] = True
-                elif checkpoint is not None:
+                elif checkpoint is not None and job.get('mutation_started') is True:
                     try:
-                        self._phase(job, 'rolling_back')
+                        self._mutating(job, 'rolling_back')
                         self.backend.restore(self.state / 'checkpoints' / job_id, checkpoint)
                         self.backend.health()
                         job['rollback'] = True
@@ -479,6 +503,7 @@ class Executor:
                     own = self.state / 'checkpoints' / job_id
                     safety = read_json(own / 'checkpoint.json')
                     self._identity(safety)
+                    self._mutating(job, 'rolling_back')
                     self.backend.restore(own, safety)
                     self.backend.health()
                     job['rollback'] = True
@@ -495,7 +520,7 @@ class Executor:
                 # the target checkpoint's code paths, not customer database data.
                 plan = {'targets': targets, 'files': targets, 'gui': self.role == 'gui'}
                 safety = self._checkpoint(job, plan, main_checkpoint)
-                self._phase(job, 'restoring')
+                self._mutating(job, 'restoring')
                 self.backend.restore(directory, checkpoint, preserve=job_id)
                 self._identity(checkpoint)
                 self.backend.health()
@@ -503,9 +528,9 @@ class Executor:
             except Exception as error:
                 if safety is not None and str(error) == 'CHECKPOINT_INSTANCE_MISMATCH':
                     job['needs_attention'] = True
-                elif safety is not None:
+                elif safety is not None and job.get('mutation_started') is True:
                     try:
-                        self._phase(job, 'rolling_back')
+                        self._mutating(job, 'rolling_back')
                         self.backend.restore(self.state / 'checkpoints' / job_id, safety)
                         self.backend.health()
                         job['rollback'] = True

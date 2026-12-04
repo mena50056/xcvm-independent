@@ -168,6 +168,77 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.backend.apply_count, 0)
         self.assertEqual((self.root / 'code.php').read_bytes(), b'previous application')
 
+    def test_gui_prepare_failure_has_durable_unchanged_proof_without_a_checkpoint(self):
+        tenant = self.base / 'TEST' / 'app'
+        tenant.mkdir(parents=True)
+        config = dict(self.config, role='gui', root=str(tenant), panel_id='TEST', scope='tenant',
+                      main_instance='b' * 64, fpm_service='horus-ui-tenant-test',
+                      health_url='https://192.0.2.1/TEST/login')
+        with patch.object(runtime, 'GUI_TENANTS', self.base):
+            executor = runtime.Executor(config, self.backend)
+        with patch.object(self.backend, 'prepare', side_effect=RuntimeError('GUI_PACKAGE_INVALID /private/path')):
+            result = executor.apply(self.job, self.release, self.receipt())
+        self.assertEqual(result['state'], 'failed')
+        self.assertIs(result['mutation_started'], False)
+        self.assertIs(result['unchanged'], True)
+        self.assertEqual(result['role'], 'gui')
+        self.assertEqual(result['release_id'], self.release)
+        self.assertFalse((self.state / 'checkpoints' / self.job / 'checkpoint.json').exists())
+        self.assertEqual(self.backend.apply_count, 0)
+        self.assertEqual(self.backend.restore_count, 0)
+        self.assertEqual(executor.status(self.job)['unchanged'], True)
+        self.assertNotIn('/private/path', json.dumps(result))
+
+    def test_interruption_before_mutation_recovers_as_unchanged_without_restore(self):
+        with patch.object(self.backend, 'prepare', side_effect=SystemExit('Process loss before checkpoint')):
+            with self.assertRaises(SystemExit):
+                self.executor.apply(self.job, self.release)
+        running = self.executor.status(self.job)
+        self.assertIs(running['mutation_started'], False)
+        self.assertNotIn('unchanged', running)
+        result = runtime.Executor(self.config, self.backend).apply(self.job, self.release)
+        self.assertEqual(result['state'], 'failed')
+        self.assertIs(result['unchanged'], True)
+        self.assertEqual(self.backend.apply_count, 0)
+        self.assertEqual(self.backend.restore_count, 0)
+
+    def test_mutation_flag_is_durable_before_backend_entry_and_cannot_claim_unchanged_after_loss(self):
+        def interrupted(*args):
+            saved = runtime.read_json(self.state / 'jobs' / (self.job + '.json'))
+            self.assertIs(saved['mutation_started'], True)
+            raise SystemExit('Process loss at mutation boundary')
+        with patch.object(self.backend, 'apply', side_effect=interrupted):
+            with self.assertRaises(SystemExit):
+                self.executor.apply(self.job, self.release)
+        result = self.executor.status(self.job)
+        self.assertIs(result['mutation_started'], True)
+        self.assertNotIn('unchanged', result)
+        recovered = runtime.Executor(self.config, self.backend).apply(self.job, self.release)
+        self.assertTrue(recovered['rollback'])
+        self.assertNotIn('unchanged', recovered)
+        self.assertEqual(self.backend.restore_count, 1)
+
+    def test_legacy_failed_journal_without_flag_does_not_acquire_unchanged_proof(self):
+        self.backend.fail_backup = True
+        self.executor.apply(self.job, self.release)
+        path = self.state / 'jobs' / (self.job + '.json')
+        legacy = runtime.read_json(path)
+        legacy.pop('mutation_started')
+        runtime.atomic(path, legacy)
+        result = runtime.Executor(self.config, self.backend).apply(self.job, self.release)
+        self.assertEqual(result['state'], 'failed')
+        self.assertNotIn('mutation_started', result)
+        self.assertNotIn('unchanged', result)
+
+    def test_missing_checkpoint_restore_is_explicitly_unchanged_and_never_marked_rolled_back(self):
+        result = self.executor.restore(self.job, 'f' * 32)
+        self.assertEqual(result['state'], 'failed')
+        self.assertEqual(result['error'], 'CHECKPOINT_NOT_FOUND')
+        self.assertIs(result['mutation_started'], False)
+        self.assertIs(result['unchanged'], True)
+        self.assertFalse(result['rollback'])
+        self.assertEqual(self.backend.restore_count, 0)
+
     def test_health_failure_rolls_back_real_files_and_retains_highwater(self):
         self.backend.fail_apply = True
         result = self.executor.apply(self.job, self.release)
@@ -291,12 +362,30 @@ class MaintenanceTests(unittest.TestCase):
         self.executor.apply(self.job, self.release)
         result = self.executor.restore('2' * 32, self.job)
         self.assertEqual(result['state'], 'succeeded')
+        self.assertIs(result['mutation_started'], True)
+        self.assertNotIn('unchanged', result)
         self.assertEqual(self.backend.current_version(), 'v0.1.0-lab.14')
         result = self.executor.restore('3' * 32, '2' * 32)
         self.assertEqual(result['state'], 'succeeded')
         self.assertEqual(self.backend.current_version(), 'v0.1.0-lab.15')
         self.assertEqual(self.backend.backup_count, 3)
         self.assertEqual(runtime.read_json(self.state / 'highwater.json')['sequence'], 15)
+
+    def test_actual_runtime_cli_exposes_only_sanitized_nonmutation_proof(self):
+        config = self.base / 'config.json'
+        runtime.atomic(config, self.config)
+        output = io.StringIO()
+        with (patch.object(runtime, 'SystemBackend', return_value=self.backend),
+              patch.object(self.backend, 'prepare', side_effect=RuntimeError('/private/secret credential')),
+              contextlib.redirect_stdout(output)):
+            status = runtime.main(['--config', str(config), 'apply', '--job', self.job, '--release', self.release])
+        self.assertEqual(status, 1)
+        result = json.loads(output.getvalue())
+        self.assertIs(result['unchanged'], True)
+        self.assertIs(result['mutation_started'], False)
+        self.assertEqual(result['error'], 'MAINTENANCE_FAILED')
+        for private in ['request_target', 'main_checkpoint', 'sql_file', '/private/', 'credential']:
+            self.assertNotIn(private, output.getvalue())
 
     def test_main_precheckpoint_promotes_to_restore_without_duplicate_sql(self):
         self.executor.apply(self.job, self.release)

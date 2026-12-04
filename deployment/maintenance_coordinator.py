@@ -380,6 +380,29 @@ class Coordinator:
             return target.restore(job_id, checkpoint, main_checkpoint=receipt)
         raise ValueError('INVALID_MAINTENANCE_REQUEST')
 
+    @staticmethod
+    def receipt_matches(answer, name, operation, job_id, target):
+        field = 'release_id' if operation == 'update' else 'restore_checkpoint_id'
+        return (isinstance(answer, dict) and answer.get('id') == job_id
+                and answer.get('role') == ('node' if name.startswith('node:') else name)
+                and answer.get('operation') == operation and answer.get(field) == target)
+
+    def failed_host(self, name, answer):
+        operation = self.job['operation']
+        target = self.job.get('release_id' if operation == 'update' else 'checkpoint_id')
+        matches = self.receipt_matches(answer, name, operation, self.job['id'], target)
+        if (matches and answer.get('state') == 'failed' and answer.get('needs_attention') is False
+                and answer.get('rollback') is True):
+            self.save(inflight=None, uncertain_target=None, host_auto_rollback=True)
+        elif (matches and answer.get('state') == 'failed' and answer.get('needs_attention') is False
+              and answer.get('rollback') is False and answer.get('unchanged') is True
+              and answer.get('mutation_started') is False):
+            self.save(inflight=None, uncertain_target=None,
+                      unchanged_targets=list(dict.fromkeys(self.job.get('unchanged_targets', []) + [name])))
+        else:
+            self.save(uncertain_target=name)
+        raise ValueError('MAINTENANCE_FAILED')
+
     def reconcile(self, targets):
         """Reconcile a lost reply using the host's journal before auth/new writes."""
         inflight = self.job.get('inflight')
@@ -389,37 +412,41 @@ class Coordinator:
         answer = target.call('status', self.job['id']) if isinstance(target, Remote) else target.status(self.job['id'])
         state = answer.get('state')
         if answer.get('error') == 'MAINTENANCE_JOB_NOT_FOUND':
-            self.save(inflight=None)
+            # Retry the same operation if authorized. Absence alone is not an
+            # explicit nonmutation receipt if another failure requires rollback.
             return
         if state == 'succeeded' and answer.get('operation') != 'checkpoint':
+            target_id = self.job.get('release_id' if self.job['operation'] == 'update' else 'checkpoint_id')
+            if not self.receipt_matches(answer, inflight, self.job['operation'], self.job['id'], target_id):
+                self.failed_host(inflight, answer)
             self.save(completed=list(dict.fromkeys(self.job['completed'] + [inflight])), inflight=None)
-        elif state == 'failed' and answer.get('rollback'):
-            self.save(inflight=None, host_auto_rollback=True)
-            raise ValueError('MAINTENANCE_FAILED')
         elif state in ['failed', 'needs_attention']:
-            self.save(uncertain_target=inflight)
-            raise ValueError('MAINTENANCE_FAILED')
+            self.failed_host(inflight, answer)
         # A running host journal is resumed through the same operation/id. Its
         # executor recovers the checkpoint rather than launching a second update.
 
     def rollback(self, targets, receipt):
         names = self.job.get('rollback_targets', [])
         done = self.job.get('rolled_back', [])
+        failed = []
         for name, target in reversed(targets):
             if name not in names or name in done:
                 continue
             rollback_id = hashlib.sha256((self.job['id'] + ':rollback:' + name).encode()).hexdigest()[:32]
             answer = self.invoke(name, target, 'restore', rollback_id, checkpoint=self.job['id'],
                                  receipt=None if name == 'main' else receipt)
-            if answer.get('state') != 'succeeded':
-                # An inflight operation can have failed before creating any
-                # snapshot. Only an explicit not-found, nonmutating journal is safe.
-                state = target.call('status', self.job['id']) if isinstance(target, Remote) else target.status(self.job['id'])
-                if state.get('state') != 'failed' or state.get('phase') not in ['verifying', 'failed'] or state.get('checkpoint_id'):
-                    self.save(state='needs_attention', phase='needs_attention', rollback=False)
-                    return
+            if (not self.receipt_matches(answer, name, 'restore', rollback_id, self.job['id'])
+                    or answer.get('state') != 'succeeded'):
+                # A failed restore never counts as completed rollback, even if
+                # the original journal lacks a checkpoint or reports no error.
+                failed.append(name)
+                self.save(rollback_failed_targets=failed)
+                continue
             done = done + [name]
             self.save(rolled_back=done, inflight=None)
+        if failed:
+            self.save(state='needs_attention', phase='needs_attention', rollback=False)
+            return
         self.save(state='failed', phase='failed', rollback=bool(names) or self.job.get('host_auto_rollback', False), rollback_required=False)
 
     def run(self, request):
@@ -498,11 +525,7 @@ class Coordinator:
                         target.stage(directory, doc)
                     answer = self.invoke(name, target, 'apply', job['id'], rid=rid, receipt=None if name == 'main' else receipt)
                     if answer.get('state') != 'succeeded':
-                        if answer.get('rollback'):
-                            self.save(inflight=None, host_auto_rollback=True)
-                        elif answer.get('checkpoint_id') or answer.get('state') == 'needs_attention':
-                            self.save(uncertain_target=name)
-                        raise ValueError('MAINTENANCE_FAILED')
+                        self.failed_host(name, answer)
                     self.save(completed=self.job['completed'] + [name], inflight=None)
                 self.authorize(job)
                 self.save(phase='health')
@@ -528,7 +551,7 @@ class Coordinator:
                     answer = self.invoke(name, target, 'restore', job['id'], checkpoint=checkpoint,
                                          receipt=None if name == 'main' else receipt)
                     if answer.get('state') != 'succeeded':
-                        raise ValueError('MAINTENANCE_FAILED')
+                        self.failed_host(name, answer)
                     self.save(completed=self.job['completed'] + [name], inflight=None)
                 write(self.state / 'active' / (job['panel'] + '.json'), {'job_id': None, 'restored_from': checkpoint})
             self.save(state='succeeded', phase='completed', inflight=None, error=None,retry_at=0,progress={'completed': len(targets), 'total': len(targets)})

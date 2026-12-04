@@ -158,6 +158,12 @@ unknown outcome, not a successful update: the coordinator resumes the same host
 job and checks its durable journal. Already committed components are not applied
 twice. Partially changed components recover their own checkpoint.
 
+A host records whether software mutation has started before executing it. A
+failed preparation can report the component as unchanged only with that explicit
+root-owned proof and a matching request identity. An absent checkpoint or a
+failed restore is never treated as successful recovery. Unchanged components
+are recorded separately from components whose restore actually succeeded.
+
 The public job states distinguish running, recovering, failed with a verified
 rollback, and `needs_attention` when a safe result cannot be established. The
 lease remains active while recovery or operator attention is required. Terminal
