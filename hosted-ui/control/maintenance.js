@@ -1,6 +1,6 @@
 'use strict';
 window.HorusMaintenance=(()=>{
- let ctx,ready=false,visible=false,binding=null,serial=0,data=null,fetchedAt=0,timer,refreshing=false,submitting=false,pending=null,selection=null,returnFocus=null;
+ let ctx,ready=false,visible=false,binding=null,serial=0,data=null,fetchedAt=0,timer,refreshing=false,submitting=false,pending=null,selection=null,returnFocus=null,messageValue=()=>'';
  const keys=new Map(),$=id=>document.getElementById(id),t=(key,values)=>ctx.t('maintenance_'+key,values);
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
  const activeStates=new Set(['queued','running','recovering']);
@@ -11,7 +11,7 @@ window.HorusMaintenance=(()=>{
  const role=v=>v==='main'?'MAIN':['ui','gui'].includes(v)?t('interface'):['node','nodes','lb'].includes(v)?t('loadBalancer'):String(v||'');
  const state=v=>{const known=['queued','running','recovering','succeeded','failed','needs_attention'];return known.includes(v)?t('state_'+v):t('status_unknown');};
  const phase=v=>{const known=['queued','verifying','backing_up','updating_main','updating_nodes','updating_ui','health','rolling_back','restoring','completed'];return known.includes(v)?t('phase_'+v):t('state_running');};
- function message(text,bad=false){const box=$('maintenance-message');box.textContent=text||'';box.dataset.error=String(bad);box.hidden=!text;}
+ function message(text,bad=false){messageValue=typeof text==='function'?text:()=>text;const box=$('maintenance-message'),value=messageValue();box.textContent=value||'';box.dataset.error=String(bad);box.hidden=!value;}
  function row(box,label,value){box.append(el('dt',label),el('dd',value));}
  function sameRequest(operation,id){return !!pending&&pending.operation===operation&&pending.target===id;}
  function canMutate(operation,id){return ready&&data?.enabled!==false&&data?.paired!==false&&!data?.error&&fetchedAt>0&&Date.now()-fetchedAt<20000&&!submitting&&!jobBusy()&&(!pending||!pending.id&&sameRequest(operation,id));}
@@ -26,7 +26,7 @@ window.HorusMaintenance=(()=>{
   if(!data){box.append(el('p',t('loading')));return;}
   const current=data.current||{};box.append(component('MAIN',current.main),component(t('interface'),current.ui));
   const nodes=Array.isArray(current.nodes)?current.nodes:[],group=el('div',undefined,'maintenance-component maintenance-nodes');group.append(el('span',t('loadBalancers'),'maintenance-component-label'));
-  if(!nodes.length)group.append(el('strong',t(data.error?'unknown':'noNodes'),'maintenance-no-nodes'));
+  if(!nodes.length)group.append(el('strong',t(data.error||!current.main||!Array.isArray(current.nodes)?'unknown':'noNodes'),'maintenance-no-nodes'));
   else {const list=el('ul');for(const node of nodes.slice(0,100)){const item=el('li'),name=el('span',node.name||t('nodeName',{id:node.id}));item.append(name,el('b',version(node),'maintenance-node-version'),el('small',status(node.status)));list.append(item);}group.append(list);}
   box.append(group);$('maintenance-observed').textContent=fetchedAt?t('checkedAt',{date:timestamp(Math.floor(fetchedAt/1000))}):'';
  }
@@ -63,9 +63,9 @@ window.HorusMaintenance=(()=>{
   clearTimeout(timer);if(!ready||refreshing)return;const generation=serial;refreshing=true;render();
   try{const next=await ctx.api('maintenance/status');if(generation!==serial)return;data=next;fetchedAt=Date.now();
    const ack=pending&&(next.last_request?.idempotency_key===pending.key||pending.id&&(next.job?.id===pending.id||next.job?.request_id===pending.id||next.last_request?.id===pending.id));
-   if(ack){const error=next.last_request?.error;pending=null;if(error)message(ctx.error?ctx.error(error):t('requestFailed'),true);else {message('');if(selection)closeDialog();}}
-   if(next.enabled===false)message(t('unavailable'),true);else if(next.error)message(ctx.error?ctx.error(next.error):t('requestFailed'),true);else if(next.job?.state==='needs_attention')message(t('needsAttention'),true);else if(!pending)message('');
-  }catch(error){if(generation!==serial)return;fetchedAt=0;message(error.code?error.message:t('requestFailed'),true);}
+   if(ack){const error=next.last_request?.error;pending=null;if(error)message(()=>ctx.error?ctx.error(error):t('requestFailed'),true);else {message('');if(selection)closeDialog();}}
+   if(next.enabled===false)message(()=>t('unavailable'),true);else if(next.error)message(()=>ctx.error?ctx.error(next.error):t('requestFailed'),true);else if(next.job?.state==='needs_attention')message(()=>t('needsAttention'),true);else if(!pending)message('');
+  }catch(error){if(generation!==serial)return;fetchedAt=0;message(()=>error.code?(ctx.error?ctx.error(error.code):error.message):t('requestFailed'),true);}
   finally{if(generation===serial){refreshing=false;render();planPoll();}}
  }
  function confirm(operation,item,trigger){
@@ -78,17 +78,17 @@ window.HorusMaintenance=(()=>{
   if(current.serial!==serial||current.binding!==binding){closeDialog();return;}
   const source=current.operation==='update'?data?.release:(data?.checkpoints||[]).find(v=>v.id===current.id);
   const scope=source?((Array.isArray(source.components)?source.components.map(v=>role(typeof v==='string'?v:v.role)).join(' · '):'')||t('softwareScope')):'';
-  if(!source||source.id!==current.id||(source.version||t('unknown'))!==current.version||scope!==current.scope||(current.operation==='update'?!canUpdate():!canRestore(source))){closeDialog();message(t('selectionChanged'),true);return;}
+  if(!source||source.id!==current.id||(source.version||t('unknown'))!==current.version||scope!==current.scope||(current.operation==='update'?!canUpdate():!canRestore(source))){closeDialog();message(()=>t('selectionChanged'),true);return;}
   if(!$('maintenance-confirm-form').reportValidity())return;
-  let key;try{key=requestKey(current);}catch{message(t('requestFailed'),true);return;}
+  let key;try{key=requestKey(current);}catch{message(()=>t('requestFailed'),true);return;}
   const body={operation:current.operation,idempotency_key:key,account_password:$('maintenance-account-password').value,[current.operation==='update'?'release_id':'checkpoint_id']:current.id};$('maintenance-account-password').value='';submitting=true;pending={key,operation:current.operation,target:current.id,id:null};for(const node of $('maintenance-confirm-form').querySelectorAll('button,input'))node.disabled=true;render();
-  try{const result=await ctx.api('maintenance/request',body);if(generation!==serial)return;pending.id=result.request_id||result.job_id||null;message(t('requestQueued'));closeDialog();}
-  catch(error){if(generation!==serial)return;if(error.code){pending=null;message(error.message||t('requestFailed'),true);}else message(t('requestUnknown'),true);$('maintenance-confirm-message').textContent=error.code?error.message:t('requestUnknown');$('maintenance-confirm-message').hidden=false;}
+  try{const result=await ctx.api('maintenance/request',body);if(generation!==serial)return;pending.id=result.request_id||result.job_id||null;message(()=>t('requestQueued'));closeDialog();}
+  catch(error){if(generation!==serial)return;if(error.code){pending=null;message(()=>ctx.error?ctx.error(error.code):error.message||t('requestFailed'),true);}else message(()=>t('requestUnknown'),true);$('maintenance-confirm-message').textContent=error.code?error.message:t('requestUnknown');$('maintenance-confirm-message').hidden=false;}
   finally{body.account_password='';if(generation===serial){submitting=false;for(const node of $('maintenance-confirm-form').querySelectorAll('button,input'))node.disabled=false;render();refresh();}}
  }
  function mount(options){ctx=options;$('maintenance-refresh').onclick=refresh;$('maintenance-update').onclick=()=>confirm('update',data?.release,$('maintenance-update'));$('maintenance-confirm-form').addEventListener('submit',submit);for(const id of ['maintenance-confirm-close','maintenance-confirm-cancel'])$(id).onclick=()=>{if(!submitting)closeDialog();};$('maintenance-confirm').addEventListener('cancel',event=>{if(submitting)event.preventDefault();else closeDialog();});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&visible&&ready)refresh();else planPoll();});render();}
  function session(value,nextBinding){const changed=binding!==nextBinding;if(changed||!value&&ready)reset();binding=nextBinding;ready=!!value;render();if(ready&&visible&&!data)refresh();}
  function view(value){visible=!!value;if(!visible&&!submitting)closeDialog();if(visible&&ready)return refresh();planPoll();}
- function language(){if(selection&&!submitting)closeDialog();render();}
+ function language(){if(selection&&!submitting)closeDialog();message(messageValue,$('maintenance-message').dataset.error==='true');render();}
  return {mount,session,view,language,refresh};
 })();
