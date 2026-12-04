@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import maintenance_coordinator as coordinator
+import maintenance_runtime as runtime
 import signed_release as signed
 
 
@@ -56,6 +57,17 @@ class TransportTests(unittest.TestCase):
         for code,body in [(1,''),(0,'not json'),(1,'{"verified":true}'),(0,'{"state":"failed","state":"succeeded"}')]:
             with patch.object(coordinator.subprocess,'run',return_value=subprocess.CompletedProcess([],code,body,'')):
                 with self.assertRaisesRegex(ValueError,'INVALID_RESPONSE'):remote.python('fixture')
+
+    def test_inspect_busy_cli_failure_is_preserved_before_identity_validation(self):
+        # This is the exact nonzero JSON response from maintenance_runtime's
+        # MaintenanceError handler when another process holds Executor.lock().
+        remote = self.remote()
+        body = json.dumps({'state': 'failed', 'error': 'MAINTENANCE_BUSY'})
+        with patch.object(coordinator.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, body, '')):
+            response = remote.inspect()
+        self.assertEqual(response, {'state': 'failed', 'error': 'MAINTENANCE_BUSY'})
+        with self.assertRaisesRegex(ValueError, '^MAINTENANCE_BUSY$'):
+            coordinator.Coordinator.inspect_response(response)
 
     def test_role_host_and_private_identity_are_not_http_controlled_options(self):
         for extra in [{'host':'-oProxyCommand=untrusted'},{'host':'example.com'},{'host':'fe80::1%eth0'},{'port':True},{'port':'22'},{'role':'gui'}]:
@@ -112,6 +124,21 @@ class RemoteGuardTests(unittest.TestCase):
 
     def test_real_root_control_guard_accepts_its_installed_files(self):
         namespace={};exec(self.preamble(),namespace);self.assertEqual(namespace['c']['role'],'node')
+
+    def test_actual_executor_lock_busy_survives_inspect_transport_and_validation(self):
+        # No installed runtime or host service is used. A real POSIX lock on
+        # this private fixture makes inspect fail before any backend is read.
+        executor = runtime.Executor.__new__(runtime.Executor)
+        executor.state, executor.role = self.state, 'gui'
+        with executor.lock():
+            with self.assertRaisesRegex(runtime.MaintenanceError, '^MAINTENANCE_BUSY$') as raised:
+                executor.inspect()
+        body = json.dumps({'state': 'failed', 'error': str(raised.exception)})
+        with patch.object(coordinator.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, body, '')):
+            response = self.remote.inspect()
+        with self.assertRaisesRegex(ValueError, '^MAINTENANCE_BUSY$') as propagated:
+            coordinator.Coordinator.inspect_response(response)
+        self.assertEqual(coordinator.Coordinator.safe_error(propagated.exception), 'MAINTENANCE_BUSY')
 
     def test_writable_or_symlinked_remote_config_runner_and_catalog_are_refused(self):
         for path in [self.control,self.runner,self.catalog]:

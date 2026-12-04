@@ -281,8 +281,22 @@ class Coordinator:
                 'nodes': [{'id': int(name.split(':')[1]), 'name': name, 'version': data.get('version'), 'status': 'ready'}
                           for name, data in inspected.items() if name.startswith('node:')]}
 
+    @staticmethod
+    def inspect_response(value):
+        # The remote CLI returns a failed receipt when the executor's lock is
+        # held. It is an operation result, not an inventory with a new identity.
+        # Apply this boundary to local GUI results too, before comparing pins.
+        if not isinstance(value, dict):
+            raise ValueError('MAINTENANCE_INVALID_RESPONSE')
+        if 'state' in value or 'error' in value:
+            error = value.get('error')
+            if value.get('state') in ['failed', 'needs_attention'] and isinstance(error, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,95}', error):
+                raise ValueError(error)
+            raise ValueError('MAINTENANCE_INVALID_RESPONSE')
+        return value
+
     def inspect(self, panel):
-        inspected = {name: target.inspect() for name, target in self.targets(panel)}
+        inspected = {name: self.inspect_response(target.inspect()) for name, target in self.targets(panel)}
         expected = self.panel(panel)
         main = inspected['main']
         if main.get('main_instance') != expected['main_instance']:
@@ -341,7 +355,8 @@ class Coordinator:
     def safe_error(error):
         allowed = {'MAIN_IDENTITY_CHANGED', 'NODE_IDENTITY_CHANGED', 'MAINTENANCE_NODE_NOT_CONFIGURED',
                    'MAINTENANCE_CONFIGURATION', 'MAINTENANCE_CONNECTION', 'MAINTENANCE_SIGNATURE',
-                   'ACCOUNT_OR_SUBSCRIPTION_REVOKED', 'MAINTENANCE_CHECKPOINT', 'MAINTENANCE_NOT_CONFIGURED','MAINTENANCE_TARGET_CHANGED'}
+                   'ACCOUNT_OR_SUBSCRIPTION_REVOKED', 'MAINTENANCE_CHECKPOINT', 'MAINTENANCE_NOT_CONFIGURED','MAINTENANCE_TARGET_CHANGED',
+                   'MAINTENANCE_BUSY', 'MAINTENANCE_INVALID_RESPONSE'}
         text = str(error)
         if text in allowed:
             return text

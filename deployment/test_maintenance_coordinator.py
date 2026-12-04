@@ -17,6 +17,7 @@ from unittest.mock import patch
 import build_signed_release as builder
 import maintenance_coordinator as coordinator
 import signed_release as signed
+from maintenance_runtime import MaintenanceError
 
 
 class Host:
@@ -412,6 +413,39 @@ class CoordinatorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'MAINTENANCE_TARGET_CHANGED'):
             self.worker.inspect('TEST')
         self.assertEqual([h.applies for h in self.hosts], [0, 0, 0])
+
+    def test_busy_inspection_receipt_on_each_target_is_not_an_identity_alarm(self):
+        for host in self.hosts:
+            for state in ['failed', 'needs_attention']:
+                with self.subTest(role=host.role, state=state), patch.object(host, 'inspect', return_value={'state': state, 'error': 'MAINTENANCE_BUSY'}):
+                    with self.assertRaisesRegex(ValueError, '^MAINTENANCE_BUSY$'):
+                        self.worker.inspect('TEST')
+                    view = self.worker.refresh('TEST')
+                    self.assertEqual(view['error'], 'MAINTENANCE_BUSY')
+                    self.assertIsNone(view['release'])
+        self.assertEqual([h.applies for h in self.hosts], [0, 0, 0])
+        self.assertEqual([h.backups for h in self.hosts], [0, 0, 0])
+
+    def test_local_executor_busy_exception_preserves_the_typed_status(self):
+        with patch.object(self.gui, 'inspect', side_effect=MaintenanceError('MAINTENANCE_BUSY')):
+            self.assertEqual(self.worker.refresh('TEST')['error'], 'MAINTENANCE_BUSY')
+
+    def test_failed_or_malformed_inspection_is_not_compared_as_inventory(self):
+        with patch.object(self.main, 'inspect', return_value={'state': 'failed', 'error': 'MAINTENANCE_CHECKPOINT'}):
+            with self.assertRaisesRegex(ValueError, '^MAINTENANCE_CHECKPOINT$'):
+                self.worker.inspect('TEST')
+            self.assertEqual(self.worker.refresh('TEST')['error'], 'MAINTENANCE_CHECKPOINT')
+        for value in [None, [], {'state': 'failed'}, {'error': 'MAINTENANCE_BUSY'},
+                      {'state': 'failed', 'error': {'code': 'MAINTENANCE_BUSY'}},
+                      {'state': 'succeeded', 'error': 'MAINTENANCE_BUSY'}]:
+            with self.subTest(value=value), patch.object(self.main, 'inspect', return_value=value):
+                self.assertEqual(self.worker.refresh('TEST')['error'], 'MAINTENANCE_INVALID_RESPONSE')
+
+    def test_valid_inventory_with_changed_main_identity_still_fails_closed(self):
+        self.main.inspect_extra['main_instance'] = 'e' * 64
+        with self.assertRaisesRegex(ValueError, '^MAIN_IDENTITY_CHANGED$'):
+            self.worker.inspect('TEST')
+        self.assertEqual(self.worker.refresh('TEST')['error'], 'MAIN_IDENTITY_CHANGED')
 
     def test_gui_bound_to_another_main_is_rejected(self):
         self.gui.inspect_extra['main_instance'] = 'e' * 64
