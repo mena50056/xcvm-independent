@@ -31,7 +31,7 @@ def build(output,php='php',release=None):
         subprocess.run([php,str(ROOT/'deployment/build_ui_proxies.php'),'--out',str(generated)],check=True)
         files.extend(('generated-proxies/'+p.name,p) for p in sorted(generated.iterdir()))
         try:
-            with output.open('xb') as raw,gzip.GzipFile(filename='',fileobj=raw,mode='wb',mtime=0) as gz,tarfile.open(fileobj=gz,mode='w') as archive:
+            with output.open('xb') as raw,gzip.GzipFile(filename='',fileobj=raw,mode='wb',mtime=0) as gz,tarfile.open(fileobj=gz,mode='w',format=tarfile.GNU_FORMAT) as archive:
                 for name,file in files:
                     data=file.read_bytes();manifest[name]=hashlib.sha256(data).hexdigest();item=tarfile.TarInfo(name);item.size=len(data);item.mode=0o644;item.mtime=0;archive.addfile(item,io.BytesIO(data))
                 metadata={'schema':1,'role':'original-gui-php','main_html_relay':False,'backups_stored_on':'MAIN','source_sha256':manifest}

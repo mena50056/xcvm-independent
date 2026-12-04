@@ -10,18 +10,26 @@ class RuntimeDeployment(unittest.TestCase):
         for name in required:
             self.assertTrue(sources[name].is_file());self.assertEqual(sources[name].suffix,'.py');self.assertTrue(maintenance_runtime.SystemBackend._gui_name(name))
         self.assertFalse(any(name.startswith(('panel/src/bin/','private/','.runtime-state/')) or name.endswith(('.key','.enc','.sqlite')) for name in sources))
+        long_name='panel/src/vendor/mobiledetect/mobiledetectlib/standalone/deps/simple-cache/src/InvalidArgumentException.php'
+        self.assertGreater(len(long_name.encode('utf-8')),100);self.assertTrue(sources[long_name].is_file());self.assertTrue(maintenance_runtime.SystemBackend._gui_name(long_name))
+        selected=required|{long_name}
+        release={'repository':'mena50056/xcvm-independent','version':'v0.1.0-lab.15','source_commit':'a'*40,'source_sha256':'b'*64}
         # Exercise the actual archive/manifest writer with the real dependency
-        # bytes. Only unrelated UI files and PHP reflection generation are
-        # reduced for this packaging regression; no service is started.
+        # and long vendor-path bytes. Only unrelated UI files and PHP reflection
+        # generation are reduced; the strict runtime still refuses PAX headers.
         with tempfile.TemporaryDirectory() as temporary:
             archive=pathlib.Path(temporary)/'kernel.tar.gz'
             def proxies(arguments,**options):
                 generated=pathlib.Path(arguments[arguments.index('--out')+1]);generated.mkdir();(generated/'map.php').write_text('<?php return [];')
-            with patch.object(build_full_ui,'sources',return_value=[(n,sources[n]) for n in sorted(required)]),patch.object(build_full_ui.subprocess,'run',side_effect=proxies):build_full_ui.build(archive)
+            with patch.object(build_full_ui,'sources',return_value=[(n,sources[n]) for n in sorted(selected)]),patch.object(build_full_ui.subprocess,'run',side_effect=proxies):build_full_ui.build(archive,release=release)
             with tarfile.open(archive) as bundle:
+                members=bundle.getmembers();self.assertEqual({member.name for member in members},selected|{'generated-proxies/map.php','full-ui-source.json'})
+                self.assertTrue(all(member.isfile() and not member.pax_headers for member in members))
                 manifest=json.load(bundle.extractfile('full-ui-source.json'))
-                for name in required:
+                for name in selected:
                     data=bundle.extractfile(name).read();self.assertEqual(data,sources[name].read_bytes());self.assertEqual(manifest['source_sha256'][name],hashlib.sha256(data).hexdigest())
+            backend=maintenance_runtime.SystemBackend.__new__(maintenance_runtime.SystemBackend)
+            self.assertEqual(backend._prepare_gui(release,archive)['metadata'],manifest)
     def test_local_renderer_and_isolated_state(self):
         a=setup_full_ui.configuration('SER1','/opt/horus-ui/full-app','/var/lib/horus-ui/panels');b=setup_full_ui.configuration('SER2','/opt/horus-ui/full-app','/var/lib/horus-ui/panels')
         self.assertNotEqual(a['user'],b['user']);self.assertNotEqual(a['state'],b['state']);self.assertIn('hosted-ui/full/router.php',a['nginx_location']);self.assertNotIn('proxy_pass',a['nginx_location']);self.assertIn('fastcgi_next_upstream off',a['nginx_location']);self.assertIn('fastcgi_max_temp_file_size 0',a['nginx_location']);self.assertIn('proc_open',a['pool']);self.assertIn('posix_kill',a['pool']);self.assertIn('128m',a['nginx_location'])
