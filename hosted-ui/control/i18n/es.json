@@ -416,5 +416,6 @@
   "e_MAIN_BACKUP_JOB_MISMATCH": "La copia MAIN no corresponde a esta tarea. Se detuvo antes de realizar cambios sin protección.",
   "e_ACCOUNT_OR_SUBSCRIPTION_REVOKED": "Tu cuenta o suscripción ha cambiado. Inicia sesión de nuevo y revisa las tareas activas.",
   "e_IDEMPOTENCY_CONFLICT": "Esta clave de solicitud pertenece a otra acción. Actualiza y revisa la operación seleccionada.",
-  "e_INVALID_MAINTENANCE_REQUEST": "La selección no es válida. Actualiza y elige una versión o un punto verificado."
+  "e_INVALID_MAINTENANCE_REQUEST": "La selección no es válida. Actualiza y elige una versión o un punto verificado.",
+  "e_CONFIRM_PASSWORD_RATE_LIMIT": "Demasiados intentos de confirmación. Inténtalo más tarde."
 }

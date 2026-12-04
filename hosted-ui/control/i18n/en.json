@@ -416,5 +416,6 @@
   "e_MAIN_BACKUP_JOB_MISMATCH": "The MAIN backup does not match this task. The task was stopped before unprotected changes.",
   "e_ACCOUNT_OR_SUBSCRIPTION_REVOKED": "Your account or subscription changed. Sign in again and review any active task.",
   "e_IDEMPOTENCY_CONFLICT": "This request key belongs to a different action. Refresh and review the selected operation.",
-  "e_INVALID_MAINTENANCE_REQUEST": "The maintenance selection is invalid. Refresh and choose a verified release or checkpoint."
+  "e_INVALID_MAINTENANCE_REQUEST": "The maintenance selection is invalid. Refresh and choose a verified release or checkpoint.",
+  "e_CONFIRM_PASSWORD_RATE_LIMIT": "Too many confirmation attempts. Try again later."
 }

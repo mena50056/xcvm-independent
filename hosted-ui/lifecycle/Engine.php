@@ -49,6 +49,7 @@ final class Engine {
         if($op!=='confirm'||$job['state']!=='awaiting_confirmation'||$job['expires']<time())throw new \RuntimeException('PLAN_EXPIRED');
         if(empty($data['trust'])||!hash_equals(Types::confirmation($job),(string)($data['confirmation']??''))||!hash_equals($job['fingerprint'],(string)($data['fingerprint']??'')))throw new \RuntimeException('CONFIRMATION_REQUIRED');
         if((int)$this->panel($panel)['revision']!==$job['revision'])throw new \RuntimeException('PANEL_CHANGED');
+        $this->store->confirmRequestPassword($request,$this->registry);
         $job['state']='queued';$job['phase']=!empty($job['needs_host_confirmation'])?'inspect':'installing';$job['needs_host_confirmation']=false;$this->store->save($job);$this->publish($panel,'');
     }
     public function tick(array $job): void {

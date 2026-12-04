@@ -20,6 +20,7 @@ try{
             foreach(glob($state.'/control-request-*.json')?:[] as $file){
                 if(!preg_match('/^control-request-([a-f0-9]{32})\.json$/D',basename($file),$match)||is_link($file))continue;
                 $info=lstat($file);if(!$info||($info['mode']&0170000)!==0100000||$info['uid']!==$owner['uid']||$info['size']>262144)continue;
+                $request=null;
                 try{
                     $raw=(string)file_get_contents($file,false,null,0,262145);if(strlen($raw)>262144)throw new RuntimeException('INVALID_REQUEST');
                     $request=$store->decode(json_decode($raw,true,20,JSON_THROW_ON_ERROR),$registry->controlKey($panel['id']));
@@ -31,9 +32,10 @@ try{
                         if(($request['operation']??null)==='account_password')$accounts->accept($panel['id'],$request);else{$engine->request($panel['id'],$request);$engine->publish($panel['id'],'',$request['id']);}
                     }
                 }catch(Throwable $e){
-                    $safe=['BUSY','INVALID_SERVER','SERVER_ADDRESS_NOT_ALLOWED','SERVER_ALREADY_ASSIGNED','CURRENT_MAIN_REQUIRED','CONFIRMATION_REQUIRED','PLAN_EXPIRED','PANEL_CHANGED','MAINTENANCE_BUSY','MAINTENANCE_NOT_CONFIGURED','IDEMPOTENCY_CONFLICT','INVALID_MAINTENANCE_REQUEST'];
-                    $code=in_array($e->getMessage(),$safe,true)?$e->getMessage():'CONTROL_REQUEST_FAILED';$engine->publish($panel['id'],$code,$match[1]);
+                    $safe=['BUSY','INVALID_SERVER','SERVER_ADDRESS_NOT_ALLOWED','SERVER_ALREADY_ASSIGNED','CURRENT_MAIN_REQUIRED','CONFIRMATION_REQUIRED','PLAN_EXPIRED','PANEL_CHANGED','MAINTENANCE_BUSY','MAINTENANCE_NOT_CONFIGURED','IDEMPOTENCY_CONFLICT','INVALID_MAINTENANCE_REQUEST','CONFIRM_PASSWORD_REQUIRED','CONFIRM_PASSWORD_RATE_LIMIT'];
+                    $code=in_array($e->getMessage(),$safe,true)?$e->getMessage():'CONTROL_REQUEST_FAILED';
                     if(($request['operation']??null)==='maintenance'&&$maintenance)$maintenance->publish($panel['id'],['id'=>$match[1],'idempotency_key'=>$request['data']['idempotency_key']??'','error'=>$code]);
+                    else $engine->publish($panel['id'],$code,$match[1]);
                     error_log('Horus control request '.json_encode(['panel'=>$panel['id'],'code'=>$code]));
                 }finally{unlink($file);}
             }

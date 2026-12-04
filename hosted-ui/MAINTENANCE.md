@@ -10,6 +10,25 @@ English is the default; the same workflow is available in Arabic RTL, French
 and Spanish. This feature extends the existing client center and installer.
 It does not fresh-install or reset an existing MAIN.
 
+## Root-verified customer confirmation
+
+The tenant PHP pool owns its request MAC, worker public key and account snapshot.
+Those files authenticate the tenant envelope; they cannot authorize root work by
+themselves. Maintenance requests, MAIN plan confirmation and setup-password
+changes include a separate ephemeral password proof sealed to the root worker.
+The proof binds a protocol domain, request ID, panel, actor, canonical account
+session version, operation, exact data SHA256 and timestamp. Reusing a proof
+with a different request, target or operation is rejected.
+
+The root worker verifies the current password against the private central
+registry, independently of any pool-owned password hash. Failed proofs share a
+root-private SQLite limit of ten attempts per panel/account in fifteen minutes.
+Neither plaintext confirmation passwords nor proof ciphertext enter root job
+documents, public results or logs. Existing matching durable receipts can be
+replayed without repeating a mutation; account export recovery still works
+after password rotation. Legacy pending password changes without root
+confirmation cannot create a new registry password mutation.
+
 ## Trust and package boundaries
 
 `deployment/build_signed_release.py` signs an already verified private suite

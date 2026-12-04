@@ -25,6 +25,7 @@ final class Engine {
         $binding=$this->registry->controlBinding($job['panel']);if(!$binding||!hash_equals($job['main_url'],(string)$binding['main_url'])||(int)$binding['revision']!==(int)$job['binding_revision'])throw new \RuntimeException('PANEL_CHANGED');
     }
     public function accept(string $panel,array $request): void {
+        if(($request['operation']??null)!=='maintenance')throw new \RuntimeException('INVALID_MAINTENANCE_REQUEST');
         if(($request['panel']??null)!==$panel||!$this->registry->controlAccount($panel,(string)($request['actor']??''),(string)($request['version']??'')))throw new \RuntimeException('ACCOUNT_OR_SUBSCRIPTION_REVOKED');
         $data=$request['data']??[];$op=$data['operation']??null;$idem=$data['idempotency_key']??'';
         if(!in_array($op,['update','restore'],true)||!is_string($idem)||!preg_match('/^[a-f0-9]{32,64}$/D',$idem))throw new \RuntimeException('INVALID_MAINTENANCE_REQUEST');
@@ -38,6 +39,7 @@ final class Engine {
         try{
             $q=$this->db->prepare('SELECT digest FROM jobs WHERE panel=? AND idem=?');$q->execute([$panel,$idem]);$old=$q->fetchColumn();
             if($old!==false){if(!hash_equals($old,$digest))throw new \RuntimeException('IDEMPOTENCY_CONFLICT');$this->db->exec('COMMIT');$this->publish($panel,['id'=>$request['id'],'idempotency_key'=>$idem,'error'=>null]);return;}
+            $this->lifecycle->confirmRequestPassword($request,$this->registry);
             $this->barrier($panel);
             foreach($this->lifecycle->pending(true) as $pending)if($pending['panel']===$panel)throw new \RuntimeException('BUSY');
             $job=['id'=>\Horus\Lifecycle\Types::id($request['id']),'panel'=>$panel,'actor'=>$request['actor'],'actor_version'=>$request['version'],'operation'=>$op,$key=>$target,'idempotency_key'=>$idem,'state'=>'queued','phase'=>'verifying','created'=>time(),'updated_at'=>time(),'main_url'=>$binding['main_url'],'binding_revision'=>$binding['revision']];

@@ -63,7 +63,7 @@ final class HorusHostedGateway {
                 $this->confirmPassword($data['account_password']??null,$ip);
             }
             $queue=new \Horus\Lifecycle\ClientQueue($this->state);
-            $lock=$this->maintenanceLock();try{if(in_array($op,['prepare','confirm'],true))$this->migrationBarrier($this->account(true),$ip);$id=$queue->send($op,$input,$_SESSION['username'],$_SESSION['version']);}finally{flock($lock,LOCK_UN);fclose($lock);}
+            $lock=$this->maintenanceLock();try{if(in_array($op,['prepare','confirm'],true))$this->migrationBarrier($this->account(true),$ip);$id=$queue->send($op,$input,$_SESSION['username'],$_SESSION['version'],$op==='confirm'?$data['account_password']:null);}finally{flock($lock,LOCK_UN);fclose($lock);}
             $this->respond(['request_id'=>$id]);return;
         }
         if($path==='/api/control/password'){
@@ -71,7 +71,7 @@ final class HorusHostedGateway {
             if(!is_string($password)||strlen($password)>256||preg_match_all('/./us',$password)<12||str_contains($password,"\0")||!defined('PASSWORD_ARGON2ID')&&strlen($password)>72)throw new HorusConnectError(400,'PASSWORD_POLICY');
             if(is_array($_SESSION['password_change']??null))throw new HorusConnectError(409,'ACCOUNT_CHANGE_PENDING');
             require_once dirname(__DIR__).'/lifecycle/ClientQueue.php';$hash=password_hash($password,defined('PASSWORD_ARGON2ID')?PASSWORD_ARGON2ID:PASSWORD_DEFAULT);sodium_memzero($password);
-            $id=(new \Horus\Lifecycle\ClientQueue($this->state))->send('account_password',['password_hash'=>$hash],$_SESSION['username'],$_SESSION['version']);
+            $id=(new \Horus\Lifecycle\ClientQueue($this->state))->send('account_password',['password_hash'=>$hash],$_SESSION['username'],$_SESSION['version'],$data['account_password']);
             $_SESSION['password_change']=['id'=>$id,'at'=>time()];$this->respond(['state'=>'pending']);return;
         }
         if($path!=='/api/rpc')throw new HorusConnectError(404,'NOT_FOUND');

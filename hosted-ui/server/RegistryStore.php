@@ -150,14 +150,21 @@ final class HorusUiRegistry {
         $p=$this->panel($id);$a=$this->query('SELECT enabled,session_version FROM accounts WHERE panel_id=? AND username=?',[$id,$username])->fetch();
         return $a&&(bool)$a['enabled']&&(bool)$p['enabled']&&(int)$p['starts']<=time()&&(int)$p['expires']>time()&&hash_equals($a['session_version'],$version);
     }
+    /** Root worker step-up authentication; exported pool hashes are not authority. */
+    public function confirmControlPassword(string $id,string $username,string $version,string $password): bool {
+        if(strlen($password)<1||strlen($password)>1024||str_contains($password,"\0"))return false;
+        $hash=$this->query('SELECT a.password_hash FROM accounts a JOIN panels p ON p.id=a.panel_id WHERE a.panel_id=? AND a.username=? AND a.session_version=? AND a.enabled=1 AND p.enabled=1 AND p.starts<=? AND p.expires>?',[$id,$username,$version,time(),time()])->fetchColumn();
+        return is_string($hash)&&password_verify($password,$hash);
+    }
     /** Customer self-service; the root receipt prevents a retry from rotating twice. */
-    public function changeControlPassword(string $job,string $id,string $username,string $version,string $passwordHash): array {
+    public function changeControlPassword(string $job,string $id,string $username,string $version,string $passwordHash,bool $rootConfirmed=false): array {
         if(!preg_match('/^[a-f0-9]{32}$/D',$job)||!preg_match('/^[a-f0-9]{32}$/D',$version)||strlen($passwordHash)>255||(password_get_info($passwordHash)['algoName']??'unknown')==='unknown')throw new RuntimeException('INVALID_ACCOUNT_CHANGE');
         HorusPanelPath::normalize('/'.$id);self::username($username);
         $digest=hash('sha256',HorusConnectProtocol::json([$id,$username,$version,$passwordHash]));
-        return $this->transaction(function()use($job,$id,$username,$version,$passwordHash,$digest){
+        return $this->transaction(function()use($job,$id,$username,$version,$passwordHash,$digest,$rootConfirmed){
             $key='customer-password:'.$job;$saved=$this->query('SELECT value FROM metadata WHERE name=?',[$key])->fetchColumn();
             if($saved!==false){$receipt=json_decode($saved,true,8,JSON_THROW_ON_ERROR);if(!hash_equals($receipt['digest'],$digest))throw new RuntimeException('IDEMPOTENCY_CONFLICT');$current=$this->query('SELECT session_version FROM accounts WHERE panel_id=? AND username=?',[$id,$username])->fetchColumn();if(!is_string($current)||!hash_equals($receipt['version'],$current))throw new RuntimeException('ACCOUNT_CHANGED');return $receipt;}
+            if(!$rootConfirmed)throw new RuntimeException('CONFIRM_PASSWORD_REQUIRED');
             if(!$this->controlAccount($id,$username,$version))throw new RuntimeException('ACCOUNT_CHANGED');
             $next=bin2hex(random_bytes(16));$this->query('UPDATE accounts SET password_hash=?,session_version=?,updated=? WHERE panel_id=? AND username=?',[$passwordHash,$next,time(),$id,$username]);
             $this->changed($id);$this->audit($id,'customer_password_changed',$username);

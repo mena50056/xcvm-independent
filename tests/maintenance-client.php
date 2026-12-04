@@ -17,9 +17,9 @@ if(PHP_SAPI!=='cli'||!function_exists('posix_geteuid')||posix_geteuid()!==0)thro
 $root=sys_get_temp_dir().'/horus-maintenance-client-'.bin2hex(random_bytes(8));HorusConnectProtocol::directory($root);
 try{
     $registry=new HorusUiRegistry($root.'/registry');$lifecycle=new Store($root.'/lifecycle');$registry->configureLifecycle($lifecycle->publicKey());
-    $states=[];$accounts=[];$clients=[];$hosts=['SER1'=>'192.0.2.11','SER2'=>'192.0.2.12','SER3'=>'192.0.2.13','SER4'=>'192.0.2.14'];
+    $states=[];$accounts=[];$clients=[];$credentials=[];$hosts=['SER1'=>'192.0.2.11','SER2'=>'192.0.2.12','SER3'=>'192.0.2.13','SER4'=>'192.0.2.14'];
     foreach($hosts as $panel=>$host){
-        $registry->create($panel,'https://panel.example',30);
+        $credentials[$panel]=$registry->create($panel,'https://panel.example',30);
         $registry->pairRuntime($panel,'https://'.$host,['protocol'=>'horus-ui-core-v1','origin'=>'https://panel.example','base_path'=>'/'.$panel,'main_code_id'=>1,'key_id'=>bin2hex(random_bytes(12)),'secret'=>bin2hex(random_bytes(32))]);
         $states[$panel]=$registry->export($panel,$root.'/panels');$accounts[$panel]=HorusConnectProtocol::load($states[$panel].'/accounts.json')['admin'];$clients[$panel]=new ClientQueue($states[$panel]);
     }
@@ -29,7 +29,8 @@ try{
     HorusConnectProtocol::write($root.'/maintenance-config.json',$config);$engine=new Engine($root.'/maintenance-config.json',$registry,$lifecycle);
     $db=new PDO('sqlite:'.$root.'/maintenance/jobs.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $valid=['operation'=>'update','release_id'=>str_repeat('a',64),'idempotency_key'=>str_repeat('b',32)];
-    $wire=function(string $panel,array $input)use($clients,$states,$accounts,$lifecycle,$registry): array{
+    $wire=function(string $panel,array $input)use($clients,$states,$accounts,$lifecycle,$registry,$credentials): array{
+        $input['account_password']??=$credentials[$panel]['password'];
         $id=$clients[$panel]->request($input,'admin',$accounts[$panel]['session_version']);$file=$states[$panel].'/control-request-'.$id.'.json';$envelope=HorusConnectProtocol::load($file);$decoded=$lifecycle->decode($envelope,$registry->controlKey($panel));return [$decoded,$envelope,$file];
     };
 
@@ -37,11 +38,11 @@ try{
     foreach([
         $valid+['operation_unused'=>'ignored'],
     ] as $input){
-        $input['account_password']='private-client-password-not-for-worker';$input['ssh_password']='private-SSH-password-not-for-worker';$input['root']='/arbitrary/server/root';
+        $input['account_password']=$credentials['SER1']['password'];$input['ssh_password']='private-SSH-password-not-for-worker';$input['root']='/arbitrary/server/root';
         [$request,$envelope,$file]=$wire('SER1',$input);$raw=file_get_contents($file);$plain=HorusConnectProtocol::json($request);
-        check(!str_contains($raw,'private-client-password')&&!str_contains($raw,'private-SSH-password')&&!str_contains($raw,'/arbitrary/server/root'),'Sealed queue leaked a submitted secret or server path');
+        check(!str_contains($raw,$credentials['SER1']['password'])&&!str_contains($raw,'private-SSH-password')&&!str_contains($raw,'/arbitrary/server/root'),'Sealed queue leaked a submitted secret or server path');
         check(array_keys($request['data'])===['operation','release_id','idempotency_key'],'The maintenance queue forwarded unsupported fields');
-        check(!str_contains($plain,'private-client-password')&&!str_contains($plain,'private-SSH-password'),'Unnecessary password entered the privileged worker payload');
+        check(!str_contains($plain,$credentials['SER1']['password'])&&!str_contains($plain,'private-SSH-password'),'Unnecessary password entered the privileged worker payload');
     }
     rejects(fn()=>$lifecycle->decode($envelope,$registry->controlKey('SER2')),'INVALID_CONTROL_ENVELOPE');
     $tampered=$envelope;$tampered['mac']=str_repeat('0',64);rejects(fn()=>$lifecycle->decode($tampered,$registry->controlKey('SER1')),'INVALID_CONTROL_ENVELOPE');
@@ -59,7 +60,20 @@ try{
     $forged=$request;$forged['data']['root']='/etc';rejects(fn()=>$engine->accept('SER1',$forged),'INVALID_MAINTENANCE_REQUEST');
     [$unconfigured]=$wire('SER4',$valid);rejects(fn()=>$engine->accept('SER4',$unconfigured),'MAINTENANCE_NOT_CONFIGURED');
 
+    // A compromised tenant pool knows its MAC/public worker key and account
+    // session version. Those fields are not permission to start root work.
+    $poolForge=function(string $panel,array $request)use($states,$lifecycle):array{$config=HorusConnectProtocol::load($states[$panel].'/control.json');$cipher=sodium_crypto_box_seal(HorusConnectProtocol::json($request),base64_decode($config['worker_public'],true));return $lifecycle->decode(['sealed'=>base64_encode($cipher),'mac'=>hash_hmac('sha256',$cipher,$config['request_key'])],$config['request_key']);};
+    $missing=$request;$missing['id']=bin2hex(random_bytes(16));$missing['data']['idempotency_key']=bin2hex(random_bytes(16));unset($missing['confirmation']);$missing=$poolForge('SER1',$missing);rejects(fn()=>$engine->accept('SER1',$missing),'CONFIRM_PASSWORD_REQUIRED');
+    [$wrongProof]=$wire('SER1',array_replace($valid,['idempotency_key'=>bin2hex(random_bytes(16)),'account_password'=>'pool-known-but-not-canonical']));rejects(fn()=>$engine->accept('SER1',$wrongProof),'CONFIRM_PASSWORD_REQUIRED');
+    $rebound=$request;$rebound['id']=bin2hex(random_bytes(16));$rebound['data']['idempotency_key']=bin2hex(random_bytes(16));$rebound=$poolForge('SER1',$rebound);rejects(fn()=>$engine->accept('SER1',$rebound),'CONFIRM_PASSWORD_REQUIRED');
+    $retargeted=$request;$retargeted['data']['release_id']=str_repeat('d',64);$retargeted=$poolForge('SER1',$retargeted);rejects(fn()=>$engine->accept('SER1',$retargeted),'CONFIRM_PASSWORD_REQUIRED');
+    $crossOperation=$request;$crossOperation['operation']='account_password';$crossOperation=$poolForge('SER1',$crossOperation);rejects(fn()=>$lifecycle->confirmRequestPassword($crossOperation,$registry),'CONFIRM_PASSWORD_REQUIRED');
+    $poolAccounts=HorusConnectProtocol::load($states['SER1'].'/accounts.json');$originalPoolAccounts=file_get_contents($states['SER1'].'/accounts.json');$poolAccounts['admin']['password_hash']=password_hash('pool-known-but-not-canonical',PASSWORD_DEFAULT);HorusConnectProtocol::write($states['SER1'].'/accounts.json',$poolAccounts);
+    [$fakeSnapshot]=$wire('SER1',array_replace($valid,['idempotency_key'=>bin2hex(random_bytes(16)),'account_password'=>'pool-known-but-not-canonical']));rejects(fn()=>$engine->accept('SER1',$fakeSnapshot),'CONFIRM_PASSWORD_REQUIRED');file_put_contents($states['SER1'].'/accounts.json',$originalPoolAccounts);
+    check((int)$db->query('SELECT COUNT(*) FROM jobs')->fetchColumn()===0,'A pool-owned confirmation or account snapshot created root maintenance work');
+
     $engine->accept('SER1',$request);$originalId=$request['id'];
+    $savedDocument=(string)$db->query('SELECT document FROM jobs')->fetchColumn();check(!str_contains($savedDocument,$request['confirmation'])&&!str_contains($savedDocument,'confirmation')&&!str_contains($savedDocument,$credentials['SER1']['password']),'Maintenance persisted an ephemeral password proof');
     [$repeat]=$wire('SER1',$valid);$engine->accept('SER1',$repeat);
     check((int)$db->query('SELECT COUNT(*) FROM jobs')->fetchColumn()===1,'An idempotent retry created a second maintenance task');
     check($db->query('SELECT id FROM jobs')->fetchColumn()===$originalId,'An idempotent retry replaced the original task');
@@ -107,7 +121,14 @@ PY;
     $registry->subscription('SER3',1,false);HorusConnectProtocol::write($root.'/process-mode.json',['state'=>'failed']);$engine->execute($reconnecting['id']);
     $recovered=$clients['SER3']->status()['job'];check($recovered['state']==='failed'&&$recovered['rollback']===true,'Account revocation stopped reconciliation before completed hosts could be rolled back');check(count(file($root.'/process-invocations.txt'))===2,'Revoked task never returned to the coordinator for cleanup');
 
-    echo "PASS Maintenance encrypted queue, tenant/account/subscription authorization, idempotent requests, lifecycle exclusion, private projections and durable reconnect/rollback handoff\n";
+    // Root-private throttling is shared across worker instances and does not
+    // rely on any file a tenant pool can replace.
+    for($attempt=0;$attempt<10;$attempt++){[$guess]=$wire('SER2',array_replace($valid,['idempotency_key'=>bin2hex(random_bytes(16)),'account_password'=>'wrong-worker-proof']));rejects(fn()=>$engine->accept('SER2',$guess),'CONFIRM_PASSWORD_REQUIRED');}
+    $secondWorker=new Store($root.'/lifecycle');[$blocked]=$wire('SER2',array_replace($valid,['idempotency_key'=>bin2hex(random_bytes(16))]));rejects(fn()=>$secondWorker->confirmRequestPassword($blocked,$registry),'CONFIRM_PASSWORD_RATE_LIMIT');
+    $rootDb=new PDO('sqlite:'.$root.'/lifecycle/jobs.sqlite');$limits=$rootDb->query('SELECT scope,failures FROM confirmation_limits')->fetchAll(PDO::FETCH_ASSOC);check(count($limits)===1&&(int)$limits[0]['failures']===10&&strlen($limits[0]['scope'])===64,'Root confirmation throttling is not bounded or exposes account identifiers');
+    $rootDb->exec('UPDATE confirmation_limits SET started='.(time()-901));$secondWorker->confirmRequestPassword($blocked,$registry);check((int)$rootDb->query('SELECT COUNT(*) FROM confirmation_limits')->fetchColumn()===0,'A valid proof did not recover after the root rate-limit window');
+
+    echo "PASS Maintenance root password proofs, forged-pool rejection, bounded root rate limits, encrypted queue, tenant authorization, idempotency and durable reconnect/rollback handoff\n";
 }finally{
     unset($engine,$registry,$lifecycle,$db,$registryDb);
     check(str_starts_with($root,sys_get_temp_dir().'/horus-maintenance-client-'),'Unsafe test cleanup target');
