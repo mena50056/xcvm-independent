@@ -417,5 +417,8 @@
   "e_ACCOUNT_OR_SUBSCRIPTION_REVOKED": "تغيّر حسابك أو اشتراكك. سجّل الدخول مجددًا وراجع أي مهمة نشطة.",
   "e_IDEMPOTENCY_CONFLICT": "معرّف الطلب مرتبط بعملية أخرى. حدّث الحالة وراجع العملية المحددة.",
   "e_INVALID_MAINTENANCE_REQUEST": "اختيار الصيانة غير صالح. حدّث الحالة واختر إصدارًا أو نقطة استعادة موثقة.",
-  "e_CONFIRM_PASSWORD_RATE_LIMIT": "محاولات تأكيد كثيرة. جرّب مرة أخرى لاحقًا."
+  "e_CONFIRM_PASSWORD_RATE_LIMIT": "محاولات تأكيد كثيرة. جرّب مرة أخرى لاحقًا.",
+  "maintenance_currentRelease": "الإصدار الحالي",
+  "maintenance_alreadyInstalled": "أنت على آخر إصدار متاح. هذا الإصدار الموثّق مثبت بالفعل على جميع المكونات المسجّلة.",
+  "maintenance_installed": "مثبّت بالفعل"
 }

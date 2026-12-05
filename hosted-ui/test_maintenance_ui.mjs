@@ -57,6 +57,46 @@ function makeUI(api){
  assert.ok(requests.every(([p])=>p==='maintenance/status'));
 }
 
+// Equal versions are not an incompatibility warning once the root status proves
+// the exact signed release is installed. The action stays disabled, including
+// contradictory compatibility data. Four-language changes preserve the state.
+{
+ const state=fixture(),requests=[];state.current.main.version=state.current.ui.version=state.release.version;state.release.compatible=false;state.release.installed=true;
+ const x=makeUI(async(p,d)=>{requests.push([p,d]);return structuredClone(state);});await x.start();
+ assert.equal(x.elements.get('maintenance-release-title').textContent,words.maintenance_currentRelease);
+ assert.equal(x.elements.get('maintenance-release-blocked').textContent,words.maintenance_alreadyInstalled);
+ assert.equal(x.elements.get('maintenance-release-blocked').className,'info');
+ assert.equal(x.elements.get('maintenance-release-blocked').hidden,false);
+ assert.equal(x.elements.get('maintenance-update').textContent,words.maintenance_installed);
+ assert.equal(x.elements.get('maintenance-update').disabled,true);
+ x.elements.get('maintenance-update').onclick();assert.equal(x.elements.get('maintenance-confirm').open,false);
+ for(const lang of ['ar','fr','es','en']){x.language(lang);const dictionary=JSON.parse(fs.readFileSync(path.join(root,'control/i18n/'+lang+'.json'),'utf8'));assert.equal(x.elements.get('maintenance-release-title').textContent,dictionary.maintenance_currentRelease);assert.equal(x.elements.get('maintenance-release-blocked').textContent,dictionary.maintenance_alreadyInstalled);assert.equal(x.elements.get('maintenance-update').textContent,dictionary.maintenance_installed);}
+ state.release.compatible=true;await x.ui.refresh();assert.equal(x.elements.get('maintenance-update').disabled,true);
+ // A subsequent release must reset the installed title, message and action.
+ state.release.installed=false;state.release.version='v0.1.0-lab.16';state.release.id='release-16';await x.ui.refresh();
+ assert.equal(x.elements.get('maintenance-release-title').textContent,words.maintenance_available);
+ assert.equal(x.elements.get('maintenance-update').textContent,words.maintenance_update);
+ assert.equal(x.elements.get('maintenance-update').disabled,false);
+ assert.equal(x.elements.get('maintenance-release-blocked').hidden,true);
+ assert.ok(requests.every(([p])=>p==='maintenance/status'));
+}
+
+// Matching version labels alone do not establish installed provenance. Missing
+// proof, untrusted signatures, failed inspection or an active task stay blocked.
+for(const problem of ['missing-proof','unsigned','inspection-error','active-task','needs-attention','transport-error']){
+ const state=fixture();state.current.main.version=state.current.ui.version=state.release.version;state.release.compatible=false;state.release.installed=true;
+ if(problem==='missing-proof')delete state.release.installed;
+ if(problem==='unsigned')state.release.signed=false;
+ if(problem==='inspection-error')state.error='MAINTENANCE_CONNECTION';
+ if(problem==='active-task')state.job={operation:'update',state:'running'};
+ if(problem==='needs-attention')state.job={operation:'update',state:'needs_attention'};
+ let offline=false;const x=makeUI(async()=>{if(offline)throw Error('offline');return structuredClone(state);});await x.start();
+ if(problem==='transport-error'){offline=true;await x.ui.refresh();}
+ assert.notEqual(x.elements.get('maintenance-release-blocked').textContent,words.maintenance_alreadyInstalled,problem);
+ assert.equal(x.elements.get('maintenance-update').disabled,true,problem);
+ x.elements.get('maintenance-update').onclick();assert.equal(x.elements.get('maintenance-confirm').open,false,problem);
+}
+
 // Unenrolled inventory stays unknown; visible errors retranslate immediately.
 {
  const state=fixture();state.current={main:null,ui:null,nodes:[]};const x=makeUI(async()=>structuredClone(state));await x.start();assert.doesNotMatch(x.elements.get('maintenance-current').textContent,/No registered load balancers/);assert.match(x.elements.get('maintenance-current').textContent,/Not verified/);

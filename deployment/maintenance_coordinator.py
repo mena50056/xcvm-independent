@@ -304,6 +304,36 @@ class Coordinator:
                           for name, data in inspected.items() if name.startswith('node:')]}
 
     @staticmethod
+    def release_installed(document, release_id, inspected):
+        """Presentation evidence only; never authorize applying a release.
+
+        Equal version labels alone cannot distinguish a completed update from
+        partial work or rollback. Every actual target must retain the exact
+        signed-release ledger and a successful receipt for that component.
+        """
+        if not inspected:
+            return False
+        for name, current in inspected.items():
+            role = 'node' if name.startswith('node:') else name
+            if (current.get('version') != document['version']
+                    or type(current.get('sequence')) is not int
+                    or current['sequence'] != document['sequence']
+                    or current.get('highwater_release_id') != release_id):
+                return False
+            jobs = current.get('jobs')
+            if (not isinstance(jobs, list) or any(not isinstance(job, dict) for job in jobs)
+                    or any(job.get('state') in ACTIVE or job.get('needs_attention') is True for job in jobs)):
+                return False
+            if not any(isinstance(job.get('id'), str) and ID.fullmatch(job['id'])
+                       and job.get('role') == role and job.get('operation') == 'update'
+                       and job.get('release_id') == release_id and job.get('version') == document['version']
+                       and job.get('state') == 'succeeded' and job.get('signed') is True
+                       and job.get('rollback') is False and job.get('needs_attention') is False
+                       and job.get('error') in (None, '') for job in jobs):
+                return False
+        return True
+
+    @staticmethod
     def inspect_response(value):
         # The remote CLI returns a failed receipt when the executor's lock is
         # held. It is an operation result, not an inventory with a new identity.
@@ -355,6 +385,7 @@ class Coordinator:
                 except ValueError:
                     compatible = False
             view['release'] = {'id': rid, 'version': doc['version'], 'signed': True, 'compatible': compatible,
+                               'installed': self.release_installed(doc, rid, inspected),
                                'source_commit': doc['source_commit'], 'created_at': doc['issued_at'],
                                'checked_at':self._release_checked_at,
                                'components': [{'role': role, 'version': doc['version']} for role in ['main', 'node', 'gui']]}

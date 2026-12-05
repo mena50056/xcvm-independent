@@ -49,7 +49,7 @@ class Host:
     def inspect(self):
         result = {'version': self.version, 'sequence': self.sequence, 'main_instance': 'b' * 64,
                   'identity': ('b' if self.role == 'main' else 'c') * 64, 'nodes': self.nodes,
-                  'highwater_release_id': self.highwater_release_id}
+                  'highwater_release_id': self.highwater_release_id, 'jobs': list(self.jobs.values())}
         if self.role == 'node':
             result.update(server_id=2, node_instance='c' * 64, node_uuid='owned-node', enrolled=True)
         if self.role == 'gui':
@@ -94,7 +94,8 @@ class Host:
             self.applies += 1
             result = {'id': job, 'role': self.role, 'operation': 'update', 'release_id': rid,
                       'state': 'succeeded', 'phase': 'succeeded', 'mutation_started': True,
-                      'checkpoint_id': job, 'version': self.version, 'rollback': False, 'needs_attention': False}
+                      'checkpoint_id': job, 'version': self.version, 'rollback': False, 'needs_attention': False,
+                      'signed': True}
             if self.failed_apply:
                 result['state'] = 'failed' if self.failed_apply == 'rollback' else 'needs_attention'
                 result['phase'] = 'failed'
@@ -795,6 +796,80 @@ class CoordinatorTests(unittest.TestCase):
             second=coordinator.Coordinator(self.config).refresh('TEST');self.assertIsNotNone(second['release']);self.assertEqual(artifacts.call_count,len(signed.ARTIFACTS));self.assertEqual(signature.call_count,2)
         self.assertEqual(first['release']['checked_at'],second['release']['checked_at'])
 
+    def test_completed_release_is_installed_without_becoming_reapplicable(self):
+        before = self.worker.refresh('TEST')['release']
+        self.assertFalse(before['installed'])
+        self.assertTrue(before['compatible'])
+        self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')
+        release = self.worker.refresh('TEST')['release']
+        self.assertTrue(release['installed'])
+        self.assertFalse(release['compatible'])
+        self.assertEqual([host.applies for host in self.hosts], [1, 1, 1])
+
+    def test_installed_release_requires_only_actual_targets_when_no_lbs_exist(self):
+        config = coordinator.load(self.config)
+        config['panels']['TEST']['nodes'] = []
+        coordinator.write(self.config, config)
+        self.worker = coordinator.Coordinator(self.config)
+        self.main.nodes = []
+        self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')
+        view = self.worker.refresh('TEST')
+        self.assertEqual(view['current']['nodes'], [])
+        self.assertTrue(view['release']['installed'])
+        self.assertFalse(view['release']['compatible'])
+        self.assertEqual(self.node.applies, 0)
+
+    def test_equal_versions_without_exact_completed_receipts_are_not_installed(self):
+        self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')
+        for host in self.hosts:
+            original = dict(host.jobs[self.job])
+            cases = [
+                {'id': 'not-a-durable-job-id'}, {'role': 'another-component'},
+                {'operation': 'restore'}, {'release_id': 'f' * 64},
+                {'version': 'v0.1.0-lab.14'}, {'state': 'failed'},
+                {'signed': False}, {'rollback': True}, {'needs_attention': True},
+                {'error': 'HEALTH_FAILED'},
+            ]
+            for change in cases:
+                with self.subTest(role=host.role, change=change):
+                    host.jobs[self.job] = dict(original, **change)
+                    release = self.worker.refresh('TEST')['release']
+                    self.assertFalse(release['installed'])
+                    self.assertFalse(release['compatible'])
+            host.jobs[self.job] = original
+            with patch.object(host, 'inspect', return_value=dict(host.inspect(), jobs=[])):
+                self.assertFalse(self.worker.refresh('TEST')['release']['installed'])
+        self.assertTrue(self.worker.refresh('TEST')['release']['installed'])
+
+    def test_installed_release_requires_exact_ledger_on_every_target(self):
+        self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')
+        for host in self.hosts:
+            for change in [
+                {'version': 'v0.1.0-lab.14'}, {'version': 'v0.1.0-lab.16'},
+                {'sequence': 0}, {'sequence': True}, {'highwater_release_id': None},
+                {'highwater_release_id': 'f' * 64}, {'jobs': None},
+            ]:
+                with self.subTest(role=host.role, change=change):
+                    host.inspect_extra = change
+                    view = self.worker.refresh('TEST')
+                    if change.get('sequence') is True:
+                        self.assertIsNone(view['release'])
+                        self.assertIn('error', view)
+                    else:
+                        self.assertFalse(view['release']['installed'])
+            host.inspect_extra = {}
+        self.assertTrue(self.worker.refresh('TEST')['release']['installed'])
+
+    def test_pending_or_uncertain_host_work_prevents_installed_presentation(self):
+        self.assertEqual(self.worker.run(self.request())['state'], 'succeeded')
+        for host in self.hosts:
+            for state in ['queued', 'running', 'recovering', 'needs_attention']:
+                with self.subTest(role=host.role, state=state):
+                    host.jobs['9' * 32] = {'id': '9' * 32, 'operation': 'restore', 'state': state}
+                    self.assertFalse(self.worker.refresh('TEST')['release']['installed'])
+            del host.jobs['9' * 32]
+        self.assertTrue(self.worker.refresh('TEST')['release']['installed'])
+
     def test_changed_payload_invalidates_status_cache_even_if_mtime_is_restored(self):
         self.assertIsNotNone(self.worker.refresh('TEST')['release']);payload=self.catalog/self.rid/signed.ARTIFACTS['gui'][0];before=payload.stat();raw=payload.read_bytes();payload.write_bytes(b'X'*len(raw));os.utime(payload,ns=(before.st_atime_ns,before.st_mtime_ns))
         with patch.object(signed,'verify_artifact',wraps=signed.verify_artifact) as artifacts:
@@ -822,6 +897,7 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(coordinator.Coordinator(self.config).run(self.request('2' * 32, 'restore'))['state'], 'succeeded')
         view = coordinator.Coordinator(self.config).refresh('TEST')
         self.assertTrue(view['release']['compatible'])
+        self.assertFalse(view['release']['installed'])
         result = coordinator.Coordinator(self.config).run(self.request('3' * 32))
         self.assertEqual(result['state'], 'succeeded')
         self.assertEqual(self.versions(), ['v0.1.0-lab.15'] * 3)

@@ -15,7 +15,8 @@ window.HorusMaintenance=(()=>{
  function row(box,label,value){box.append(el('dt',label),el('dd',value));}
  function sameRequest(operation,id){return !!pending&&pending.operation===operation&&pending.target===id;}
  function canMutate(operation,id){return ready&&data?.enabled!==false&&data?.paired!==false&&!data?.error&&fetchedAt>0&&Date.now()-fetchedAt<20000&&!submitting&&!jobBusy()&&(!pending||!pending.id&&sameRequest(operation,id));}
- function canUpdate(){const r=data?.release;return !!r&&r.signed===true&&r.compatible===true&&typeof r.id==='string'&&canMutate('update',r.id);}
+ function isInstalled(){return data?.release?.signed===true&&data.release.installed===true&&!data.error&&!jobBusy()&&fetchedAt>0;}
+ function canUpdate(){const r=data?.release;return !!r&&r.signed===true&&r.installed!==true&&r.compatible===true&&typeof r.id==='string'&&canMutate('update',r.id);}
  function canRestore(checkpoint){return checkpoint?.verified===true&&checkpoint.restorable===true&&typeof checkpoint.id==='string'&&canMutate('restore',checkpoint.id);}
  function closeDialog(){const dialog=$('maintenance-confirm');$('maintenance-confirm-form').reset();$('maintenance-confirm-message').hidden=true;selection=null;if(dialog.open){if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open');}if(returnFocus?.isConnected)returnFocus.focus();returnFocus=null;}
  function reset(){serial++;clearTimeout(timer);data=null;fetchedAt=0;refreshing=false;submitting=false;pending=null;keys.clear();closeDialog();for(const node of $('maintenance-confirm-form').querySelectorAll('button,input'))node.disabled=false;message('');render();}
@@ -31,13 +32,13 @@ window.HorusMaintenance=(()=>{
   box.append(group);$('maintenance-observed').textContent=fetchedAt?t('checkedAt',{date:timestamp(Math.floor(fetchedAt/1000))}):'';
  }
  function renderRelease(){
-  const release=data?.release,show=!!release;$('maintenance-release-empty').hidden=show;$('maintenance-release-details').hidden=!show;$('maintenance-signature').hidden=!show;
+  const release=data?.release,show=!!release,installed=isInstalled();$('maintenance-release-title').textContent=t(installed?'currentRelease':'available');$('maintenance-release-empty').hidden=show;$('maintenance-release-details').hidden=!show;$('maintenance-signature').hidden=!show;
   if(show){const verified=release.signed===true;$('maintenance-signature').textContent=t(verified?'signatureVerified':'signatureUnverified');$('maintenance-signature').dataset.state=verified?'verified':'unverified';$('maintenance-release-version').textContent=release.version||t('unknown');$('maintenance-release-summary').textContent=release.summary||'';
    const details=$('maintenance-release-meta');details.replaceChildren();row(details,t('releaseId'),release.id||t('unknown'));if(release.created_at)row(details,t('published'),timestamp(release.created_at));if(release.source_commit)row(details,t('sourceCommit'),release.source_commit);
    const list=$('maintenance-release-components');list.replaceChildren();for(const item of (Array.isArray(release.components)?release.components:[]).slice(0,100)){const text=typeof item==='string'?role(item):role(item.role)+' · '+(item.version||release.version||t('unknown'));list.append(el('li',text));}
-   const blocked=$('maintenance-release-blocked');blocked.hidden=verified&&release.compatible===true;blocked.textContent=t(!verified?'signatureBlocked':'compatibilityBlocked');
+   const blocked=$('maintenance-release-blocked');blocked.hidden=verified&&!installed&&release.compatible===true;blocked.className=installed?'info':'warning';blocked.textContent=t(!verified?'signatureBlocked':installed?'alreadyInstalled':'compatibilityBlocked');
   }
-  $('maintenance-update').disabled=!canUpdate();$('maintenance-update').textContent=t(pending&&!pending.id&&sameRequest('update',release?.id)?'retryReview':'update');
+  $('maintenance-update').disabled=!canUpdate();$('maintenance-update').textContent=t(installed?'installed':pending&&!pending.id&&sameRequest('update',release?.id)?'retryReview':'update');
  }
  function renderJob(){
   const job=data?.job,card=$('maintenance-progress-card');card.hidden=!job;if(!job)return;

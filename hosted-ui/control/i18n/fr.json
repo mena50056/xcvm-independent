@@ -417,5 +417,8 @@
   "e_ACCOUNT_OR_SUBSCRIPTION_REVOKED": "Votre compte ou abonnement a changé. Reconnectez-vous et consultez les tâches actives.",
   "e_IDEMPOTENCY_CONFLICT": "Cette clé de requête appartient à une autre action. Actualisez et examinez l’opération sélectionnée.",
   "e_INVALID_MAINTENANCE_REQUEST": "La sélection est invalide. Actualisez et choisissez une version ou un point vérifié.",
-  "e_CONFIRM_PASSWORD_RATE_LIMIT": "Trop de tentatives de confirmation. Réessayez plus tard."
+  "e_CONFIRM_PASSWORD_RATE_LIMIT": "Trop de tentatives de confirmation. Réessayez plus tard.",
+  "maintenance_currentRelease": "Version actuelle",
+  "maintenance_alreadyInstalled": "Vous êtes à jour. Cette version vérifiée est déjà installée sur tous les composants enregistrés.",
+  "maintenance_installed": "Installée"
 }
