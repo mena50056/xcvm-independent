@@ -121,6 +121,7 @@ jobs:
       - run: python3 -m py_compile tests/performance-http.py
       - run: php tests/fanout-handler-switch.php
       - run: php tests/proxy-profiles.php
+      - run: php tests/gateway-proxy-origins.php
       - run: python3 tests/playlist-routing.py
       - run: php tests/server-proxy.php
       - run: php tests/remote-stream-controls.php
@@ -205,5 +206,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.4'
+      - run: go test -race ./internal/gateway ./internal/front
+        working-directory: native/fanout
       - run: go test ./internal/clusteragent -run '^(TestAdmin|TestSupervisionReceipt|TestNativeStream|TestNativeProbe|TestSeedFanoutRecord|TestAgentChecksEveryCommand|TestARefusedCommandLeavesTheHighWater|TestAKillDoesNotWaitBehindASlowCommand)' -count=1
         working-directory: native/fanout

@@ -89,6 +89,9 @@ type Policy struct {
 	Live LivePolicy `json:"live"`
 	// Redirect is each other server's base URLs, for a token it minted.
 	Redirect map[string][]string `json:"redirect"`
+	// ProxyOrigins is MAIN's enabled proxy transport IP -> selected origin IDs.
+	// It authorizes only the credential-free origin diagnostic, never viewers.
+	ProxyOrigins map[string][]int `json:"proxy_origins"`
 
 	Keys Keys `json:"-"`
 }

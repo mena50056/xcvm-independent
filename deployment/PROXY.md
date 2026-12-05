@@ -50,7 +50,11 @@ Confirmation requests an ACME certificate and accepts its stated terms. Host
 routes are preserved when adding the IP certificate alias. Choosing TLS later
 creates local certificates: public HTTPS verification needs a trusted certificate;
 a configured private monitoring CA is honored with peer and hostname checks
-remaining enabled. Every saved HTTP/HTTPS listener is checked. A disabled profile
+remaining enabled. Every saved HTTP/HTTPS listener is checked. A new native load-balancer origin may
+need its next authenticated policy refresh before recognizing the proxy. The
+worker allows up to 90 seconds for an unavailable diagnostic endpoint, rechecking
+the administrator and saved configuration each time. It does not retry installation
+or turn TLS/firewall errors into success. A disabled profile
 can be installed and synchronized while remaining disabled; this does not claim
 that public playback is ready.
 Saving does not install nginx or prove that the new ports are listening. Advertised
@@ -97,6 +101,17 @@ Re-running the package for the same proxy restarts its agent; a package for anot
 proxy / MAIN is refused. Revoke its installer key in the proxy list when needed:
 old authentic agents receive a signed revocation and stop accepting new traffic.
 Download and install a new package to re-enroll. Deleting a proxy also revokes it.
+
+## Native load-balancer diagnostics
+
+Native-only load balancers answer the origin diagnostic without PHP or MySQL.
+MAIN includes an exact `proxy_origins` IP-to-origin map in the authenticated
+per-node gateway policy. Only enabled registered proxies and their selected
+registered origins appear; no enrollment or viewer keys are added to that map.
+The native front checks the real TCP peer, policy freshness and the node lease,
+and validates one nonce and revision before returning its own origin ID. Spoofed
+forwarding headers, disabled/unknown peers and missing policies fail closed.
+Older native runtimes need the corresponding fanout update for this endpoint.
 
 ## TLS and forwarding
 

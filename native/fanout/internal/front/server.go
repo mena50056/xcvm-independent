@@ -322,6 +322,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Count every accepted request (nginx stub_status's request counter);
 	// /nginx_status reports it for the node watchdog's request-count probe.
 	s.reqCount.Add(1)
+	if r.URL.Path == "/.well-known/horus-proxy-origin" {
+		// The diagnostic authenticates the actual proxy transport peer. Unlike
+		// viewer routes, it must not resolve or forward a client-supplied IP.
+		if s.gateway == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.gateway.ServeHTTP(w, r)
+		return
+	}
 	// nginx's server-level `if ($request_method !~ ^(GET|POST)$) return 200;` —
 	// a benign empty 200 for any other method, ahead of all routing.
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {

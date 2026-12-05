@@ -94,6 +94,8 @@ func (s *Server) KeepShadowIn(path string) { s.book = NewShadowBook(path) }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
+	case "/.well-known/horus-proxy-origin":
+		s.proxyOriginHealth(w, r)
 	case "/shadow":
 		s.shadow(r)
 		w.WriteHeader(http.StatusNoContent)

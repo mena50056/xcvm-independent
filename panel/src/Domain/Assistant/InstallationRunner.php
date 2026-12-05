@@ -161,9 +161,21 @@ final class InstallationRunner {
                 $this->requireRevision($profiles,$job['server_id'],$ownedRevision,$ownedGeneration);
                 $job['state']='succeeded';$job['result']='proxy_installed_disabled';return;
             }
-            $checks=ProxyDiagnostics::run($wire,5,(string)($wire['profile']['monitor_ca']??''));$expected=count($wire['profile']['http_ports'])+count($wire['profile']['https_ports']);
-            $this->requireRevision($profiles,$job['server_id'],$ownedRevision,$ownedGeneration);
-            $healthy=$expected>0&&count($checks)===$expected && count(array_filter($checks,static fn($r)=>$r['state']==='healthy'))===$expected;
+            $expected=count($wire['profile']['http_ports'])+count($wire['profile']['https_ports']);$until=microtime(true)+90;
+            do {
+                $this->actor($job['actor']);$this->requireRevision($profiles,$job['server_id'],$ownedRevision,$ownedGeneration);
+                $checks=ProxyDiagnostics::run($wire,5,(string)($wire['profile']['monitor_ca']??''));
+                $this->actor($job['actor']);$this->requireRevision($profiles,$job['server_id'],$ownedRevision,$ownedGeneration);
+                $healthy=$expected>0&&count($checks)===$expected&&count(array_filter($checks,static fn($r)=>$r['state']==='healthy'))===$expected;
+                // A newly enabled proxy can precede the node's next signed policy
+                // poll (up to 66s). Retry only missing origin diagnostics, never
+                // installation, TLS failures, firewall failures or incomplete probes.
+                $pending=$expected>0&&count($checks)===$expected
+                    &&count(array_filter($checks,static fn($r)=>($r['code']??'')==='PROBE_UNAVAILABLE'))>0
+                    &&count(array_filter($checks,static fn($r)=>$r['state']==='healthy'||($r['code']??'')==='PROBE_UNAVAILABLE'))===$expected;
+                if($healthy||!$pending||microtime(true)>=$until)break;
+                sleep(3);
+            }while(true);
             $job['state']=$healthy?'succeeded':'attention';$job['result']=$healthy?'proxy_ports_verified':'proxy_installed_check_tls_firewall';
             if(!$healthy)$this->disableNewProxy($profiles,$job,$ownedRevision,$ownedGeneration);
         } catch (\Throwable $e) {

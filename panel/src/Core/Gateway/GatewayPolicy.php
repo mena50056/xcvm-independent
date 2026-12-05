@@ -201,6 +201,9 @@ final class GatewayPolicy {
 			'vod_bitrate_plus' => (int) ($rSettings['vod_bitrate_plus'] ?? 0),
 			// timeshift.php parses a date-form start with mktime in this zone (LegacyInitializer sets it).
 			'default_timezone' => (string) ($rSettings['default_timezone'] ?? ''),
+			// Exact, registered proxy peers allowed to inspect each origin. This
+			// travels in MAIN's authenticated policy, without enrollment secrets.
+			'proxy_origins' => self::proxyOrigins($rServers),
 			'redirect' => self::redirects($rServers, $rServerID),
 		];
 	}
@@ -227,6 +230,86 @@ final class GatewayPolicy {
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * @param array<int|string, array<string, mixed>> $rServers
+	 * @return \stdClass Canonical IP => sorted list of registered origin IDs; {} when empty.
+	 */
+	private static function proxyOrigins(array $rServers): \stdClass {
+		$rOrigins = [];
+		foreach ($rServers as $rID => $rServer) {
+			$rOriginID = self::unsignedInteger($rID);
+			$rType = is_array($rServer) ? self::unsignedInteger($rServer['server_type'] ?? null) : null;
+			if ($rOriginID !== null && $rOriginID > 0 && $rType !== null && $rType !== 1) {
+				$rOrigins[$rOriginID] = true;
+			}
+		}
+		$rOut = [];
+		foreach ($rServers as $rID => $rServer) {
+			if (self::unsignedInteger($rID) === null || (int) $rID < 1 || !is_array($rServer)
+				|| !in_array($rServer['server_type'] ?? null, [1, '1'], true)
+				|| !in_array($rServer['enabled'] ?? null, [1, '1', true], true)) {
+				continue;
+			}
+			$rIP = self::canonicalIP($rServer['server_ip'] ?? null);
+			$rParents = $rServer['parent_id'] ?? null;
+			if (is_string($rParents)) {
+				try {
+					$rParents = json_decode($rParents, false, 512, JSON_THROW_ON_ERROR);
+				} catch (\JsonException) {
+					continue;
+				}
+			}
+			if ($rIP === null || !is_array($rParents) || !array_is_list($rParents)) {
+				continue;
+			}
+			$rAllowed = [];
+			foreach ($rParents as $rParent) {
+				$rParentID = self::unsignedInteger($rParent);
+				if ($rParentID === null || $rParentID < 1) {
+					// A malformed list is not a partly trusted authorization list.
+					continue 2;
+				}
+				if (isset($rOrigins[$rParentID])) {
+					$rAllowed[$rParentID] = $rParentID;
+				}
+			}
+			if ($rAllowed !== []) {
+				$rOut[$rIP] = array_values(array_unique(array_merge($rOut[$rIP] ?? [], $rAllowed)));
+				sort($rOut[$rIP], SORT_NUMERIC);
+			}
+		}
+		ksort($rOut, SORT_STRING);
+		return (object) $rOut;
+	}
+
+	/** Accept database decimal strings and integers without coercing floats, booleans or junk. */
+	private static function unsignedInteger(mixed $rValue): ?int {
+		if (is_int($rValue)) {
+			return $rValue >= 0 ? $rValue : null;
+		}
+		if (!is_string($rValue) || preg_match('/^(0|[1-9][0-9]*)$/D', $rValue) !== 1) {
+			return null;
+		}
+		$rInt = filter_var($rValue, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+		return $rInt === false ? null : $rInt;
+	}
+
+	private static function canonicalIP(mixed $rIP): ?string {
+		if (!is_string($rIP)) {
+			return null;
+		}
+		$rPacked = @inet_pton($rIP);
+		if ($rPacked === false) {
+			return null;
+		}
+		// Go's ParseIP(peer).String() presents IPv4-mapped IPv6 as IPv4 too.
+		if (strlen($rPacked) === 16 && substr($rPacked, 0, 12) === str_repeat("\0", 10) . "\xff\xff") {
+			$rPacked = substr($rPacked, 12);
+		}
+		$rCanonical = inet_ntop($rPacked);
+		return $rCanonical === false ? null : $rCanonical;
 	}
 
 	/**

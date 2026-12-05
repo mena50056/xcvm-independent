@@ -28,7 +28,7 @@ namespace XcVm\Core\Proxy {
  class ProxyDiagnostics {
   public static array $calls=[];
   public static array $trust=[];
-  public static function run($wire,$timeout,$ca=''){self::$calls[]=$wire;self::$trust[]=['timeout'=>$timeout,'ca'=>$ca];$results=[];foreach(['http','https'] as $scheme)foreach($wire['profile'][$scheme.'_ports'] as $port)$results[]=['id'=>$scheme.':'.$port,'state'=>$scheme==='https'&&!$GLOBALS['tls_healthy']?'failed':'healthy'];if($GLOBALS['drop_diagnostic']??false)array_pop($results);return $results;}
+  public static function run($wire,$timeout,$ca=''){self::$calls[]=$wire;self::$trust[]=['timeout'=>$timeout,'ca'=>$ca];$results=[];foreach(['http','https'] as $scheme)foreach($wire['profile'][$scheme.'_ports'] as $port)$results[]=['id'=>$scheme.':'.$port,'state'=>$scheme==='https'&&!$GLOBALS['tls_healthy']?'failed':'healthy'];if($GLOBALS['drop_diagnostic']??false)array_pop($results);if(is_callable($GLOBALS['on_probe']??null))$results=($GLOBALS['on_probe'])($results,count(self::$calls));return $results;}
  }
 }
 namespace XcVm\Cli\Commands {
@@ -82,7 +82,7 @@ namespace {
   \XcVm\Core\Proxy\ProxyProfiles::$docs=[];\XcVm\Core\Proxy\ProxyProfiles::$saves=[];\XcVm\Core\Proxy\ProxyProfiles::$enrollmentCalls=[];\XcVm\Core\Proxy\ProxyProfiles::$enrollmentRequests=[];\XcVm\Core\Proxy\ProxyProfiles::$documentCalls=0;\XcVm\Core\Proxy\ProxyProfiles::$bindings=[];\XcVm\Core\Proxy\ProxyProfiles::$appCalls=0;\XcVm\Core\Proxy\ProxyDiagnostics::$calls=[];\XcVm\Core\Proxy\ProxyDiagnostics::$trust=[];
   foreach(['uploads','upload_bytes','remote_commands','auth_sessions','sftp_sessions','closed_sessions','chmod_calls','ssh_targets'] as $name)$GLOBALS[$name]=[];
   foreach(['preflight_fails','reject_authentication','drop_diagnostic'] as $name)$GLOBALS[$name]=false;
-  $GLOBALS['tls_healthy']=true;$GLOBALS['bad_fingerprint_connection']=0;$GLOBALS['occupied_port']=0;$GLOBALS['on_upload']=null;$GLOBALS['on_document']=null;$GLOBALS['on_enrollment']=null;
+  $GLOBALS['tls_healthy']=true;$GLOBALS['bad_fingerprint_connection']=0;$GLOBALS['occupied_port']=0;$GLOBALS['on_upload']=null;$GLOBALS['on_document']=null;$GLOBALS['on_enrollment']=null;$GLOBALS['on_probe']=null;
   $profile=array_replace(['name'=>'Saved multiport edge','server_ip'=>'9.9.9.8','enabled'=>true,'parent_ids'=>[7,8],'default_parent_id'=>8,
    'http_ports'=>[80,8081],'https_ports'=>[443,8443],'connection_limit'=>1200,'prefer_https'=>true,'monitor_enabled'=>true,'monitor_ca'=>'CONFIGURED_PROXY_CA',
    'hosts'=>[['host'=>'first.example.test','parent_id'=>7,'certificate'=>'auto'],['host'=>'second.example.test','parent_id'=>8,'certificate'=>'auto']]],$overrides);
@@ -235,9 +235,52 @@ namespace {
   // Even healthy partial diagnostics cannot represent all saved ports as ready.
   [$job,$doc]=savedProxyJob();$drop_diagnostic=true;$runner->tick();$done=$store->read($job['id']);
   check($done['state']==='attention'&&$done['result']==='proxy_installed_check_tls_firewall','Incomplete listener diagnostics were announced as success');
+  check(count(\XcVm\Core\Proxy\ProxyDiagnostics::$calls)===1,'Incomplete diagnostics were retried as a policy propagation delay');
   check(\XcVm\Core\Proxy\ProxyProfiles::$docs[100]['profile']['enabled']===false,'Unverified new routing remained enabled');
   check(!str_contains(json_encode($store->all()),'WORKER_SECRET'),'Saved worker secret leaked to retained job state');
   foreach($remote_commands as $command)check(!str_contains($command,'WORKER_SECRET'),'Secret appeared in command arguments');
+
+  // A newly enabled origin can need one policy poll. Retry diagnostics only;
+  // keep the same installed package, connections and reviewed configuration.
+  [$job,$doc]=savedProxyJob();$connectionsBefore=$ssh_calls;
+  $on_probe=static function($rows,$call){return $call===1?array_map(static fn($row)=>array_replace($row,['state'=>'unsupported','code'=>'PROBE_UNAVAILABLE','http_status'=>404]),$rows):$rows;};
+  $runner->tick();$on_probe=null;$done=$store->read($job['id']);
+  check($done['state']==='succeeded'&&$done['result']==='proxy_ports_verified'&&count(\XcVm\Core\Proxy\ProxyDiagnostics::$calls)===2,'Policy propagation was not rechecked before reporting success');
+  check(\XcVm\Core\Proxy\ProxyDiagnostics::$calls===[$doc,$doc],'Retry used a different configuration or revision');
+  check(\XcVm\Core\Proxy\ProxyDiagnostics::$trust===[['timeout'=>5,'ca'=>'CONFIGURED_PROXY_CA'],['timeout'=>5,'ca'=>'CONFIGURED_PROXY_CA']],'Retry discarded the configured strict CA');
+  check($ssh_calls===$connectionsBefore+2&&count(array_filter($remote_commands,static fn($command)=>str_contains($command,'python3 ')&&str_contains($command,'/install_proxy.py')))===1,'Diagnostic retry reconnected or reran the installer');
+  check(\XcVm\Core\Proxy\ProxyProfiles::$docs[100]===$doc&&\XcVm\Core\Proxy\ProxyProfiles::$saves===[],'Diagnostic retry rewrote the saved profile');
+  check(!str_contains(json_encode($store->all()),'WORKER_SECRET')&&!glob($root.'/jobs/.enrollment-*'),'Retry leaked a password or retained private staging');
+
+  // Failed TLS or connections remain actionable failures, even if other
+  // ports still return the transient policy-unavailable result.
+  foreach(['TLS_FAILED','CONNECT_FAILED'] as $failure){
+   [$job,$doc]=savedProxyJob();
+   $on_probe=static function($rows,$call)use($failure){$rows=array_map(static fn($row)=>array_replace($row,['state'=>'unsupported','code'=>'PROBE_UNAVAILABLE','http_status'=>404]),$rows);$rows[0]=array_replace($rows[0],['state'=>'failed','code'=>$failure,'http_status'=>0]);return $rows;};
+   $runner->tick();$on_probe=null;$done=$store->read($job['id']);
+   check($done['state']==='attention'&&count(\XcVm\Core\Proxy\ProxyDiagnostics::$calls)===1,'TLS or connection failure was retried as a policy propagation delay');
+   check(\XcVm\Core\Proxy\ProxyProfiles::$docs[100]['profile']['enabled']===false,'Failed listener remained enabled');
+  }
+
+  // A generation rotation or administrator edit while the first 404 result
+  // is being produced must win immediately, without another probe or save.
+  foreach(['generation','revision'] as $changedDuringProbe){
+   [$job,$doc]=savedProxyJob();$edited=$doc;
+   $on_probe=static function($rows,$call)use($changedDuringProbe,&$edited){if($changedDuringProbe==='generation')$GLOBALS['pdo']->exec('UPDATE servers SET proxy_key_gen=8 WHERE id=100');else{$edited['revision']=str_repeat('c',64);$edited['profile']['name']='Administrator edit during policy verification';$edited['profile']['connection_limit']=1900;\XcVm\Core\Proxy\ProxyProfiles::$docs[100]=$edited;}return array_map(static fn($row)=>array_replace($row,['state'=>'unsupported','code'=>'PROBE_UNAVAILABLE','http_status'=>404]),$rows);};
+   $runner->tick();$on_probe=null;$done=$store->read($job['id']);
+   check($done['state']==='failed'&&$done['result']==='profile_changed'&&count(\XcVm\Core\Proxy\ProxyDiagnostics::$calls)===1,'Changed profile continued retrying stale diagnostics');
+   check(\XcVm\Core\Proxy\ProxyProfiles::$docs[100]===$edited&&\XcVm\Core\Proxy\ProxyProfiles::$saves===[],'Retry failure cleanup overwrote or disabled an administrator change');
+   check((int)$pdo->query('SELECT proxy_key_gen FROM servers WHERE id=100')->fetchColumn()===($changedDuringProbe==='generation'?8:7),'Retry cleanup changed the current enrollment generation');
+   check(!glob($root.'/jobs/.enrollment-*'),'Interrupted verification retained private staging');
+  }
+
+  // A healthy result cannot finish a job whose administrator was revoked
+  // while the probe was in progress. The owned unchanged profile is disabled.
+  [$job,$doc]=savedProxyJob();
+  $on_probe=static function($rows,$call){$GLOBALS['pdo']->exec('UPDATE users SET status=0');return $rows;};
+  $runner->tick();$on_probe=null;$pdo->exec('UPDATE users SET status=1');$done=$store->read($job['id']);
+  check($done['state']==='failed'&&$done['result']==='permission_revoked'&&count(\XcVm\Core\Proxy\ProxyDiagnostics::$calls)===1,'Revoked administrator completed a healthy probe result');
+  check(\XcVm\Core\Proxy\ProxyProfiles::$docs[100]['profile']['enabled']===false&&array_column(\XcVm\Core\Proxy\ProxyProfiles::$saves,'action')===['assistant_install_attention'],'Revoked job did not disable its owned unverified profile');
 
   // Only the long-running CLI worker's MySQL session needs the larger idle
   // cap, before either SSH connection or a bound proxy repository is used.
@@ -251,6 +294,6 @@ namespace {
   check($pdo->sessionStatements===['SET SESSION wait_timeout=3000, interactive_timeout=3000'],'Worker altered another session or global idle policy');
   $pdo->exec('UPDATE users SET status=0');$job=queueJob();$beforeCalls=$ssh_calls;$runner->tick();$pdo->exec('UPDATE users SET status=1');
   check($store->read($job['id'])['result']==='permission_revoked'&&$ssh_calls===$beforeCalls&&count($pdo->sessionStatements)===1,'Unauthorized actor extended the MySQL session or reached SSH');
-  echo "PASS: durable worker, LB boundary, saved multiport/multihost preservation, disabled installs, revision and enrollment races, pinned private SFTP, occupied ports, strict complete diagnostics and isolated MySQL session lifetime\n";
+  echo "PASS: durable worker, LB boundary, saved multiport/multihost preservation, disabled installs, revision and enrollment races, pinned private SFTP, occupied ports, policy propagation retries, strict complete diagnostics and isolated MySQL session lifetime\n";
  } finally {foreach(['jobs','install','deployment','tls'] as $dir){foreach(glob($root.'/'.$dir.'/{*,.*}',GLOB_BRACE)?:[] as $file)if(is_file($file))unlink($file);if(is_dir($root.'/'.$dir))rmdir($root.'/'.$dir);}rmdir($root);}
 }
