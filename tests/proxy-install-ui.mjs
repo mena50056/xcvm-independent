@@ -11,7 +11,10 @@ const html=fs.readFileSync(template,'utf8');
 const source=fs.readFileSync(path.join(root,'panel/src/Public/assets/admin/horus/proxy.js'),'utf8');
 const php=String.raw`$s=file_get_contents($argv[1]);$a=strpos($s,'$installWords=[');$b=strpos($s,'$it=',$a);if($a===false||$b===false)exit(1);$chunk=substr($s,$a,$b-$a);$sets=[];foreach(['en','ar','fr','es'] as $lang){$rUserInfo=['lang'=>$lang];eval($chunk);$sets[$lang]=$installWords;}echo json_encode($sets,JSON_THROW_ON_ERROR);`;
 const phpPath=process.platform==='win32'?'/mnt/'+template[0].toLowerCase()+template.slice(2).replaceAll('\\','/'):template;
-const dictionariesResult=spawnSync(process.platform==='win32'?'wsl.exe':'php',process.platform==='win32'?['-d','Ubuntu-24.04','-u','root','--exec','/usr/bin/php','-n','/dev/stdin',phpPath]:['-n','/dev/stdin',phpPath],{input:'<?php '+php,encoding:'utf8'});
+// Node may expose child stdin as a socket on Linux, which PHP cannot reopen
+// through /dev/stdin. Pass the fixed extractor as argv; --exec avoids a shell
+// interpreting PHP variables when Windows launches the WSL PHP runtime.
+const dictionariesResult=spawnSync(process.platform==='win32'?'wsl.exe':'php',process.platform==='win32'?['-d','Ubuntu-24.04','-u','root','--exec','/usr/bin/php','-n','-r',php,phpPath]:['-n','-r',php,phpPath],{encoding:'utf8'});
 assert.equal(dictionariesResult.status,0,dictionariesResult.stdout+dictionariesResult.stderr);
 const dictionaries=JSON.parse(dictionariesResult.stdout);
 for(const lang of ['en','ar','fr','es'])assert.deepEqual(Object.keys(dictionaries[lang]).sort(),Object.keys(dictionaries.en).sort(),lang);
