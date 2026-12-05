@@ -11,6 +11,7 @@ use XcVm\Domain\Server\InstallCredentials;
 /** MAIN CLI worker; fixed installers only, no model-supplied commands. */
 final class InstallationRunner {
     public function __construct(private InstallationStore $store,private \PDO $pdo) {}
+    private function profiles(): ProxyProfiles {return new ProxyProfiles($this->pdo,CONFIG_PATH.'horus_proxy');}
     private function phase(array &$job,string $phase): void {$job['phase']=$phase;$this->store->write($job);}
     private function actor(int $id): void {
         global $rUserInfo,$rPermissions;
@@ -38,7 +39,12 @@ final class InstallationRunner {
                 } finally {InstallationStore::unlock($lock);}
                 $password='';
                 try {
-                    $this->actor($job['actor']);$password=$this->store->open($sealed);unset($sealed);
+                    $this->actor($job['actor']);
+                    // The ordinary 60-second idle cap expires raw PDO handles while
+                    // SSH/apt is busy. This one-shot worker has a 2700-second service
+                    // limit; extend only its own session, never the global policy.
+                    if($this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)==='mysql')$this->pdo->exec('SET SESSION wait_timeout=3000, interactive_timeout=3000');
+                    $password=$this->store->open($sealed);unset($sealed);
                     $this->perform($job,$password);
                 } catch(\Throwable $e) {
                     $codes=['permission_revoked','existing_server','ssh_connection','ssh_fingerprint','ssh_authentication','fresh_server_required','remote_timeout','transfer_failed','node_install_failed','proxy_sync_failed','public_tls_failed','no_parent','installer_failed','profile_changed'];
@@ -55,7 +61,7 @@ final class InstallationRunner {
     }
     private function perform(array &$job,string $password): void {
         $d=$job['data'];$profileId=(int)($d['profile_id']??0);
-        if($profileId)$this->savedProxy($job,ProxyProfiles::app());
+        if($profileId)$this->savedProxy($job,$this->profiles());
         $q=$this->pdo->prepare('SELECT id FROM servers WHERE (server_ip=? OR private_ip=?) AND id<>?');$q->execute([$d['ip'],$d['ip'],$profileId]);if($q->fetchColumn())throw new \RuntimeException('existing_server');
         $conn=SshSession::open($d['ip'],$d['ssh_port'],$error);if(!$conn)throw new \RuntimeException('ssh_connection');
         try {
@@ -70,7 +76,7 @@ final class InstallationRunner {
             catch(\Throwable){throw new \RuntimeException('fresh_server_required');}
             $this->actor($job['actor']); // Revocation while SSH preflight was running must stop before mutation.
             if($d['kind']==='proxy'){
-                if($profileId)$this->savedProxy($job,ProxyProfiles::app());
+                if($profileId)$this->savedProxy($job,$this->profiles());
                 $files=SshSession::open($d['ip'],$d['ssh_port'],$error);
                 if(!$files)throw new \RuntimeException('ssh_connection');
                 try {
@@ -109,7 +115,7 @@ final class InstallationRunner {
         $job['state']='succeeded';$job['result']='node_heartbeat_verified';
     }
     private function proxy($conn,$sftp,array &$job): void {
-        $d=$job['data'];$profiles=ProxyProfiles::app();$parent=null;$main=null;$saved=!empty($d['profile_id']);
+        $d=$job['data'];$profiles=$this->profiles();$parent=null;$main=null;$saved=!empty($d['profile_id']);
         foreach($profiles->parents() as $row){if((int)$row['id']===(int)($d['parent_id']??0)&&(int)$row['enabled']&&(int)$row['https_broadcast_port']>0)$parent=$row;if((int)$row['is_main']===1)$main=$row;}
         if(!$main||(!$saved&&!$parent))throw new \RuntimeException('no_parent');
         $this->phase($job,'registering');

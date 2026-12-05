@@ -40,6 +40,10 @@ Concurrent administrator edits or key rotation stop the old job; failed-install
 cleanup cannot overwrite the newer configuration. After an uncertain network
 reply, refresh the existing task's status instead of starting another installation.
 Partial installation is never automatically retried or reset.
+The one-shot MAIN worker gives only its own MySQL session a 3000-second idle
+allowance, covering the service's 2700-second execution budget while SSH installs
+packages. Profile queries use that same connection. The normal 60-second idle
+policy and MySQL global settings remain unchanged for all other connections.
 
 Public IP TLS is optional and requires an enabled saved profile with HTTP port 80.
 Confirmation requests an ACME certificate and accepts its stated terms. Host

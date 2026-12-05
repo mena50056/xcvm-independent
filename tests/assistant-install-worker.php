@@ -12,7 +12,10 @@ namespace XcVm\Core\Proxy {
   public static array $enrollmentCalls=[];
   public static array $enrollmentRequests=[];
   public static int $documentCalls=0;
-  public static function app(){return new self();}
+  public static array $bindings=[];
+  public static int $appCalls=0;
+  public function __construct($pdo,$directory){\check($pdo===$GLOBALS['pdo'],'Proxy repository did not receive the worker PDO');\check($directory===CONFIG_PATH.'horus_proxy','Proxy repository used a different profile directory');if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)==='mysql')\check(count($pdo->sessionStatements)>0,'Proxy repository opened before its PDO session timeout was extended');self::$bindings[]=['pdo'=>$pdo,'directory'=>$directory];}
+  public static function app(){self::$appCalls++;return new self($GLOBALS['pdo'],CONFIG_PATH.'horus_proxy');}
   public function parents(){return [['id'=>7,'enabled'=>1,'https_broadcast_port'=>443,'is_main'=>1,'server_ip'=>'8.8.8.8'],['id'=>8,'enabled'=>1,'https_broadcast_port'=>443,'is_main'=>0,'server_ip'=>'8.8.4.4']];}
   public function defaults(){return ['hosts'=>[]];}
   public function row($id){$q=$GLOBALS['pdo']->prepare('SELECT * FROM servers WHERE id=? AND server_type=1');$q->execute([$id]);return $q->fetch(\PDO::FETCH_ASSOC)?:[];}
@@ -29,7 +32,7 @@ namespace XcVm\Core\Proxy {
  }
 }
 namespace XcVm\Cli\Commands {
- class SshSession {public static function open($ip,$port,&$error){$GLOBALS['ssh_calls']++;$job=$GLOBALS['store']->read($GLOBALS['active_job']);\check(!isset($job['secret']),'Credentials retained when remote work started');$conn=(object)['id'=>$GLOBALS['ssh_calls']];$GLOBALS['ssh_targets'][]=['id'=>$conn->id,'ip'=>$ip,'port'=>$port];return $conn;}}
+ class SshSession {public static function open($ip,$port,&$error){$GLOBALS['ssh_calls']++;$job=$GLOBALS['store']->read($GLOBALS['active_job']);\check(!isset($job['secret']),'Credentials retained when remote work started');if(is_callable($GLOBALS['on_ssh_open']??null))($GLOBALS['on_ssh_open'])();$conn=(object)['id'=>$GLOBALS['ssh_calls']];$GLOBALS['ssh_targets'][]=['id'=>$conn->id,'ip'=>$ip,'port'=>$port];return $conn;}}
  class IndependentLbInstall {public static int $calls=0;public static function execute($args){self::$calls++;[$pos,$opts]=\XcVm\Domain\Server\InstallCredentials::splitOptions($args);$cred=\XcVm\Domain\Server\InstallCredentials::consume($opts['cred-file']);\check($cred['password']==='WORKER_SECRET','Credentials did not reach fixed installer');\check(!str_contains(json_encode($args),'WORKER_SECRET'),'Secret in argv');$GLOBALS['pdo']->prepare('UPDATE servers SET status=1,enabled=1,last_check_ago=? WHERE id=?')->execute([time(),(int)$pos[1]]);return 0;}}
 }
 namespace {
@@ -39,6 +42,11 @@ namespace {
  use XcVm\Domain\Assistant\{InstallationStore,InstallationRunner};
  define('XCVM_INDEPENDENT_LAB',true);define('SSH2_FINGERPRINT_SHA1',1);define('SSH2_FINGERPRINT_HEX',2);define('SSH2_STREAM_STDERR',1);
  function check($ok,$why){if(!$ok)throw new \RuntimeException($why);}
+ class WorkerPdo extends PDO {
+  public string $driver='sqlite';public array $sessionStatements=[];
+  public function getAttribute(int $attribute):mixed{return $attribute===PDO::ATTR_DRIVER_NAME?$this->driver:parent::getAttribute($attribute);}
+  public function exec(string $statement):int|false{if(preg_match('/^SET\b/i',$statement)){check($this->driver==='mysql','SQLite received a MySQL session command');check($statement==='SET SESSION wait_timeout=3000, interactive_timeout=3000','Worker changed global policy or used an unbounded session timeout');$this->sessionStatements[]=$statement;return 0;}return parent::exec($statement);}
+ }
  function ssh2_fingerprint($conn,...$args){return str_repeat(($GLOBALS['bad_fingerprint_connection']??0)===$conn->id?'b':'a',40);}
  function ssh2_auth_password($conn,$user,$password){check($user==='root'&&$password==='WORKER_SECRET','Wrong SSH credentials');$GLOBALS['auth_sessions'][]=$conn->id;return !($GLOBALS['reject_authentication']??false);}
  function ssh2_disconnect($conn){$GLOBALS['closed_sessions'][]=$conn->id;}
@@ -63,7 +71,7 @@ namespace {
  }
  function ssh2_fetch_stream(...$args){return fopen('php://temp','w+');}
  $root=sys_get_temp_dir().'/install-worker-'.bin2hex(random_bytes(6));mkdir($root,0700);define('BIN_PATH',$root.'/');define('MAIN_HOME',$root.'/panel/src/');define('CONFIG_PATH',$root.'/config/');mkdir($root.'/deployment');mkdir($root.'/tls');file_put_contents($root.'/tls/server.crt','TEST_CERT');foreach(['proxy_agent.py','proxy_config.py','install_proxy.py','proxy_ip_tls.py','proxy_nginx.py','proxy_nginx_upgrade.py'] as $file)file_put_contents($root.'/deployment/'.$file,'TEST_PACKAGE');$uploads=[];$tls_healthy=true;
- $store=new InstallationStore($root.'/jobs');$pdo=new PDO('sqlite::memory:');$pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);$db=(object)['dbh'=>$pdo];
+ $store=new InstallationStore($root.'/jobs');$pdo=new WorkerPdo('sqlite::memory:');$pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);$db=(object)['dbh'=>$pdo];
  $pdo->exec('CREATE TABLE users(id INTEGER,status INTEGER,member_group_id INTEGER);INSERT INTO users VALUES(1,1,1)');
  $pdo->exec('CREATE TABLE servers(id INTEGER PRIMARY KEY AUTOINCREMENT,server_name TEXT,server_ip TEXT,private_ip TEXT,server_type INTEGER,is_main INTEGER,enabled INTEGER,status INTEGER,serve_only INTEGER,total_clients INTEGER,network_interface TEXT,ssh_hostkey_sha1 TEXT,last_check_ago INTEGER,proxy_key_gen INTEGER NOT NULL DEFAULT 0)');
  $runner=new InstallationRunner($store,$pdo);$ssh_calls=0;$preflight_fails=false;
@@ -71,7 +79,7 @@ namespace {
  function savedProxyJob(array $overrides=[],string $tls='later'):array {
   global $pdo,$store;
   $pdo->exec('DELETE FROM servers');
-  \XcVm\Core\Proxy\ProxyProfiles::$docs=[];\XcVm\Core\Proxy\ProxyProfiles::$saves=[];\XcVm\Core\Proxy\ProxyProfiles::$enrollmentCalls=[];\XcVm\Core\Proxy\ProxyProfiles::$enrollmentRequests=[];\XcVm\Core\Proxy\ProxyProfiles::$documentCalls=0;\XcVm\Core\Proxy\ProxyDiagnostics::$calls=[];\XcVm\Core\Proxy\ProxyDiagnostics::$trust=[];
+  \XcVm\Core\Proxy\ProxyProfiles::$docs=[];\XcVm\Core\Proxy\ProxyProfiles::$saves=[];\XcVm\Core\Proxy\ProxyProfiles::$enrollmentCalls=[];\XcVm\Core\Proxy\ProxyProfiles::$enrollmentRequests=[];\XcVm\Core\Proxy\ProxyProfiles::$documentCalls=0;\XcVm\Core\Proxy\ProxyProfiles::$bindings=[];\XcVm\Core\Proxy\ProxyProfiles::$appCalls=0;\XcVm\Core\Proxy\ProxyDiagnostics::$calls=[];\XcVm\Core\Proxy\ProxyDiagnostics::$trust=[];
   foreach(['uploads','upload_bytes','remote_commands','auth_sessions','sftp_sessions','closed_sessions','chmod_calls','ssh_targets'] as $name)$GLOBALS[$name]=[];
   foreach(['preflight_fails','reject_authentication','drop_diagnostic'] as $name)$GLOBALS[$name]=false;
   $GLOBALS['tls_healthy']=true;$GLOBALS['bad_fingerprint_connection']=0;$GLOBALS['occupied_port']=0;$GLOBALS['on_upload']=null;$GLOBALS['on_document']=null;$GLOBALS['on_enrollment']=null;
@@ -230,6 +238,19 @@ namespace {
   check(\XcVm\Core\Proxy\ProxyProfiles::$docs[100]['profile']['enabled']===false,'Unverified new routing remained enabled');
   check(!str_contains(json_encode($store->all()),'WORKER_SECRET'),'Saved worker secret leaked to retained job state');
   foreach($remote_commands as $command)check(!str_contains($command,'WORKER_SECRET'),'Secret appeared in command arguments');
-  echo "PASS: durable worker, LB boundary, saved multiport/multihost preservation, disabled installs, revision and enrollment races, pinned private SFTP, occupied ports and strict complete diagnostics\n";
+
+  // Only the long-running CLI worker's MySQL session needs the larger idle
+  // cap, before either SSH connection or a bound proxy repository is used.
+  check($pdo->sessionStatements===[],'SQLite worker received MySQL session settings');
+  [$job,$doc]=savedProxyJob();$pdo->driver='mysql';$firstSshChecked=false;
+  $on_ssh_open=static function()use($pdo,&$firstSshChecked){check($pdo->sessionStatements===['SET SESSION wait_timeout=3000, interactive_timeout=3000'],'Worker reached SSH before extending only its own PDO session');$firstSshChecked=true;};
+  $runner->tick();$on_ssh_open=null;$done=$store->read($job['id']);
+  check($firstSshChecked&&$done['state']==='succeeded'&&$done['result']==='proxy_ports_verified','Long-running MySQL worker did not finish with its extended PDO session');
+  check(count(\XcVm\Core\Proxy\ProxyProfiles::$bindings)===3&&\XcVm\Core\Proxy\ProxyProfiles::$appCalls===0,'Proxy operations used the default factory instead of the extended worker PDO');
+  foreach(\XcVm\Core\Proxy\ProxyProfiles::$bindings as $binding)check($binding['pdo']===$pdo,'Proxy queries escaped onto another database session');
+  check($pdo->sessionStatements===['SET SESSION wait_timeout=3000, interactive_timeout=3000'],'Worker altered another session or global idle policy');
+  $pdo->exec('UPDATE users SET status=0');$job=queueJob();$beforeCalls=$ssh_calls;$runner->tick();$pdo->exec('UPDATE users SET status=1');
+  check($store->read($job['id'])['result']==='permission_revoked'&&$ssh_calls===$beforeCalls&&count($pdo->sessionStatements)===1,'Unauthorized actor extended the MySQL session or reached SSH');
+  echo "PASS: durable worker, LB boundary, saved multiport/multihost preservation, disabled installs, revision and enrollment races, pinned private SFTP, occupied ports, strict complete diagnostics and isolated MySQL session lifetime\n";
  } finally {foreach(['jobs','install','deployment','tls'] as $dir){foreach(glob($root.'/'.$dir.'/{*,.*}',GLOB_BRACE)?:[] as $file)if(is_file($file))unlink($file);if(is_dir($root.'/'.$dir))rmdir($root.'/'.$dir);}rmdir($root);}
 }
