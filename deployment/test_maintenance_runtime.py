@@ -245,6 +245,74 @@ class MaintenanceTests(unittest.TestCase):
         finally:
             os.umask(previous_umask)
 
+    def test_main_bootstrap_and_restore_keep_installer_helpers_readable_under_umask_077(self):
+        self.root.chmod(0o755)
+        deployment = self.root / 'deployment'
+        deployment.mkdir(mode=0o755)
+        deployment.chmod(0o755)
+        workers, units = self.base / 'workers', self.base / 'units'
+        for directory in [workers, units]:
+            directory.mkdir(mode=0o755)
+            directory.chmod(0o755)
+        helper_names = ['trusted-node.py', 'fetch_release.py', 'install.py', 'configure.py']
+        old = {name: ('# previous helper ' + name + '\n').encode() for name in helper_names}
+        for name, content in old.items():
+            target = deployment / name
+            target.write_bytes(content)
+            target.chmod(0o644)
+        bootstrap = {name: ('# verified bootstrap ' + name + '\n').encode()
+                     for name in signed.BOOTSTRAP_REQUIRED}
+        plan = {'targets': ['root/deployment/' + name for name in helper_names], 'bootstrap': bootstrap}
+        backend = runtime.SystemBackend(runtime.configuration(self.config))
+        common = types.SimpleNamespace(allowed=lambda _: False)
+        checkpoint_dir = self.state / 'bootstrap-mode-checkpoint'
+        checkpoint_dir.mkdir(mode=0o700)
+        actual_run = subprocess.run
+        def no_host_mutation(arguments, *args, **kwargs):
+            if arguments[0] == 'systemctl':
+                self.assertEqual(arguments, ['systemctl', 'daemon-reload'])
+                return subprocess.CompletedProcess(arguments, 0)
+            return actual_run(arguments, *args, **kwargs)
+
+        def assert_helpers(expected):
+            for name, content in expected.items():
+                target = deployment / name
+                self.assertEqual(target.read_bytes(), content)
+                self.assertEqual(target.stat().st_uid, 0)
+                self.assertEqual(target.stat().st_mode & 0o777, 0o644, name)
+            # Enter the public code directory before dropping privileges, just
+            # as the GUI mode test does; /root fixture ancestors stay private.
+            result = subprocess.run([sys.executable, '-c',
+                                     'import json,pathlib,sys;print(json.dumps({n:pathlib.Path(n).read_text() for n in sys.argv[1:]}))',
+                                     *helper_names], cwd=deployment, user=65534, group=65534, extra_groups=[],
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(result.stdout), {n: c.decode() for n, c in expected.items()})
+
+        previous_umask = os.umask(0o077)
+        try:
+            with patch.object(backend, 'common', return_value=common), \
+                    patch.object(runtime, 'WORKERS', workers), patch.object(runtime, 'UNITS', units), \
+                    patch.object(runtime.subprocess, 'run', side_effect=no_host_mutation):
+                checkpoint = {'snapshot': backend.snapshot(checkpoint_dir, plan)}
+                runtime.atomic(checkpoint_dir / 'checkpoint.json', checkpoint)
+                journal = self.state / 'private-permission-journal.json'
+                secret = self.state / 'private-permission.key'
+                runtime.atomic(journal, {'state': 'isolated test'})
+                runtime.atomic(secret, b'isolated private bytes')
+                # Only daemon-reload is a mocked host operation. The source
+                # writes and unprivileged reads are real filesystem operations.
+                backend._install_bootstrap(plan)
+                assert_helpers({name: bootstrap['deployment/' + name] for name in helper_names})
+                backend.restore(checkpoint_dir, checkpoint)
+                assert_helpers(old)
+                for path in [journal, secret, checkpoint_dir / 'checkpoint.json',
+                             *(checkpoint_dir / 'files').rglob('*')]:
+                    if path.is_file():
+                        self.assertEqual(path.stat().st_mode & 0o777, 0o600, str(path))
+                        self.assertEqual(path.stat().st_uid, 0)
+        finally:
+            os.umask(previous_umask)
+
     def test_successful_real_signed_transaction_is_idempotent_and_preserves_customers(self):
         result = self.executor.apply(self.job, self.release)
         self.assertEqual(result['state'], 'succeeded')

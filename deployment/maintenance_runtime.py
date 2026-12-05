@@ -123,6 +123,10 @@ def atomic(path, value, mode=0o600):
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     try:
         with os.fdopen(fd, 'wb') as output:
+            # Public bootstrap code must remain readable by the panel account
+            # even when the root worker inherits umask 077. Private documents
+            # keep the explicit/default 0600 mode.
+            os.fchmod(output.fileno(), mode)
             output.write(data)
             output.flush()
             os.fsync(output.fileno())
