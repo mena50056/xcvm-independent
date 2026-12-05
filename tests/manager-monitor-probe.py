@@ -1,5 +1,5 @@
 """Real TLS/signature/frame checks against a disposable MAIN protocol fixture."""
-import hashlib,hmac,http.server,json,os,pathlib,pwd,secrets,shutil,socket,ssl,struct,subprocess,sys,tempfile,threading,time,unittest,sqlite3
+import contextlib,hashlib,hmac,http.server,json,os,pathlib,pwd,secrets,shutil,socket,ssl,struct,subprocess,sys,tempfile,threading,time,unittest,sqlite3
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 
 class Backend(http.server.BaseHTTPRequestHandler):
@@ -78,6 +78,43 @@ class Probes(unittest.TestCase):
         other=self.work/'other.crt';key=self.work/'other.key';subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(key),'-out',str(other),'-days','1','-subj','/CN=other'],check=True,capture_output=True)
         replacement=self.work/'replacement.json';replacement.write_text(json.dumps({'grant':self.grants['TEST1'],'ca':other.read_text(),'config':self.cfg}));replacement.chmod(0o600)
         self.php("require $argv[1].'/hosted-ui/server/RegistryStore.php';$s=json_decode(file_get_contents($argv[2]),true);$r=new HorusUiRegistry($s['config']['registry']);$r->pairRuntime('TEST1',$s['config']['origin'],$s['grant'],$s['ca']);",str(replacement));r=self.probe();self.assertEqual(r['main']['reason'],'tls');self.assertEqual(r['gui']['status'],'online')
+    @contextlib.contextmanager
+    def chained_main(self,san='IP:127.0.0.1'):
+        directory=self.work/'chain';directory.mkdir();trust=directory/'system-certs';trust.mkdir();empty=directory/'empty-certs';empty.mkdir()
+        def openssl(*args):subprocess.run(['openssl',*map(str,args)],check=True,capture_output=True)
+        root=directory/'root.crt';rootkey=directory/'root.key';issuer=directory/'issuer.crt';issuerkey=directory/'issuer.key';leaf=directory/'leaf.crt';leafkey=directory/'leaf.key'
+        openssl('req','-x509','-newkey','rsa:2048','-nodes','-days','2','-subj','/CN=Disposable trusted system root','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign','-keyout',rootkey,'-out',root)
+        openssl('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=Disposable intermediate','-keyout',issuerkey,'-out',directory/'issuer.csr')
+        issuer_ext=directory/'issuer.ext';issuer_ext.write_text('basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n')
+        openssl('x509','-req','-in',directory/'issuer.csr','-CA',root,'-CAkey',rootkey,'-CAcreateserial','-days','1','-extfile',issuer_ext,'-out',issuer)
+        openssl('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=Disposable MAIN','-keyout',leafkey,'-out',directory/'leaf.csr')
+        leaf_ext=directory/'leaf.ext';leaf_ext.write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName='+san+'\n')
+        openssl('x509','-req','-in',directory/'leaf.csr','-CA',issuer,'-CAkey',issuerkey,'-CAcreateserial','-days','1','-extfile',leaf_ext,'-out',leaf)
+        chain=directory/'fullchain.crt';chain.write_bytes(leaf.read_bytes()+issuer.read_bytes());shutil.copyfile(root,trust/'root.crt');openssl('rehash',trust)
+        openssl('verify','-CApath',trust,'-untrusted',issuer,'-purpose','sslserver','-verify_ip',san.removeprefix('IP:'),leaf)
+        server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Backend);server.daemon_threads=True;server.grants=self.server.grants;server.modes={};server.gui_codes={};server.calls=[]
+        context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(chain,leafkey);server.socket=context.wrap_socket(server.socket,server_side=True);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        try:yield dict(main_url='https://127.0.0.1:'+str(server.server_port),ca_file=str(chain),trusted=trust,untrusted=empty)
+        finally:server.shutdown();server.server_close()
+    def chain_health(self,fixture,capath,configured=False):
+        link=self.grants['TEST1']|{key:fixture[key] for key in ['main_url','ca_file']};document=self.work/'chain-health.json';document.write_text(json.dumps(link));document.chmod(0o600)
+        # Substitute certificate-directory discovery only; all certificates,
+        # TLS handshakes, hostname checks and protocol frames remain real. This
+        # avoids adding a test root to the machine's actual system trust store.
+        discovery="namespace Horus\\Ui\\Frontend {function openssl_get_cert_locations():array{return array_replace(\\openssl_get_cert_locations(),['default_cert_dir'=>$GLOBALS['test_system_cert_directory']]);}}"
+        code=discovery+"namespace {$GLOBALS['test_system_cert_directory']=$argv[3];require $argv[1].'/hosted-ui/full/Transport.php';$link=json_decode(file_get_contents($argv[2]),true);$t=new \\Horus\\Ui\\Frontend\\Transport($link,'127.0.0.1',bin2hex(random_bytes(32)),null,['read_seconds'=>2]);try{$h=$t->call('health');echo json_encode(['ok'=>true,'role'=>$h['role']]);}catch(Throwable $e){$errors=[];while($error=openssl_error_string())$errors[]=$error;$cert=openssl_x509_parse(file_get_contents($link['ca_file']));fwrite(STDERR,json_encode(['openssl_errors'=>$errors,'configured_capath'=>ini_get('openssl.capath'),'fixture_capath'=>$GLOBALS['test_system_cert_directory'],'client_epoch'=>time(),'leaf_not_before'=>$cert['validFrom_time_t']??null,'leaf_not_after'=>$cert['validTo_time_t']??null]).PHP_EOL);echo json_encode(['ok'=>false,'error'=>$e->getMessage()]);}finally{$t->close();}}"
+        result=subprocess.run([self.cfg['php'],'-d','openssl.capath='+(str(capath) if configured else ''),'-r',code,str(self.app),str(document),str(capath)],capture_output=True,text=True,timeout=12)
+        self.assertEqual(result.returncode,0,result.stderr);self.chain_diagnostics=result.stderr;return json.loads(result.stdout)
+    def test_cached_public_chain_uses_system_roots_without_trusting_an_unknown_issuer(self):
+        # Like a public IP certificate, the cached MAIN file holds leaf+issuer,
+        # while its root is in the configured system trust directory only.
+        with self.chained_main() as fixture:
+            self.assertEqual(self.chain_health(fixture,fixture['trusted']),{'ok':True,'role':'main-data-worker'},self.chain_diagnostics)
+            self.assertEqual(self.chain_health(fixture,fixture['trusted'],configured=True),{'ok':True,'role':'main-data-worker'},self.chain_diagnostics)
+            self.assertEqual(self.chain_health(fixture,fixture['untrusted']),{'ok':False,'error':'MAIN_TLS_LINK_UNAVAILABLE'})
+    def test_system_trusted_chain_still_rejects_the_wrong_ip_identity(self):
+        with self.chained_main('IP:127.0.0.2') as fixture:
+            self.assertEqual(self.chain_health(fixture,fixture['trusted']),{'ok':False,'error':'MAIN_TLS_LINK_UNAVAILABLE'})
     def test_slow_client_does_not_block_healthy_client(self):
         self.server.modes[self.grants['TEST1']['key_id']]='slow';started=time.monotonic();p=subprocess.Popen([self.cfg['php'],str(self.app/'hosted-ui/manager/monitor-worker.php'),'--config',str(self.config),'--peer','127.0.0.1','--once'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
         try:

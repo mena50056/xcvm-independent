@@ -14,7 +14,15 @@ final class Transport {
         if($this->socket!==null)return;if($this->failed)throw new \RuntimeException('MAIN_LINK_LOST_CHECK_STATE');
         $url=parse_url($this->config['main_url']??'');$host=$url['host']??'';$port=$url['port']??443;
         if(($url['scheme']??'')!=='https'||!$host||isset($url['user'])||isset($url['pass'])||isset($url['query'])||isset($url['fragment'])||!in_array($url['path']??'',['','/'],true))throw new \InvalidArgumentException('HTTPS_MAIN_ORIGIN_REQUIRED');
-        $ssl=['verify_peer'=>true,'verify_peer_name'=>true,'peer_name'=>$host,'SNI_enabled'=>true,'disable_compression'=>true];if(!empty($this->config['ca_file']))$ssl['cafile']=$this->config['ca_file'];
+        $ssl=['verify_peer'=>true,'verify_peer_name'=>true,'peer_name'=>$host,'SNI_enabled'=>true,'disable_compression'=>true];
+        if(!empty($this->config['ca_file'])){
+            $ssl['cafile']=$this->config['ca_file'];
+            // A cached public leaf/intermediate chain does not contain its root.
+            // Retain system trust alongside private CA trust with full identity checks.
+            $locations=openssl_get_cert_locations();$capath=(string)ini_get('openssl.capath');
+            if($capath==='')$capath=(string)($locations['default_cert_dir']??'');
+            if($capath!=='')$ssl['capath']=$capath;
+        }
         $context=stream_context_create(['ssl'=>$ssl]);$address=(str_contains($host,':')?'['.$host.']':$host).':'.$port;
         $socket=@stream_socket_client('tls://'.$address,$error,$message,max(1,min(5,(int)($this->limits['connect_seconds']??5))),STREAM_CLIENT_CONNECT,$context);
         if(!$socket){$this->failed=true;throw new \RuntimeException('MAIN_TLS_LINK_UNAVAILABLE');}
