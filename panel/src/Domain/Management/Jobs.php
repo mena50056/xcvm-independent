@@ -38,6 +38,14 @@ final class Jobs {
         if($exit!==0||substr($zip,0,2)!=='PK')throw new \RuntimeException('PACKAGE_FAILED');
         return ['filename'=>'horus-proxy-'.$id.'.zip','package'=>base64_encode($zip)];
     }
+    /** Fixed proxy installation operations execute on MAIN, never on the GUI host. */
+    public static function proxyInstallation(array $input): array {
+        if(!in_array($input['operation']??'', ['proxy_install_begin','install_confirm','install_status','install_cancel'],true))throw new \InvalidArgumentException('INVALID_ARGUMENTS');
+        $profile=filter_var($input['profile_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if($profile===false)throw new \InvalidArgumentException('INVALID_ARGUMENTS');
+        $input['profile_id']=$profile;
+        return \XcVm\Domain\Assistant\InstallationWizard::app()->handle($input);
+    }
     public static function installStatus(int $id): ?array {
         self::id($id);$servers=\XcVm\Domain\Server\ServerRepository::getAll(true);$path=BIN_PATH.'install/'.$id.'.install';
         return isset($servers[$id])&&is_file($path)?['data'=>trim((string)file_get_contents($path)),'status'=>(int)$servers[$id]['status']]:null;

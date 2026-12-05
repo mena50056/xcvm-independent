@@ -20,21 +20,76 @@ final class InstallationWizard {
     }
     private function gate(): int {global $rUserInfo;if(!self::allowed())throw new \RuntimeException('FORBIDDEN');return (int)$rUserInfo['id'];}
     private function steps(array $data,int $version=1): array {return array_merge($version>=2?['kind','name','ip','ssh_port']:['kind','name','ip','ssh_port','fingerprint'],($data['kind']??'')==='proxy'?['parent_id','tls_mode']:[],['capacity','fresh','password']);}
-    private function available(string $ip): void {
-        $q=$this->db->prepare('SELECT id FROM servers WHERE server_ip=? OR private_ip=?');$q->execute([$ip,$ip]);
+    private function available(string $ip,int $profileId=0,string $jobId=''): void {
+        $q=$this->db->prepare('SELECT id FROM servers WHERE (server_ip=? OR private_ip=?) AND id<>?');$q->execute([$ip,$ip,$profileId]);
         if($q->fetchColumn())throw new \RuntimeException('INSTALL_EXISTING_SERVER');
-        foreach($this->store->all() as $other)if(($other['data']['ip']??'')===$ip && in_array($other['state'],['queued','running','unknown'],true))throw new \RuntimeException('INSTALL_TARGET_BUSY');
+        foreach($this->store->all() as $other)if($other['id']!==$jobId&&($other['data']['ip']??'')===$ip && in_array($other['state'],['queued','running','unknown'],true))throw new \RuntimeException('INSTALL_TARGET_BUSY');
+    }
+    private function savedProxy(int $id,string $revision,?int $generation=null): array {
+        $profiles=new \XcVm\Core\Proxy\ProxyProfiles($this->db,CONFIG_PATH.'horus_proxy');
+        $row=$profiles->row($id);$doc=$profiles->document($id);
+        if(!$row||!isset($doc['profile'])||!is_array($doc['profile']))throw new \RuntimeException('INSTALL_PROFILE_REQUIRED');
+        if(!preg_match('/^[a-f0-9]{64}$/D',$revision)||!hash_equals((string)($doc['revision']??''),$revision))throw new \RuntimeException('INSTALL_PROFILE_CHANGED');
+        if((int)($row['proxy_key_gen']??0)<1||($generation!==null&&(int)$row['proxy_key_gen']!==$generation))throw new \RuntimeException('INSTALL_PROFILE_CHANGED');
+        $p=$doc['profile'];$ip=$row['server_ip'];
+        if(($p['server_ip']??null)!==$ip||!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE))throw new \RuntimeException('INVALID_ARGUMENTS');
+        if(!empty($row['proxy_signed'])&&(int)($row['last_check_ago']??0)>=time()-30)throw new \RuntimeException('INSTALL_ALREADY_CONNECTED');
+        $parents=[];foreach($profiles->parents() as $parent)if((int)$parent['enabled']&&(int)$parent['https_broadcast_port']>0)$parents[]=(int)$parent['id'];
+        if(!is_array($p['parent_ids']??null)||!$p['parent_ids']||array_diff($p['parent_ids'],$parents))throw new \RuntimeException('INSTALL_PROFILE_CHANGED');
+        return [$row,$doc];
+    }
+    private function proxyBegin(array $input,int $actor): array {
+        $id=filter_var($input['profile_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if(!$id)throw new \RuntimeException('INVALID_ARGUMENTS');
+        [$row,$doc]=$this->savedProxy($id,(string)($input['revision']??''));$profile=$doc['profile'];
+        if(($input['root_username']??'root')!=='root'||($input['fresh']??'')!=='yes')throw new \RuntimeException('INVALID_ARGUMENTS');
+        $port=$this->validate('ssh_port',(string)($input['ssh_port']??''));$tls=$this->validate('tls_mode',(string)($input['tls_mode']??''));
+        if($tls==='public_ip'&&empty($profile['enabled']))throw new \RuntimeException('INSTALL_ENABLE_FOR_PUBLIC_TLS');
+        if($tls==='public_ip'&&!in_array(80,$profile['http_ports'],true))throw new \RuntimeException('INSTALL_PUBLIC_TLS_PORT80');
+        $password=$input['root_password']??null;
+        if(!is_string($password)||$password===''||strlen($password)>512||str_contains($password,"\0"))throw new \RuntimeException('INVALID_ARGUMENTS');
+        $expected=(string)($input['expected_hostkey']??'');$pin=InstallCredentials::normalizeHostKey($expected);
+        if($expected!==''&&$pin===null)throw new \RuntimeException('INVALID_ARGUMENTS');
+        foreach($this->store->all() as $old) {
+            $old=$this->expire($old);
+            if(($old['data']['ip']??'')!==$row['server_ip']||!in_array($old['state'],['draft','review','queued','running','unknown'],true))continue;
+            if($old['actor']===$actor&&$old['state']==='review'&&($old['data']['profile_id']??0)===$id
+                &&($old['data']['profile_revision']??'')===$doc['revision']&&($old['data']['profile_generation']??0)===(int)$row['proxy_key_gen']&&($old['data']['ssh_port']??0)===$port
+                &&($old['data']['tls_mode']??'')===$tls&&($pin===null||hash_equals($old['data']['fingerprint'],$pin))){
+                $old['secret']=$this->store->seal($password);$old['token']=bin2hex(random_bytes(24));$old['expires']=time()+300;$this->store->write($old);return $this->public($old);
+            }
+            throw new \RuntimeException('INSTALL_TARGET_BUSY');
+        }
+        $this->available($row['server_ip'],$id);
+        $ssh=new SshSession();
+        try {
+            if(!$ssh->connect($row['server_ip'],$port))throw new \RuntimeException('INSTALL_SSH_UNAVAILABLE');
+            $fingerprint=InstallCredentials::normalizeHostKey($ssh->hostKey());
+            if($fingerprint===null)throw new \RuntimeException('INSTALL_SSH_UNAVAILABLE');
+            if($pin!==null&&!hash_equals($pin,$fingerprint))throw new \RuntimeException('INSTALL_SSH_FINGERPRINT');
+        } finally {$ssh->close();}
+        $data=['kind'=>'proxy','profile_id'=>$id,'profile_revision'=>$doc['revision'],'profile_generation'=>(int)$row['proxy_key_gen'],'name'=>$profile['name'],'ip'=>$row['server_ip'],'host'=>$row['server_ip'],
+            'ssh_port'=>$port,'fingerprint'=>$fingerprint,'tls_mode'=>$tls,'capacity'=>$profile['connection_limit'],'parent_ids'=>$profile['parent_ids'],
+            'http_ports'=>$profile['http_ports'],'https_ports'=>$profile['https_ports'],'hosts'=>$profile['hosts'],'fresh'=>true];
+        $job=['id'=>bin2hex(random_bytes(16)),'actor'=>$actor,'version'=>3,'state'=>'review','phase'=>'review','step'=>0,'data'=>$data,
+            'token'=>bin2hex(random_bytes(24)),'created_at'=>time(),'expires'=>time()+300,'secret'=>$this->store->seal($password)];
+        $this->store->write($job);return $this->public($job);
     }
     public function handle(array $input): array {
         $actor=$this->gate();$op=$input['operation']??'';
         $lock=$this->store->lock('wizard');
         try {
+            if($op==='proxy_install_begin')return $this->proxyBegin($input,$actor);
             if($op==='install_begin') {
                 foreach($this->store->all() as $old)if($old['actor']===$actor && in_array($old['state'],['draft','review','queued','running'],true)) { $old=$this->expire($old);if(in_array($old['state'],['draft','review','queued','running'],true))return $this->public($old); }
                 $job=['id'=>bin2hex(random_bytes(16)),'actor'=>$actor,'version'=>2,'state'=>'draft','phase'=>'collecting','step'=>0,'data'=>[],'token'=>bin2hex(random_bytes(24)),'created_at'=>time(),'expires'=>time()+1800];$this->store->write($job);return $this->public($job);
             }
             $job=$this->expire($this->store->read((string)($input['job_id']??'')));
             if($job['actor']!==$actor)throw new \RuntimeException('FORBIDDEN');
+            if(array_key_exists('profile_id',$input)){
+                $profile=filter_var($input['profile_id'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+                if(!$profile||($job['data']['profile_id']??0)!==$profile)throw new \RuntimeException('INSTALL_PROFILE_MISMATCH');
+            }
             if($op==='install_status')return $this->public($job);
             if(!is_string($input['token']??null)||!hash_equals($job['token'],$input['token']))throw new \RuntimeException('STALE_PROPOSAL');
             if($op==='install_cancel' && in_array($job['state'],['draft','review','queued'],true)){$job['state']='cancelled';unset($job['secret']);$this->store->write($job);return $this->public($job);}
@@ -58,7 +113,12 @@ final class InstallationWizard {
                 $job['step']++;$job['token']=bin2hex(random_bytes(24));$job['expires']=time()+1800;
                 if($job['step']===count($this->steps($job['data'],(int)($job['version']??1)))){$this->available($job['data']['ip']);$job['state']='review';$job['expires']=time()+300;}
             } elseif($op==='install_confirm' && $job['state']==='review') {
-                $this->available($job['data']['ip']);if($job['data']['kind']==='proxy')$this->validate('parent_id',(string)$job['data']['parent_id']);
+                $profileId=(int)($job['data']['profile_id']??0);
+                if($profileId){
+                    if(!is_int($job['data']['profile_generation']??null))throw new \RuntimeException('INSTALL_PROFILE_CHANGED');
+                    $this->savedProxy($profileId,(string)($job['data']['profile_revision']??''),$job['data']['profile_generation']);
+                }
+                $this->available($job['data']['ip'],$profileId,$job['id']);if($job['data']['kind']==='proxy'&&!$profileId)$this->validate('parent_id',(string)$job['data']['parent_id']);
                 if(empty($job['secret']))throw new \RuntimeException('INSTALL_CREDENTIALS');
                 $job['state']='queued';$job['phase']='queued';$job['confirmed_at']=time();$job['expires']=time()+900;$job['token']=bin2hex(random_bytes(24));
             } else throw new \RuntimeException('STALE_PROPOSAL');
@@ -93,6 +153,12 @@ final class InstallationWizard {
     private function public(array $job): array {
         $out=array_intersect_key($job,array_flip(['id','state','phase','token','created_at','confirmed_at','started_at','finished_at','server_id','result']));
         $out['plan']=$job['data'];$out['ssh_user']='root';$out['http_port']=80;$out['https_port']=443;
+        if(isset($job['data']['profile_id'])){$out['http_ports']=$job['data']['http_ports'];$out['https_ports']=$job['data']['https_ports'];}
+        if(($job['version']??1)>=3&&isset($job['data']['profile_id'])){
+            $out['notes']=[];
+            $out['note_codes']=['savedProfile','freshProxy','passwordSecret','sshFingerprint','partialFailure',($job['data']['tls_mode']??'')==='public_ip'?'publicTLS':'localTLS'];
+            return ['installation'=>$out];
+        }
         $out['notes']=[
             'تنصيب جديد فقط على Ubuntu 22.04 x86_64؛ البروكسي يدعم أيضًا 24.04. سيُرفض سيرفر مسجل أو تثبيت موجود أو منافذ مشغولة / Fresh Ubuntu 22.04 x86_64 only; proxy also supports 24.04. Existing installations, registered servers and occupied ports are refused.',
             'السيرفر الجديد يُفعّل ضمن البانل أثناء الإعداد والفحص. إذا فشل فحص البروكسي ستتم محاولة تعطيله ويجب مراجعة تأكيد تطبيق الإعداد / New server becomes enabled during setup and verification. A failed proxy check attempts to disable it; review the applied state.',

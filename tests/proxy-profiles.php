@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-$root=dirname(__DIR__);require $root.'/panel/src/Core/Proxy/ProxyProfile.php';require $root.'/panel/src/Core/Proxy/ProxyProfiles.php';require $root.'/panel/src/Core/Proxy/ProxyHistory.php';require $root.'/panel/src/Core/Proxy/ProxySync.php';require $root.'/panel/src/Core/Proxy/ProxyOperations.php';require $root.'/panel/src/Domain/Server/ProxyKey.php';require $root.'/panel/src/Domain/Server/ProxyRoute.php';require $root.'/runtime/ProxyPeer.php';
+$root=dirname(__DIR__);require $root.'/panel/src/Core/Auth/Authorization.php';require $root.'/panel/src/Core/Proxy/ProxyProfile.php';require $root.'/panel/src/Core/Proxy/ProxyProfiles.php';require $root.'/panel/src/Core/Proxy/ProxyHistory.php';require $root.'/panel/src/Core/Proxy/ProxySync.php';require $root.'/panel/src/Core/Proxy/ProxyOperations.php';require $root.'/panel/src/Domain/Server/ProxyKey.php';require $root.'/panel/src/Domain/Server/ProxyRoute.php';require $root.'/runtime/ProxyPeer.php';
 use XcVm\Core\Proxy\{ProxyProfile,ProxyProfiles,ProxySync};use XcVm\Domain\Server\ProxyKey;
 function check(bool $ok,string $why): void {if(!$ok)throw new RuntimeException($why);}
 function refuses(callable $fn,string $reason): void {try{$fn();}catch(Throwable $e){check($e->getMessage()===$reason,'Wrong rejection: '.$e->getMessage());return;}throw new RuntimeException('Accepted '.$reason);}
@@ -16,7 +16,24 @@ $secret=$dir.'/secret';file_put_contents($secret,str_repeat('ab',32));ProxyKey::
 $claim=function($id,$nonce,$ts)use(&$seen,&$claims){$claims++;if(isset($seen[$nonce]))return false;return $seen[$nonce]=true;};
 check(ProxySync::serve($store,$body,$header.'x',$now,$claim)[0]===403&&$claims===0,'Invalid MAC burns no nonce');
 [$code,$answer]=ProxySync::serve($store,$body,$header,$now,$claim);check($code===200,'Authenticated sync');$env=json_decode($answer,true);check(hash_equals(ProxyKey::responseMac($key,$id,$nonce,$env['payload']),$env['mac']),'MAIN response signed');check(ProxySync::serve($store,$body,$header,$now,$claim)[0]===403,'Replay rejected');check(ProxySync::serve($store,$body,$header,$now+90001,$claim)[0]===403,'Expired request rejected');
-$db->exec('UPDATE servers SET proxy_key_gen=2 WHERE id=3');$nonce=str_repeat('de',16);$header=ProxyKey::requestAuth($key,$id,$now,$nonce,$body);$revoked=json_decode(ProxySync::serve($store,$body,$header,$now,$claim)[1],true);check(json_decode($revoked['payload'],true)['revoked']===true,'Old authentic key gets signed revocation');
+$beforeRotation=$store->document($id);$beforeHistory=$store->history($id);
+$enrollment=$store->enrollment($id,'https://192.0.2.1/horus-proxy/v1/sync','-----BEGIN CERTIFICATE----- QA', $beforeRotation['revision'],1);
+check($enrollment['generation']===1&&hash_equals($enrollment['key'],bin2hex(ProxyKey::forServer($id,1))),'Pinned enrollment differs from reviewed generation');
+refuses(fn()=>$store->enrollment($id,'https://192.0.2.1/sync','-----BEGIN CERTIFICATE----- QA',str_repeat('f',64),1),'PROFILE_CONFLICT');
+refuses(fn()=>$store->save($id,$beforeRotation['profile'],$beforeRotation['revision'],[],'assistant_tls',[],999),'PROFILE_CONFLICT');
+check($store->document($id)===$beforeRotation&&$store->history($id)===$beforeHistory,'Generation conflict changed profile or history');
+$rUserInfo=['member_group_id'=>2];$rPermissions=['is_admin'=>1,'advanced'=>['servers']];
+refuses(fn()=>$store->rotateKey($id),'FORBIDDEN');check((int)$store->row($id)['proxy_key_gen']===1,'Restricted admin rotated key');
+$rUserInfo=['member_group_id'=>1];$rPermissions=['is_admin'=>1,'advanced'=>[]];
+$store->rotateKey($id);$rotated=$store->row($id);
+check((int)$rotated['proxy_key_gen']===2&&(int)$rotated['proxy_signed']===0&&(int)$rotated['enabled']===0&&(int)$rotated['status']===3,'Authorized key rotation did not revoke old enrollment');
+check($store->document($id)===$beforeRotation,'Rotation changed desired profile');
+refuses(fn()=>$store->enrollment($id,'https://192.0.2.1/sync','-----BEGIN CERTIFICATE----- QA',$beforeRotation['revision'],1),'PROFILE_CONFLICT');
+$legacyEnrollment=$store->enrollment($id,'https://192.0.2.1/sync','-----BEGIN CERTIFICATE----- QA');
+check($legacyEnrollment['generation']===2&&!hash_equals($enrollment['key'],$legacyEnrollment['key']),'Legacy enrollment did not use current authorized generation');
+refuses(fn()=>$store->save($id,$beforeRotation['profile'],$beforeRotation['revision'],[],'assistant_install_attention',[],1),'PROFILE_CONFLICT');
+check($store->document($id)===$beforeRotation&&$store->history($id)===$beforeHistory,'Stale install cleanup overwrote rotated enrollment');
+refuses(fn()=>$store->rotateKey(999),'INVALID_PROXY');$nonce=str_repeat('de',16);$header=ProxyKey::requestAuth($key,$id,$now,$nonce,$body);$revoked=json_decode(ProxySync::serve($store,$body,$header,$now,$claim)[1],true);check(json_decode($revoked['payload'],true)['revoked']===true,'Old authentic key gets signed revocation');
 $peer=['REMOTE_ADDR'=>'198.51.100.2','HTTP_X_FORWARDED_FOR'=>'203.0.113.8','HTTP_X_IP'=>'192.0.2.3'];$map=['192.0.2.3'=>['server_type'=>1,'enabled'=>1]];check(HorusProxyPeer::resolve($peer,$map)['REMOTE_ADDR']===$peer['REMOTE_ADDR'],'Direct forwarded spoof rejected');$peer['REMOTE_ADDR']='192.0.2.3';check(HorusProxyPeer::resolve($peer,$map)['REMOTE_ADDR']==='203.0.113.8','Registered peer forwards viewer');$peer['HTTP_X_FORWARDED_FOR']='1.2.3.4, 5.6.7.8';check(HorusProxyPeer::resolve($peer,$map)['REMOTE_ADDR']==='192.0.2.3','Ambiguous forwarding rejected');
 $forced=['restreamer_bypass_proxy'=>0];$origins=[1=>['enable_proxy'=>1]];
 $registered=['192.0.2.3'=>['server_type'=>1,'enabled'=>1,'parent_id'=>[1]]];

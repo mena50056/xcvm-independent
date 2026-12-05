@@ -23,10 +23,33 @@ final class ProxyProfileAjaxController extends BaseAjaxController {
                 $this->ok(['proxies'=>$snapshots]);
             }
             if($action==='history'){$this->requireXhr();$this->ok(['history'=>$profiles->history($id)]);}
+            if($action==='install_status') {
+                $this->requireXhr();
+                if(!Authorization::isFullAdmin()){http_response_code(403);$this->fail(['error'=>'ADMIN_REQUIRED']);}
+                if(!is_string($_GET['job_id']??null))throw new \InvalidArgumentException('INVALID_ARGUMENTS');
+                if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
+                $this->ok($this->installation(['operation'=>'install_status','profile_id'=>$id,'job_id'=>(string)($_GET['job_id']??'')]));
+            }
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')throw new \InvalidArgumentException('POST_REQUIRED');
             $data=$action==='save'?json_decode(file_get_contents('php://input',false,null,0,131073),true,64,JSON_THROW_ON_ERROR):$_POST;
             if(!is_array($data)||!is_string($data['csrf']??null)||!isset($_SESSION['horus_proxy_csrf'])||!hash_equals($_SESSION['horus_proxy_csrf'],$data['csrf'])){http_response_code(403);$this->fail(['error'=>'INVALID_CSRF']);}
             $actor=['id'=>(int)($GLOBALS['rUserInfo']['id']??$_SESSION['uid']??0),'name'=>(string)($GLOBALS['rUserInfo']['username']??'Admin')];
+            if(in_array($action,['install_prepare','install_confirm','install_cancel'],true)) {
+                $this->requireXhr();
+                if(!Authorization::isFullAdmin()){http_response_code(403);$this->fail(['error'=>'ADMIN_REQUIRED']);}
+                foreach($action==='install_prepare'?['revision','ssh_port','root_username','root_password','expected_hostkey','tls_mode','fresh']:['job_id','token'] as $field)if(isset($data[$field])&&!is_string($data[$field]))throw new \InvalidArgumentException('INVALID_ARGUMENTS');
+                $input=$action==='install_prepare'
+                    ? ['operation'=>'proxy_install_begin','profile_id'=>$id,'revision'=>(string)($data['revision']??''),
+                       'ssh_port'=>(string)($data['ssh_port']??''),'root_username'=>(string)($data['root_username']??''),
+                       'root_password'=>(string)($data['root_password']??''),'expected_hostkey'=>(string)($data['expected_hostkey']??''),
+                       'tls_mode'=>(string)($data['tls_mode']??'later'),'fresh'=>(string)($data['fresh']??'')]
+                    : ['operation'=>$action==='install_confirm'?'install_confirm':'install_cancel','profile_id'=>$id,
+                       'job_id'=>(string)($data['job_id']??''),'token'=>(string)($data['token']??'')];
+                if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
+                try {$result=$this->installation($input);}
+                finally {$input['root_password']='';unset($data['root_password'],$_POST['root_password']);}
+                $this->ok($result);
+            }
             if(in_array($action,['diagnose','acknowledge','restore'],true)) {
                 $this->requireXhr();$this->gate('adv','edit_server');
                 if($action==='restore'){$doc=$profiles->restore($id,(string)($data['entry']??''),(string)($data['revision']??''),$actor);self::refresh();$this->ok(['id'=>$id,'revision'=>$doc['revision']]);}
@@ -44,7 +67,7 @@ final class ProxyProfileAjaxController extends BaseAjaxController {
                 if($action==='delete')\XcVm\Domain\Server\ServerRepository::deleteById($id);
                 elseif($action==='rotate_key') {
                     if(!Authorization::isFullAdmin())$this->fail(['error'=>'ADMIN_REQUIRED']);
-                    $GLOBALS['db']->query('UPDATE servers SET proxy_key_gen=proxy_key_gen+1,proxy_signed=0,enabled=0,status=3 WHERE id=? AND server_type=1',$id);
+                    $profiles->rotateKey($id);
                 } elseif($action==='kill') {
                     if(\XcVm\Core\Config\SettingsManager::get('redis_handler')) {
                         foreach((array)json_decode((string)$row['parent_id'],true) as $parent)foreach(\XcVm\Domain\Stream\ConnectionTracker::getRedisConnections(null,$parent,null,true,false,false) as $connection)if((int)($connection['proxy_id']??0)===$id)\XcVm\Domain\Stream\ConnectionTracker::closeConnection($connection);
@@ -71,6 +94,11 @@ final class ProxyProfileAjaxController extends BaseAjaxController {
                 $this->ok(['filename'=>'horus-proxy-'.$id.'.zip','package'=>base64_encode($zip)]);
             }
             throw new \InvalidArgumentException('INVALID_ACTION');
-        }catch(\Throwable $e){$this->fail(['error'=>$e instanceof \InvalidArgumentException||in_array($e->getMessage(),['PROFILE_CONFLICT','PROBE_BUSY','CURL_UNAVAILABLE'],true)?$e->getMessage():'PROXY_OPERATION_FAILED']);}
+        }catch(\Throwable $e){$this->fail(['error'=>$e instanceof \InvalidArgumentException||in_array($e->getMessage(),['PROFILE_CONFLICT','PROBE_BUSY','CURL_UNAVAILABLE','FORBIDDEN','BUSY','STALE_PROPOSAL','INVALID_ARGUMENTS','INVALID_PROXY','INSTALL_PROFILE_REQUIRED','INSTALL_PROFILE_CHANGED','INSTALL_ALREADY_CONNECTED','INSTALL_SSH_FINGERPRINT','INSTALL_TARGET_BUSY','INSTALL_EXISTING_SERVER','INSTALL_SSH_UNAVAILABLE','INSTALL_CREDENTIALS','INSTALL_PROFILE_MISMATCH','INSTALL_ENABLE_FOR_PUBLIC_TLS','INSTALL_PUBLIC_TLS_PORT80','PROFILE_NOT_CONFIGURED','MAIN_TLS_NOT_CONFIGURED'],true)?$e->getMessage():'PROXY_OPERATION_FAILED']);}
+    }
+    private function installation(array $input): array {
+        return defined('HORUS_FULL_UI')
+            ? \XcVm\Domain\Management\Jobs::proxyInstallation($input)
+            : \XcVm\Domain\Assistant\InstallationWizard::app()->handle($input);
     }
 }

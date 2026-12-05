@@ -143,6 +143,9 @@ jobs:
       - run: php tests/assistant-media.php
       - run: php tests/assistant-installation.php
       - run: php tests/assistant-install-worker.php
+      - run: php tests/proxy-root-install-wizard.php
+      - run: node tests/proxy-install-ui.mjs
+      - run: python3 tests/proxy-install-http.py
       - run: php tests/assistant-proxy.php
       - run: python3 deployment/test_proxy_operations.py
       - run: php tests/assistant-management.php

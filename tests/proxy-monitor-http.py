@@ -11,6 +11,7 @@ namespace XcVm\Core\Proxy {
   public function status($id){return ['state'=>'applied'];}
   public function history($id){return [['id'=>str_repeat('b',32),'changes'=>[]]];}
   public function restore($id,$entry,$revision,$actor){if($revision!=='reviewed')throw new \RuntimeException('PROFILE_CONFLICT');file_put_contents(__DIR__.'/restore',json_encode([$id,$entry,$actor]));return ['revision'=>'new-version'];}
+  public function rotateKey(int $id):void{file_put_contents(__DIR__.'/rotate',json_encode($id));}
  }
  final class ProxyMonitor {
   public function __construct($profiles){}
@@ -28,7 +29,7 @@ session_start();$path=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
 if($path==='/origin'){$proxyPeers=['192.0.2.2'=>['server_type'=>1,'enabled'=>1,'parent_id'=>[1]]];$_SERVER['XC_PEER_ADDR']=$_SERVER['HTTP_TEST_PEER']??'203.0.113.5';require ORIGIN;exit;}
 if($path==='/signin'){$_SESSION['role']=$_GET['role']??'read';$_SESSION['horus_proxy_csrf']=bin2hex(random_bytes(16));header('Content-Type: application/json');echo json_encode(['csrf'=>$_SESSION['horus_proxy_csrf']]);exit;}
 if(!isset($_SESSION['role'])){http_response_code(401);exit;}
-define('XCVM_INDEPENDENT_LAB',true);$db=new stdClass;$role=$_SESSION['role'];$rUserInfo=['id'=>9,'username'=>'fixture-operator','member_group_id'=>2];$rPermissions=['is_admin'=>$role!=='reseller','advanced'=>$role==='edit'?['servers','edit_server']:($role==='read'?['servers']:['unrelated'])];
+define('XCVM_INDEPENDENT_LAB',true);$db=new stdClass;$role=$_SESSION['role'];$rUserInfo=['id'=>9,'username'=>'fixture-operator','member_group_id'=>$role==='admin'?1:2];$rPermissions=['is_admin'=>$role!=='reseller','advanced'=>$role==='admin'?[]:($role==='edit'?['servers','edit_server']:($role==='read'?['servers']:['unrelated']))];
 require AUTH;require BASE;require CONTROLLER;(new \XcVm\Public\Controllers\Admin\Ajax\ProxyProfileAjaxController)->index();
 }
 '''
@@ -76,5 +77,12 @@ class Http(unittest.TestCase):
    with self.assertRaises(urllib.error.HTTPError) as error:op.open(urllib.request.Request(self.url+'/origin'+query,headers=h))
    self.assertEqual(error.exception.code,404)
   result=json.load(op.open(urllib.request.Request(self.url+'/origin'+query,headers={**headers,'Test-Peer':'192.0.2.2'})));self.assertEqual(result['origin_id'],1);self.assertEqual(result['nonce'],'a'*32)
+ def test_key_rotation_uses_profile_service_and_full_admin_gate(self):
+  marker=self.path/'rotate';marker.unlink(missing_ok=True)
+  editor,csrf=self.client('edit')
+  self.assertEqual(self.request(editor,'rotate_key',{'csrf':csrf})[1]['error'],'ADMIN_REQUIRED');self.assertFalse(marker.exists())
+  admin,csrf=self.client('admin')
+  self.assertEqual(self.request(admin,'rotate_key',{'csrf':'invalid'})[0],403);self.assertFalse(marker.exists())
+  self.assertTrue(self.request(admin,'rotate_key',{'csrf':csrf})[1]['result']);self.assertEqual(json.loads(marker.read_text()),2)
 
 if __name__=='__main__':unittest.main()

@@ -54,11 +54,12 @@ final class ProxyProfiles {
         foreach(explode(',',(string)($row['domain_name']??'')) as $host)if(trim($host)!=='')$p['hosts'][]=['host'=>$host,'parent_id'=>0,'certificate'=>'auto'];
         foreach(array_merge(ProxyProfile::LIMITS,ProxyProfile::MONITOR_LIMITS) as $key=>$range)$p[$key]=$range[2];$p['monitor_enabled']=true;$p['monitor_ca']='';return $p;
     }
-    public function save(int $id,array $input,string $baseRevision,array $actor=[],string $action='save',array $enableParents=[]): array {
+    public function save(int $id,array $input,string $baseRevision,array $actor=[],string $action='save',array $enableParents=[],?int $expectedGeneration=null): array {
         $lock=fopen($this->directory.'/save.lock','c');if(!$lock)throw new \RuntimeException('PROFILE_STORAGE_FAILED');chmod($this->directory.'/save.lock',0600);flock($lock,LOCK_EX);
         $old=null;$path=null;$staged=[];$history=new ProxyHistory($this->directory);
         try {
             $row=$id?$this->row($id):[];if($id&&!$row)throw new \InvalidArgumentException('INVALID_PROXY');
+            if($expectedGeneration!==null&&(!$id||(int)($row['proxy_key_gen']??0)!==$expectedGeneration))throw new \RuntimeException('PROFILE_CONFLICT');
             $document=$id?$this->document($id):[];
             if(!hash_equals((string)($document['revision']??''),$baseRevision))throw new \RuntimeException('PROFILE_CONFLICT');
             $p=ProxyProfile::normalize($input,array_map(static fn($r)=>(int)$r['id'],$this->parents()));
@@ -81,6 +82,15 @@ final class ProxyProfiles {
             if($this->db->inTransaction())$this->db->rollBack();
             if($path!==null){if($old===null)@unlink($path);else file_put_contents($path,$old,LOCK_EX);}throw $e;
         } finally {if($this->db->inTransaction())$this->db->rollBack();if(isset($e))foreach($staged as $file)@unlink($file);flock($lock,LOCK_UN);fclose($lock);}
+    }
+    /** Serialize key rotation with saved-profile installation commits. */
+    public function rotateKey(int $id): void {
+        if(!\XcVm\Core\Auth\Authorization::isFullAdmin())throw new \RuntimeException('FORBIDDEN');
+        $lock=fopen($this->directory.'/save.lock','c');if(!$lock)throw new \RuntimeException('PROFILE_STORAGE_FAILED');chmod($this->directory.'/save.lock',0600);flock($lock,LOCK_EX);
+        try {
+            if(!$this->row($id))throw new \InvalidArgumentException('INVALID_PROXY');
+            $this->query('UPDATE servers SET proxy_key_gen=proxy_key_gen+1,proxy_signed=0,enabled=0,status=3 WHERE id=? AND server_type=1',[$id]);
+        }finally{flock($lock,LOCK_UN);fclose($lock);}
     }
     public function wire(int $id): array {
         $lock=fopen($this->directory.'/save.lock','c');if(!$lock)throw new \RuntimeException('PROFILE_STORAGE_FAILED');flock($lock,LOCK_SH);
@@ -151,10 +161,16 @@ final class ProxyProfiles {
         $GLOBALS['rServers']=\XcVm\Domain\Server\ServerRepository::getAll(true);
         \XcVm\Domain\Security\BlocklistService::getProxyIPs(true);
     }
-    public function enrollment(int $id,string $url,string $ca): array {
-        $row=$this->row($id);$this->wire($id);
-        $parts=parse_url($url);if(($parts['scheme']??'')!=='https'||isset($parts['user'])||isset($parts['pass'])||!isset($parts['host'])||!str_contains($ca,'BEGIN CERTIFICATE'))throw new \InvalidArgumentException('MAIN_TLS_NOT_CONFIGURED');
-        $key=ProxyKey::forServer($id,(int)$row['proxy_key_gen']);if($key===null)throw new \RuntimeException('PROXY_KEY_UNAVAILABLE');
-        return ['schema'=>1,'server_id'=>$id,'generation'=>(int)$row['proxy_key_gen'],'key'=>bin2hex($key),'main_url'=>$url,'main_ca'=>$ca];
+    public function enrollment(int $id,string $url,string $ca,?string $expectedRevision=null,?int $expectedGeneration=null): array {
+        $lock=fopen($this->directory.'/save.lock','c');if(!$lock)throw new \RuntimeException('PROFILE_STORAGE_FAILED');flock($lock,LOCK_SH);
+        try {
+            $row=$this->row($id);$doc=$this->document($id);
+            if(($expectedRevision!==null&&!hash_equals((string)($doc['revision']??''),$expectedRevision))
+                ||($expectedGeneration!==null&&($expectedGeneration<1||(int)($row['proxy_key_gen']??0)!==$expectedGeneration)))throw new \RuntimeException('PROFILE_CONFLICT');
+            $this->buildWire($id);
+            $parts=parse_url($url);if(($parts['scheme']??'')!=='https'||isset($parts['user'])||isset($parts['pass'])||!isset($parts['host'])||!str_contains($ca,'BEGIN CERTIFICATE'))throw new \InvalidArgumentException('MAIN_TLS_NOT_CONFIGURED');
+            $key=ProxyKey::forServer($id,(int)$row['proxy_key_gen']);if($key===null)throw new \RuntimeException('PROXY_KEY_UNAVAILABLE');
+            return ['schema'=>1,'server_id'=>$id,'generation'=>(int)$row['proxy_key_gen'],'key'=>bin2hex($key),'main_url'=>$url,'main_ca'=>$ca];
+        }finally{flock($lock,LOCK_UN);fclose($lock);}
     }
 }

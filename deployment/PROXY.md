@@ -19,7 +19,36 @@ registered upstream servers and a default upstream, then configure:
   explicitly trusted forwarding networks and an optional local outbound IP.
 - Optional upstream TLS names and additional **public** certificates / CAs.
 
-Save the profile, then download the private installer as a full administrator.
+Save the profile, then choose **Install via root SSH** as a full administrator.
+Enter the dedicated server's current root password and SSH port, review the saved
+ports, host routes, SSH fingerprint and TLS plan, then confirm. The background
+worker runs on MAIN even when the graphical interface is hosted separately; no
+AI/model request is involved. The private installer download remains available.
+
+This workflow uses the saved proxy record rather than creating a duplicate or
+resetting its ports, host routes, capacity or enabled state. It supports a fresh
+Ubuntu 22.04 / 24.04 x86_64 target and refuses existing installations or occupied
+listener ports. Save pending edits before preparing a plan. A plan expires after
+five minutes; cancellation or expiry deletes the temporarily encrypted root
+password. Starting execution removes it from the durable job. No password is
+included in profile history, browser storage, status responses or shell arguments.
+
+The reviewed SSH key is pinned independently for command and SFTP connections.
+The saved configuration revision and enrollment-key generation are checked again
+at confirmation, before issuing enrollment credentials and after remote work.
+Concurrent administrator edits or key rotation stop the old job; failed-install
+cleanup cannot overwrite the newer configuration. After an uncertain network
+reply, refresh the existing task's status instead of starting another installation.
+Partial installation is never automatically retried or reset.
+
+Public IP TLS is optional and requires an enabled saved profile with HTTP port 80.
+Confirmation requests an ACME certificate and accepts its stated terms. Host
+routes are preserved when adding the IP certificate alias. Choosing TLS later
+creates local certificates: public HTTPS verification needs a trusted certificate;
+a configured private monitoring CA is honored with peer and hostname checks
+remaining enabled. Every saved HTTP/HTTPS listener is checked. A disabled profile
+can be installed and synchronized while remaining disabled; this does not claim
+that public playback is ready.
 Saving does not install nginx or prove that the new ports are listening. Advertised
 ports, domains, upstream coverage and enabled state remain at the last confirmed
 revision until the agent acknowledges a healthy matching configuration. A failed
