@@ -1,5 +1,8 @@
 """Fixed customer-MAIN lifecycle actions. Never invoked in a graphical PHP request."""
 import argparse, fcntl, hashlib, importlib.util, ipaddress, json, os, pathlib, pwd, re, shutil, signal, subprocess, sys, tarfile, time
+# This file is also copied beside its verified platform helper for SSH preflight.
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
+from platforms import host as host_platform
 ROOT=pathlib.Path('/opt/horus_xc')
 REPOSITORY='mena50056/xcvm-independent'
 
@@ -33,12 +36,13 @@ def php(code, root=ROOT):
     return json.loads(run([root/'panel/src/bin/php/bin/php','-c',root/'php.ini','-r',boot+code],env=dict(os.environ,PHP_INI_SCAN_DIR=''),timeout=120))
 
 def inspect(ip):
-    release=dict(l.split('=',1) for l in pathlib.Path('/etc/os-release').read_text().splitlines() if '=' in l)
-    if os.geteuid()!=0 or release.get('ID','').strip('"')!='ubuntu' or release.get('VERSION_ID','').strip('"')!='22.04' or os.uname().machine!='x86_64':raise ValueError('OS_UNSUPPORTED')
+    try:platform=host_platform()
+    except (OSError,ValueError):raise ValueError('OS_UNSUPPORTED') from None
+    if os.geteuid()!=0:raise ValueError('OS_UNSUPPORTED')
     interfaces=json.loads(run(['ip','-j','-4','address']));assigned=[x['local'] for i in interfaces for x in i.get('addr_info',[]) if x.get('family')=='inet']
     if ip not in assigned:raise ValueError('INVALID_SERVER')
     if any(pathlib.Path(p).exists() for p in ['/opt/horus-ui','/etc/horus-ui','/opt/horus_proxy']):raise ValueError('SERVER_ADDRESS_NOT_ALLOWED')
-    info={'os':'Ubuntu 22.04 amd64','installed':False,'free_bytes':shutil.disk_usage('/opt').free,'summary':'سيرفر جديد'}
+    info={'os':platform['label'],'platform':platform['platform'],'installed':False,'free_bytes':shutil.disk_usage('/opt').free,'summary':'سيرفر جديد'}
     if ROOT.exists() or ROOT.is_symlink():
         if ROOT.is_symlink() or json.loads((ROOT/'installed.json').read_text()).get('role')!='main' or json.loads((ROOT/'installed.json').read_text()).get('repository')!=REPOSITORY:raise ValueError('FRESH_SERVER_REQUIRED')
         data=php("$p=XC_VM::db_connect();echo json_encode(['instance'=>XC_VM::install_id(),'streams'=>(int)$p->query('SELECT COUNT(*) FROM streams')->fetchColumn(),'lines'=>(int)$p->query('SELECT COUNT(*) FROM `lines`')->fetchColumn()]);")

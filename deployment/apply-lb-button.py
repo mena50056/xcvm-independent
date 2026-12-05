@@ -15,7 +15,7 @@ import urllib.request
 
 ROOT=(pathlib.Path('/opt/horus_xc') if pathlib.Path('/opt/horus_xc').is_dir() else pathlib.Path('/opt/xcvm-independent-lab'))
 FILES=[
-    'deployment/trusted-node.py','deployment/configure.py','deployment/fetch_release.py','deployment/install.py','deployment/migration_runtime.py',
+    'deployment/trusted-node.py','deployment/configure.py','deployment/fetch_release.py','deployment/install.py','deployment/migration_runtime.py','deployment/platforms.py','deployment/runtime_compat.py',
     'panel/src/Cli/Commands/IndependentLbInstall.php','panel/src/Domain/Server/ServerService.php',
     'deployment/setup.sh','deployment/repository.json','deployment/bootstrap-main-ip.sh',
     'deployment/native-agent.json','runtime/LocalCore.php',

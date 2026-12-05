@@ -16,6 +16,7 @@ import urllib.request
 import uuid
 from fetch_release import fetch_release
 from install import validate_archive, validate_runtime, check_fresh_host
+from platforms import require_release
 
 ROOT = pathlib.Path('/opt/horus_xc')
 WORK = pathlib.Path(__file__).resolve().parent
@@ -103,6 +104,7 @@ def main():
             metadata = json.load(archive.extractfile('release.json'))
             if metadata['role'] != 'node' or metadata['version'] != plan['version'] or metadata['repository'] != 'mena50056/xcvm-independent':
                 raise ValueError('Unexpected node package metadata')
+            require_release(metadata)
             validate_runtime(archive, metadata)
             extract(archive, payload)
         install_native_agent(payload)

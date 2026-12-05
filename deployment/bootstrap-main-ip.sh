@@ -14,9 +14,9 @@ for arg in "$@"; do
 done
 stop() { echo "STOP: $*" >&2; exit 1; }
 [[ $(id -u) == 0 ]] || stop 'Run as root'
-[[ $(uname -m) == x86_64 ]] || stop 'Ubuntu 22.04 amd64 is required'
+[[ $(uname -m) == x86_64 ]] || stop 'Ubuntu 22.04 or 24.04 amd64 is required'
 source /etc/os-release
-[[ "$ID" == ubuntu && "$VERSION_ID" == 22.04 ]] || stop 'Ubuntu 22.04 is required'
+[[ "$ID" == ubuntu && ( "$VERSION_ID" == 22.04 || "$VERSION_ID" == 24.04 ) ]] || stop 'Ubuntu 22.04 or 24.04 is required'
 # All read-only checks run before package installation, service or DB changes.
 for path in /home/horus_xc /home/xc_vm /opt/horus_xc /opt/xcvm-independent-lab /home/xtreamcodes /home/xui /opt/xui /home/streamcreed; do
   [[ ! -e "$path" && ! -L "$path" ]] || stop "Existing panel path found: $path"

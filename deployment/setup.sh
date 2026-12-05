@@ -5,8 +5,7 @@ ROOT=/opt/horus_xc
 ROLE=${1:?main or node required}
 [[ "$ROLE" == main || "$ROLE" == node ]] || exit 2
 [[ $(id -u) == 0 && $(uname -m) == x86_64 ]] || { echo 'Root and x86_64 required'; exit 1; }
-source /etc/os-release
-[[ "$ID" == ubuntu && "$VERSION_ID" == 22.04 ]] || { echo 'Only Ubuntu 22.04 amd64 has a runtime bundle'; exit 1; }
+python3 "$ROOT/deployment/platforms.py" --id >/dev/null
 [[ ! -e /home/horus_xc && ! -L /home/horus_xc && ! -e /home/xc_vm && ! -L /home/xc_vm ]] || { echo 'Existing panel refused'; exit 1; }
 if ss -H -lnt '( sport = :443 or sport = :18080 )' | grep -q .; then
   echo 'Required panel ports are occupied; refusing to alter existing services'; exit 1
@@ -16,16 +15,19 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l APT_LISTCHANGES_FRONTEN
 export PHP_INI_SCAN_DIR=
 apt_get() { apt-get -o DPkg::Lock::Timeout=180 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"; }
 apt_get -o APT::Update::Error-Mode=any update
-apt_get install -y ca-certificates ffmpeg libssl3 sudo python3 python3-venv openssl
-if [[ "$ROLE" == main ]]; then
-  apt_get install -y libonig5 libzip4 libsodium23 libmaxminddb0 libssh2-1 libxml2 libcurl3-gnutls libsqlite3-0 libpng16-16 libjpeg-turbo8 libfreetype6 libxslt1.1 libicu70 python3-venv
-fi
+dependencies=$(python3 "$ROOT/deployment/runtime_compat.py" packages --role "$ROLE")
+read -r -a dependency_packages <<< "$dependencies"
+apt_get install -y "${dependency_packages[@]}"
 id xcvm_lab >/dev/null 2>&1 || useradd --system --home-dir "$ROOT" --shell /usr/sbin/nologin xcvm_lab
 SRC="$ROOT/panel/src"
 mkdir -p "$SRC"/{config/cluster,tmp/{cache/{streams,series,lines},crons,logs,opened_cons,player,flood,gateway},signals,content/{streams,archive,vod,playlists},storage/images,backups,bin/xc_fanout/sockets,bin/nginx/conf/codes}
 chmod 755 "$ROOT"
 python3 "$ROOT/deployment/ensure_horus_home.py"
 chmod 755 "$SRC/bin/xc_agent/xc_agent" "$SRC/bin/xc_fanout/xc_fanout"
+if [[ "$ROLE" == main ]]; then chmod 755 "$SRC/bin/php/bin/php"; fi
+# Fail before provisioning databases/accounts if the bundled binaries cannot run
+# against this distribution's native libraries or their extensions cannot load.
+python3 "$ROOT/deployment/runtime_compat.py" check --root "$ROOT" --role "$ROLE"
 python3 "$ROOT/deployment/update_worker.py" isolate-vendor
 python3 "$ROOT/deployment/configure.py" "$ROLE"
 if [[ "$ROLE" == main ]]; then

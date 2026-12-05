@@ -46,8 +46,8 @@ FIXED_DROPS = {
 # The independently bootstrapped signature-enforcement kernel is monotonic.
 # Restoring an older application must never reopen its unsigned legacy updater.
 PERMANENT_KERNEL = frozenset('root/deployment/' + name for name in [
-    'worker.py', 'update_worker.py', 'node_update.py', 'maintenance_runtime.py', 'signed_release.py']) | frozenset(
-    'workers/' + name for name in ['worker.py', 'update_worker.py', 'node_update.py', 'signed_release.py'])
+    'worker.py', 'update_worker.py', 'node_update.py', 'platforms.py', 'maintenance_runtime.py', 'signed_release.py']) | frozenset(
+    'workers/' + name for name in ['worker.py', 'update_worker.py', 'node_update.py', 'platforms.py', 'signed_release.py'])
 
 
 class MaintenanceError(RuntimeError):
@@ -688,7 +688,7 @@ class SystemBackend:
         elif prefix == 'updates':
             permitted = relative in {'version.json', 'status.json', 'node-version.json', 'installer.json'}
         elif prefix == 'workers':
-            permitted = relative in {'worker.py', 'update_worker.py', 'node_update.py', 'signed_release.py'}
+            permitted = relative in {'worker.py', 'update_worker.py', 'node_update.py', 'platforms.py', 'signed_release.py'}
         else:
             permitted = relative in FIXED_DROPS
         if not permitted:
@@ -722,7 +722,7 @@ class SystemBackend:
         targets = ['root/' + name for name in files] + ['root/' + name for name in bootstrap]
         targets += ['updates/' + name for name in ['version.json', 'status.json', 'node-version.json', 'installer.json']]
         if self.role == 'main':
-            targets += ['workers/' + name for name in ['worker.py', 'update_worker.py', 'node_update.py', 'signed_release.py']]
+            targets += ['workers/' + name for name in ['worker.py', 'update_worker.py', 'node_update.py', 'platforms.py', 'signed_release.py']]
             targets += ['units/' + name for name in FIXED_DROPS]
         for name in targets:
             self._target(name)
@@ -789,6 +789,8 @@ class SystemBackend:
                 self._write('workers/' + name, data)
             self._write('workers/node_update.py', plan['bootstrap']['deployment/node_update.py'])
             self._write('workers/signed_release.py', plan['bootstrap']['deployment/signed_release.py'])
+            if 'deployment/platforms.py' in plan['bootstrap']:
+                self._write('workers/platforms.py', plan['bootstrap']['deployment/platforms.py'])
             for name, content in FIXED_DROPS.items():
                 self._write('units/' + name, content.encode())
             subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=30)
@@ -914,7 +916,7 @@ class SystemBackend:
             return False
         if name.startswith('panel/src/') and len(path.parts) > 2 and path.parts[2] in {'config', 'tmp', 'content', 'signals', 'storage', 'backups', 'bin', 'modules_archives', '.module_backups'}:
             return False
-        return name in {'full-ui-source.json', 'LICENSE', 'NOTICE.md'} or name.startswith(('panel/src/', 'hosted-ui/', 'runtime/ui-shared/', 'generated-proxies/')) or name in {'runtime/StaticAssets.php', 'runtime/ConnectProtocol.php', 'deployment/repository.json', 'deployment/setup_full_ui.py', 'deployment/setup_hosted_panel.py', 'deployment/lifecycle_remote.py', 'deployment/setup_lifecycle.php', 'deployment/setup_manager.py', 'deployment/setup_manager_monitor.py', 'deployment/manage_manager.php', 'deployment/manager_pool.py', 'deployment/maintenance_coordinator.py', 'deployment/maintenance_runtime.py', 'deployment/signed_release.py', 'deployment/setup_maintenance.py', 'deployment/tenant_ui.py', 'deployment/update_worker.py', 'deployment/node_update.py'}
+        return name in {'full-ui-source.json', 'LICENSE', 'NOTICE.md'} or name.startswith(('panel/src/', 'hosted-ui/', 'runtime/ui-shared/', 'generated-proxies/')) or name in {'runtime/StaticAssets.php', 'runtime/ConnectProtocol.php', 'deployment/repository.json', 'deployment/setup_full_ui.py', 'deployment/setup_hosted_panel.py', 'deployment/lifecycle_remote.py', 'deployment/setup_lifecycle.php', 'deployment/setup_manager.py', 'deployment/setup_manager_monitor.py', 'deployment/manage_manager.php', 'deployment/manager_pool.py', 'deployment/maintenance_coordinator.py', 'deployment/maintenance_runtime.py', 'deployment/signed_release.py', 'deployment/setup_maintenance.py', 'deployment/tenant_ui.py', 'deployment/update_worker.py', 'deployment/node_update.py', 'deployment/platforms.py'}
 
     def _verify_gui_tree(self, root, metadata):
         files = metadata.get('source_sha256')

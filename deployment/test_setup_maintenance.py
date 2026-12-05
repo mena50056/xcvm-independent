@@ -200,6 +200,7 @@ class EnrollmentTests(unittest.TestCase):
         for name, content in self.kernel.items():
             self.assertEqual((self.host / 'deployment' / name).read_bytes(), content)
         self.assertEqual((self.workers / 'worker.py').read_bytes(), self.kernel['update_worker.py'])
+        self.assertEqual((self.workers / 'platforms.py').read_bytes(), self.kernel['platforms.py'])
         self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE((self.base / 'state').stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE(self.updates.stat().st_mode), 0o755)

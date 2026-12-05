@@ -29,6 +29,24 @@ def place(path,data,mode=None):
     temp.chmod(mode if mode is not None else (st.st_mode&0o777 if st else 0o644))
     temp.replace(path)
 
+def migrate_workers(source,worker,backup):
+    """Install dependencies before importers, including on pre-platform workers."""
+    files=[('platforms.py','platforms.py'),('update_worker.py','update_worker.py'),
+           ('node_update.py','node_update.py'),('worker.py','update_worker.py')]
+    staged={}
+    # Finish source/target checks and backups before replacing an active worker.
+    for name,origin in files:
+        path=source/'deployment'/origin;target=worker/name
+        if path.is_symlink() or not path.is_file() or target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValueError('Unexpected migration worker source or target')
+        staged[name]=path.read_bytes()
+    previous={name:(worker/name).exists() for name,_ in files}
+    for name,existed in previous.items():
+        if existed:shutil.copy2(worker/name,backup/('root-'+name))
+    receipt=backup/'root-worker-presence.json';receipt.write_text(json.dumps(previous));receipt.chmod(0o600)
+    for name,_ in files:
+        target=worker/name;place(target,staged[name],0o644);os.chown(target,0,0)
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--source',type=pathlib.Path,required=True);p.add_argument('--manifest',type=pathlib.Path,required=True);a=p.parse_args()
     if os.geteuid()!=0:raise SystemExit('Run as root')
@@ -83,8 +101,7 @@ echo 'Horus admin access code ready';
         if login.is_file():
             data=json.loads(login.read_text());data['url']=str(data['url']).replace('/lab/','/horus_xc/');place(login,json.dumps(data,indent=2).encode(),0o600)
         worker=pathlib.Path('/usr/local/lib/xcvm-independent-updates')
-        for name,source in [('worker.py','update_worker.py'),('update_worker.py','update_worker.py'),('node_update.py','node_update.py')]:
-            target=worker/name;shutil.copy2(target,backup/('root-'+name));place(target,(a.source/'deployment'/source).read_bytes(),0o644);os.chown(target,0,0)
+        migrate_workers(a.source,worker,backup)
     if not migrated:exchange_root(OLD,NEW)
     from ensure_horus_home import ensure_home
     ensure_home()

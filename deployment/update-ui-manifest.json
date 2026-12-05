@@ -1,6 +1,6 @@
 {
   "panel/src/Cli/Commands/BinariesCommand.php": "f2abfb9e3adcf5df59fd844368068c341d7012f5983815f22ad5518dbeff7810",
-  "panel/src/Cli/Commands/IndependentLbInstall.php": "8c9f5f7884316d2361f9fb7d4616aaf5fdfc65db9ebde3eadb7ae51341fea89d",
+  "panel/src/Cli/Commands/IndependentLbInstall.php": "badb9d201a99ff958f91c86fd69aff74bfa9c3c8c74afc1c438abd027d21ab75",
   "panel/src/Cli/CronJobs/ModuleLicensesCronJob.php": "742fd52eaa30cc4a50ca866cbeecbac590a4906e0104b1e37f09734b5f9130a9",
   "panel/src/Core/Diagnostics/DiagnosticsService.php": "65ff3ef2b53f1d7641e31ab120fca9af51d19bdaf56096a97ebcf473787a00e6",
   "panel/src/Core/Module/ModuleManager.php": "8f39246eac6358337f6a5452a729f54b78ddcd51971fab9a8523b7e8a4597e41",

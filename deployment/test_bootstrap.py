@@ -13,7 +13,7 @@ import unittest
 class BootstrapPreflight(unittest.TestCase):
     def test_package_hooks_cannot_restart_the_running_main_or_node_installer(self):
         source=pathlib.Path(__file__).with_name('setup.sh').read_text()
-        source=source.replace('source /etc/os-release', 'ID=ubuntu; VERSION_ID=22.04')
+        source=source.replace('python3 "$ROOT/deployment/platforms.py" --id >/dev/null', ': # platform preflight isolated by this package-hook test')
         for name in ['horus_xc','xc_vm']:
             source=source.replace('/home/'+name,str(self.root/('absent-'+name)))
         self.script.write_text(source)
@@ -71,6 +71,20 @@ else:print('2: eth0 inet '+ip+'/24 scope global eth0')
         code, output = self.run_bootstrap()
         self.assertEqual(0, code, output)
         self.assertIn('Selected MAIN IPv4: 8.8.4.4', output)
+
+    def test_noble_host_passes_the_same_read_only_fresh_checks(self):
+        (self.root / 'os-release').write_text('ID=ubuntu\nVERSION_ID="24.04"\n')
+        code, output = self.run_bootstrap()
+        self.assertEqual(0, code, output)
+        self.assertIn('PASS: read-only fresh-host checks', output)
+
+    def test_other_distribution_or_unsupported_release_is_refused_before_mutation(self):
+        for release in ['ID=debian\nVERSION_ID="12"\n', 'ID=ubuntu\nVERSION_ID="20.04"\n', 'ID=ubuntu\nVERSION_ID="26.04"\n']:
+            with self.subTest(release=release):
+                (self.root / 'os-release').write_text(release)
+                code, output = self.run_bootstrap()
+                self.assertEqual(1, code, output)
+                self.assertIn('Ubuntu 22.04 or 24.04', output)
 
     def test_existing_panel_paths_databases_and_services_are_refused(self):
         for name in ['/home/horus_xc', '/home/xc_vm', '/opt/horus_xc', '/opt/xcvm-independent-lab', '/home/xui', '/var/lib/mysql/xcvm_lab_main', '/etc/systemd/system/xcvm-independent-agent.service']:

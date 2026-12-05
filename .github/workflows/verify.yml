@@ -3,6 +3,23 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  platform-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 deployment/test_platforms.py
+      - run: python3 deployment/test_runtime_compat.py
+      - run: python3 deployment/test_bootstrap.py
+      - run: bash -n deployment/setup.sh deployment/bootstrap-main-ip.sh
+      - name: Resolve native runtime packages for this host
+        run: |
+          sudo apt-get update -qq
+          read -r -a packages <<< "$(python3 deployment/runtime_compat.py packages --role main)"
+          sudo apt-get install --simulate --no-install-recommends "${packages[@]}"
   full-gui-runtime:
     runs-on: ubuntu-22.04
     steps:

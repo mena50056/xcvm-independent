@@ -17,7 +17,7 @@ def setup(root, state='/var/lib/xcvm-independent-updates', units='/etc/systemd/s
     os.chown(requests, account.pw_uid, account.pw_gid)
     workers.mkdir(mode=0o755, parents=True, exist_ok=True)
     workers.chmod(0o755)
-    for source, target in [('update_worker.py', 'worker.py'), ('update_worker.py', 'update_worker.py'), ('node_update.py', 'node_update.py')]:
+    for source, target in [('update_worker.py', 'worker.py'), ('update_worker.py', 'update_worker.py'), ('node_update.py', 'node_update.py'), ('platforms.py', 'platforms.py')]:
         shutil.copyfile(root / 'deployment' / source, workers / target)
         (workers / target).chmod(0o644)
     installed = json.loads((root / 'installed.json').read_text())

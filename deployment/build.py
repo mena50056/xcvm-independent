@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+from platforms import LEGACY_PLATFORM, SUPPORTED_PLATFORMS
 
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 FORBIDDEN_PARTS = {'private', '.runtime-state', '.test-state', '.tmp', '.git', 'node_modules', '__pycache__', '.cache'}
@@ -132,7 +133,7 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
         target = output / filename
         with release_archive(target) as archive:
             binaries = {name: hashlib.sha256(data).hexdigest() for name, data in runtime.items() if role == 'main' or '/bin/php/' not in name}
-            metadata = {'schema': 2, 'role': role, 'version': version, 'repository': repository, 'platform': 'ubuntu-22.04-amd64', 'experimental': True, 'source_commit': revision, 'source_sha256': source_hash.hexdigest(), 'runtime_sha256': binaries}
+            metadata = {'schema': 2, 'role': role, 'version': version, 'repository': repository, 'platform': LEGACY_PLATFORM, 'supported_platforms': list(SUPPORTED_PLATFORMS), 'experimental': True, 'source_commit': revision, 'source_sha256': source_hash.hexdigest(), 'runtime_sha256': binaries}
             if role == 'main':
                 metadata['node_package'] = node_package
                 if migration is not None:metadata['migration_runtime']=migration
@@ -172,7 +173,7 @@ def build(source, output, php_archive, tools_archive, version, native_agent=None
     if native_manifest.get('sha256') and hashlib.sha256(agent_bytes).hexdigest() != native_manifest['sha256']:
         raise ValueError('Compressed native agent must match native-agent.json')
     (output / 'xc_agent-linux-amd64.gz').write_bytes(agent_bytes)
-    for name in ['install.py', 'fetch_release.py', 'bootstrap-main-ip.sh']:
+    for name in ['install.py', 'fetch_release.py', 'platforms.py', 'bootstrap-main-ip.sh']:
         shutil.copyfile(source / 'deployment' / name, output / name)
     files = sorted(path for path in output.iterdir() if path.is_file() and path.name != 'SHA256SUMS')
     (output / 'SHA256SUMS').write_text(''.join(hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + path.name + '\n' for path in files))

@@ -160,7 +160,7 @@ final class InstallationWizard {
             return ['installation'=>$out];
         }
         $out['notes']=[
-            'تنصيب جديد فقط على Ubuntu 22.04 x86_64؛ البروكسي يدعم أيضًا 24.04. سيُرفض سيرفر مسجل أو تثبيت موجود أو منافذ مشغولة / Fresh Ubuntu 22.04 x86_64 only; proxy also supports 24.04. Existing installations, registered servers and occupied ports are refused.',
+            'تنصيب جديد على Ubuntu 22.04 أو 24.04 x86_64. سيُرفض سيرفر مسجل أو تثبيت موجود أو منافذ مشغولة / Fresh Ubuntu 22.04 or 24.04 x86_64. Existing installations, registered servers and occupied ports are refused.',
             'السيرفر الجديد يُفعّل ضمن البانل أثناء الإعداد والفحص. إذا فشل فحص البروكسي ستتم محاولة تعطيله ويجب مراجعة تأكيد تطبيق الإعداد / New server becomes enabled during setup and verification. A failed proxy check attempts to disable it; review the applied state.',
             'تثبيت الحزم والخدمات وتسجيل السيرفر في البانل؛ لا ترحيل لقنوات أو عملاء ولا تعديل تلقائي لجدار مزود الخدمة / Install packages and services and register the server; no automatic channel/customer migration or provider firewall changes.',
             'البث واللود بالانسر يستخدمان محرك العقد نفسه؛ توزيع القنوات خطوة منفصلة بعد نجاح التنصيب / Streaming and load balancing use the same node engine; channel assignment is a separate action.',

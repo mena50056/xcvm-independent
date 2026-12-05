@@ -55,12 +55,12 @@ final class IndependentLbInstall {
                 return self::updateInstalled($conn,$sftp,$root,$sid,$pdo,$remote,!empty($options['independent-probe']));
             }
             $pdo->prepare('UPDATE servers SET ssh_hostkey_sha1=?,serve_only=1,status=3 WHERE id=?')->execute([InstallCredentials::normalizeHostKey($presented),$sid]);
-            self::run($conn,'test "$(id -u)" = 0; . /etc/os-release; test "$ID:$VERSION_ID:$(uname -m)" = ubuntu:22.04:x86_64; command -v python3 >/dev/null');
+            self::run($conn,'test "$(id -u)" = 0; . /etc/os-release; test "$ID" = ubuntu; ( test "$VERSION_ID" = 22.04 || test "$VERSION_ID" = 24.04 ); test "$(uname -m)" = x86_64; command -v python3 >/dev/null');
             // Refuse before sending an enrollment or modifying packages/services.
             self::run($conn,'for p in /home/horus_xc /home/xc_vm /opt/horus_xc /opt/xcvm-independent-lab /home/xtreamcodes /home/xui /var/lib/mysql/xc_vm /var/lib/mysql/xcvm_lab_main; do test ! -e "$p" && test ! -L "$p" || { echo "Existing panel found: $p"; exit 1; }; done; ! id xcvm_lab >/dev/null 2>&1; test -z "$(ss -H -lnt \'( sport = :80 or sport = :443 or sport = :8080 or sport = :18080 )\')"');
             $remote=trim(self::run($conn,'umask 077; mktemp -d /root/xcvm-node-install.XXXXXXXX')['output']);
             if(!preg_match('~^/root/xcvm-node-install\.[A-Za-z0-9]{8}$~D',$remote))throw new \RuntimeException('Invalid private remote staging directory');
-            foreach(['trusted-node.py','fetch_release.py','install.py','configure.py','native-agent.json'] as $file)self::send($conn,$sftp,$file==='native-agent.json'?($release['agent_manifest']??$root.'/deployment/'.$file):$root.'/deployment/'.$file,$remote.'/'.$file);
+            foreach(array_merge($release['helper_names']??self::installerHelperNames($root),['native-agent.json']) as $file)self::send($conn,$sftp,$file==='native-agent.json'?($release['agent_manifest']??$root.'/deployment/'.$file):$root.'/deployment/'.$file,$remote.'/'.$file);
             self::send($conn,$sftp,$certificate,$remote.'/main.crt');
             $plan=['server_ip'=>$node['server_ip'],'main_ip'=>$main['server_ip'],'main_host'=>$mainHost,'main_port'=>$mainPort,'main_url'=>$mainUrl,'http_port'=>80,'https_port'=>443,'version'=>$release['version'],'main_management'=>self::mainMode($root)];
             if(isset($release['package'])) {
@@ -116,7 +116,7 @@ final class IndependentLbInstall {
     private static function updateInstalled($conn,$sftp,string $root,int $sid,\PDO $pdo,?string &$remote,bool $probe): int {
         $remote=trim(self::run($conn,'umask 077; mktemp -d /root/xcvm-node-install.XXXXXXXX',false)['output']);
         if(!preg_match('~^/root/xcvm-node-install\.[A-Za-z0-9]{8}$~D',$remote))throw new \RuntimeException('Invalid node update staging directory');
-        foreach(['update_worker.py','node_update.py'] as $file)self::send($conn,$sftp,$root.'/deployment/'.$file,$remote.'/'.$file);
+        foreach(['update_worker.py','node_update.py','platforms.py'] as $file)self::send($conn,$sftp,$root.'/deployment/'.$file,$remote.'/'.$file);
         $command='python3 '.escapeshellarg($remote.'/node_update.py');
         $data=json_decode(trim(self::run($conn,$command.' inspect',false)['output']),true,512,JSON_THROW_ON_ERROR);
         $current=(string)($data['version']??'');
@@ -200,10 +200,16 @@ final class IndependentLbInstall {
         foreach([[$package,$sha,'package'],[$agent,$value['agent_sha256']??'','agent_manifest']] as [$path,$digest,$field]){
             if(($value[$field]??'')!==$path||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest)||is_link($path)||!is_file($path)||fileowner($path)!==0||(fileperms($path)&0022)!==0||!is_readable($path)||!hash_equals($digest,hash_file('sha256',$path)))throw new \RuntimeException('Updated installer checksum mismatch');
         }
-        $helpers=$value['helpers']??[];$names=['trusted-node.py','fetch_release.py','install.py','configure.py'];
-        if(!is_array($helpers)||count($helpers)!==count($names))throw new \RuntimeException('Updated installer helper mismatch');
+        $helpers=$value['helpers']??[];$legacy=['trusted-node.py','fetch_release.py','install.py','configure.py'];$names=is_array($helpers)&&array_key_exists('platforms.py',$helpers)?array_merge($legacy,['platforms.py']):$legacy;
+        if(!is_array($helpers)||count($helpers)!==count($names)||array_diff(array_keys($helpers),$names)||(!isset($helpers['platforms.py'])&&in_array('platforms.py',self::installerHelperNames($root),true)))throw new \RuntimeException('Updated installer helper mismatch');
         foreach($names as $name){$path=$root.'/deployment/'.$name;if(!isset($helpers[$name])||!is_string($helpers[$name])||!is_file($path)||is_link($path)||!is_readable($path)||fileowner($path)!==0||(fileperms($path)&0022)!==0||!hash_equals($helpers[$name],hash_file('sha256',$path)))throw new \RuntimeException('Updated installer helper mismatch');}
-        return ['version'=>$version,'package'=>$package,'sha256'=>$sha,'agent_manifest'=>$agent];
+        return ['version'=>$version,'package'=>$package,'sha256'=>$sha,'agent_manifest'=>$agent,'helper_names'=>$names];
+    }
+
+    private static function installerHelperNames(string $root): array {
+        $names=['trusted-node.py','fetch_release.py','install.py','configure.py'];$needsPlatform=false;
+        foreach($names as $name){$path=$root.'/deployment/'.$name;if(!is_file($path)||is_link($path)||!is_readable($path))throw new \RuntimeException('Updated installer helper mismatch');$source=(string)file_get_contents($path);if(preg_match('~^\s*(?:from\s+platforms\s+import|import\s+(?:[A-Za-z0-9_.]+\s*,\s*)*platforms(?:\s|,|$))~m',$source))$needsPlatform=true;}
+        if($needsPlatform)$names[]='platforms.py';return $names;
     }
 
     public static function issueEnrollment(int $sid,array $keys,array $main,string $mainUrl): array {

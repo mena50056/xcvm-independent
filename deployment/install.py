@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 from fetch_release import fetch_release
+from platforms import host as host_platform, require_release
 
 ROOT = pathlib.Path('/opt/horus_xc')
 MIGRATION_ABI='no-debug-non-zts-20230831'
@@ -45,9 +46,7 @@ def check_fresh_host(root=ROOT, role='main', address=None):
     """Read-only host checks, shared by CLI and authenticated LB installation."""
     if os.geteuid() != 0:
         raise ValueError('Run as root on a fresh server')
-    release = dict(line.split('=', 1) for line in pathlib.Path('/etc/os-release').read_text().splitlines() if '=' in line)
-    if release.get('ID', '').strip('"') != 'ubuntu' or release.get('VERSION_ID', '').strip('"') != '22.04' or os.uname().machine != 'x86_64':
-        raise ValueError('Ubuntu 22.04 amd64 is required')
+    host_platform()
     markers = [root, '/home/horus_xc', '/home/xc_vm', '/opt/xcvm-independent-lab', '/home/xtreamcodes', '/home/xui', '/opt/xui', '/home/streamcreed', '/var/lib/mysql/xc_vm', '/var/lib/mysql/xcvm_lab_main', '/var/lib/mysql/xcvm_lab_migrate', '/var/lib/mysql/xtream_iptvpro', '/var/lib/mysql/xui', '/etc/systemd/system/xcvm-independent-lab.service', '/etc/systemd/system/xcvm-independent-agent.service', '/etc/systemd/system/xc_vm.service', '/etc/systemd/system/xui.service', '/etc/init.d/xc_vm', '/etc/init.d/xtreamcodes']
     for name in markers:
         path = pathlib.Path(name)
@@ -190,6 +189,7 @@ def main():
             metadata = json.load(archive.extractfile('release.json'))
             if metadata['role'] != a.role or metadata['version'] != a.tag or metadata['repository'] != a.repository:
                 raise ValueError('Release metadata mismatch')
+            require_release(metadata)
             validate_runtime(archive, metadata)
             if metadata.get('management_profile')=='hosted-full':
                 from ui_mode import ui_origin

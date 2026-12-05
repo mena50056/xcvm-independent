@@ -19,17 +19,19 @@ import update_worker as worker
 def installer_checks(base,root,state,account):
     deployment=root/'deployment';deployment.mkdir(mode=0o755);deployment.chmod(0o755)
     for name in worker.INSTALLER_HELPERS:
-        path=deployment/name;path.write_bytes(('trusted helper '+name).encode());path.chmod(0o644)
+        path=deployment/name;path.write_bytes(('# trusted helper '+name+'\n').encode());path.chmod(0o644)
     (deployment/'repository.json').write_text(json.dumps({'repository':worker.REPOSITORY,'release':'v0.1.0-lab.4'}))
     key=root/'.runtime-state/main/master.key';key.parent.mkdir(parents=True)
     key.parent.chmod(0o755);key.parent.parent.chmod(0o755)
     identity=b'isolated MAIN identity for installer tests';key.write_bytes(identity);key.chmod(0o600);os.chown(key,account.pw_uid,account.pw_gid)
     stage=base/'installer-stage';stage.mkdir()
-    def bundle(tag,extra=None):
+    def bundle(tag,extra=None,platform_list=None,include_platform=True):
         binary=b'\x7fELF\x02'+bytes(13)+b'\x3e\x00'+bytes(12)
         entries={name:binary for name in worker.NODE_BINARIES}
         entries.update({'deployment/'+name:(deployment/name).read_bytes() for name in worker.INSTALLER_HELPERS})
         metadata={'role':'node','platform':'ubuntu-22.04-amd64','repository':worker.REPOSITORY,'version':tag,'source_commit':'a'*40,'source_sha256':'b'*64,'runtime_sha256':{name:hashlib.sha256(binary).hexdigest() for name in worker.NODE_BINARIES}}
+        if platform_list is not None:metadata['supported_platforms']=platform_list
+        if not include_platform:entries.pop('deployment/platforms.py',None)
         agent={'repository':worker.REPOSITORY,'tag':tag,'asset':'xc_agent-linux-amd64.gz','sha256':'c'*64,'binary_sha256':hashlib.sha256(binary).hexdigest()}
         entries['release.json']=json.dumps(metadata).encode();entries['deployment/native-agent.json']=json.dumps(agent).encode()
         if extra:entries.update(extra)
@@ -48,6 +50,26 @@ def installer_checks(base,root,state,account):
     php='require '+json.dumps(str(public))+r'; echo json_encode(\XcVm\Cli\Commands\IndependentLbInstall::releasePlan('+json.dumps(str(root))+','+json.dumps(str(state))+'));'
     def plan():return subprocess.run(['runuser','-u','xcvm_lab','--',shutil.which('php'),'-n','-r',php],capture_output=True,text=True)
     result=plan();assert result.returncode==0,result.stderr;assert json.loads(result.stdout)['version']=='v0.1.0-lab.5'
+    assert set(json.loads(result.stdout)['helper_names'])==worker.LEGACY_INSTALLER_HELPERS
+    # New explicit platform support requires and transfers the fifth helper.
+    modern,modern_metadata=bundle('v0.1.0-lab.5',platform_list=['ubuntu-22.04-amd64','ubuntu-24.04-amd64'])
+    modern_manifest={**modern_metadata,'node_installer':{'asset':worker.NODE_ASSET,'sha256':hashlib.sha256(modern).hexdigest()}}
+    with patch.object(worker,'ROOT',root),patch.object(worker,'STATE',state),patch.object(worker,'get',return_value=modern):
+        upgraded=worker.prepare_installer({'assets':{worker.NODE_ASSET:'installer'}},modern_manifest,stage)
+        assert set(upgraded['helpers'])==worker.INSTALLER_HELPERS
+        worker.publish_installer(upgraded)
+    assert plan().returncode==0 and set(json.loads(plan().stdout)['helper_names'])==worker.INSTALLER_HELPERS
+    worker.atomic(marker,old_marker)
+    missing,missing_metadata=bundle('v0.1.0-lab.5',platform_list=['ubuntu-22.04-amd64','ubuntu-24.04-amd64'],include_platform=False)
+    with patch.object(worker,'ROOT',root),patch.object(worker,'STATE',state),patch.object(worker,'get',return_value=missing):
+        try:worker.prepare_installer({'assets':{worker.NODE_ASSET:'installer'}},{**missing_metadata,'node_installer':{'asset':worker.NODE_ASSET,'sha256':hashlib.sha256(missing).hexdigest()}},stage)
+        except ValueError as error:assert 'platform installer helper' in str(error)
+        else:raise AssertionError('New multi-platform installer accepted without its platform helper')
+    # A legacy marker cannot omit a dependency introduced by installed helpers.
+    installer=deployment/'install.py';previous=installer.read_bytes();installer.write_bytes(b'from platforms import host\n')
+    legacy_marker=json.loads(old_marker);legacy_marker['helpers']['install.py']=hashlib.sha256(installer.read_bytes()).hexdigest();worker.atomic(marker,json.dumps(legacy_marker).encode())
+    assert plan().returncode!=0
+    installer.write_bytes(previous);worker.atomic(marker,old_marker)
     key.write_bytes(b'a different fresh MAIN identity');result=plan();assert result.returncode==0 and json.loads(result.stdout)=={'version':'v0.1.0-lab.4'};key.write_bytes(identity)
     path=pathlib.Path(json.loads(old_marker)['agent_manifest']);original=path.read_bytes();path.write_bytes(b'changed')
     assert plan().returncode!=0;path.write_bytes(original)

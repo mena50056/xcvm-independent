@@ -41,9 +41,11 @@ def main():
     shutil.copyfile(SOURCE / 'deployment/node_update.py', worker / 'node_update.py')
     (worker / 'update_worker.py').chmod(0o644)
     (worker / 'node_update.py').chmod(0o644)
+    shutil.copyfile(SOURCE / 'deployment/platforms.py', worker / 'platforms.py')
+    (worker / 'platforms.py').chmod(0o644)
     from update_worker import panel_user, atomic, target_path, isolate_vendor
     isolate_vendor()
-    for name in ['deployment/update_worker.py', 'deployment/node_update.py']:
+    for name in ['deployment/update_worker.py', 'deployment/node_update.py', 'deployment/platforms.py']:
         data = (SOURCE / name).read_bytes()
         with panel_user():
             atomic(target_path(name), data)

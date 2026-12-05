@@ -31,7 +31,7 @@ class FreshRelease(unittest.TestCase):
             root = pathlib.Path(temporary); source = root / 'source'; (source / 'deployment').mkdir(parents=True)
             (source / 'deployment/repository.json').write_text(json.dumps({'repository': 'mena50056/xcvm-independent'}))
             (source / 'deployment/native-agent.json').write_text(json.dumps({'binary_sha256': hashlib.sha256(b'agent').hexdigest()}))
-            for name in ['install.py', 'fetch_release.py', 'bootstrap-main-ip.sh']:
+            for name in ['install.py', 'fetch_release.py', 'platforms.py', 'bootstrap-main-ip.sh']:
                 (source / 'deployment' / name).write_text('fixture')
             php = root / 'php.tar.gz'; tools = root / 'tools.tar.gz'
             files = {'bin/php/bin/php': b'php'}
@@ -46,6 +46,8 @@ class FreshRelease(unittest.TestCase):
             with tarfile.open(main) as package:
                 validate_archive(package)
                 metadata = json.load(package.extractfile('release.json'))
+                self.assertEqual(metadata['platform'], 'ubuntu-22.04-amd64')
+                self.assertEqual(metadata['supported_platforms'], ['ubuntu-22.04-amd64', 'ubuntu-24.04-amd64'])
                 validate_runtime(package, metadata)
                 embedded = package.extractfile(metadata['node_package']['path']).read()
                 self.assertEqual(hashlib.sha256(embedded).hexdigest(), metadata['node_package']['sha256'])
@@ -53,6 +55,7 @@ class FreshRelease(unittest.TestCase):
                     node_metadata = json.load(node.extractfile('release.json'))
                     self.assertEqual(node_metadata['version'], metadata['version'])
                     self.assertEqual(node_metadata['role'], 'node')
+                    self.assertEqual(node_metadata['supported_platforms'], metadata['supported_platforms'])
                     self.assertFalse(any('/bin/php/' in name for name in node.getnames()))
                     validate_runtime(node, node_metadata)
             self.assertEqual(local_package(main, output / 'SHA256SUMS'), main)

@@ -5,6 +5,7 @@ An optional verified LB image is retained for future installs, never executed he
 Only published update assets in the fixed public repository are accepted.
 """
 import contextlib
+import ast
 import hashlib
 import json
 import os
@@ -17,6 +18,8 @@ import tempfile
 import time
 import sys
 import urllib.request
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from platforms import release_platforms
 
 ROOT = (pathlib.Path('/opt/horus_xc') if pathlib.Path('/opt/horus_xc').is_dir() else pathlib.Path('/opt/xcvm-independent-lab'))
 STATE = pathlib.Path('/var/lib/xcvm-independent-updates')
@@ -27,7 +30,8 @@ PAYLOAD = 'xcvm-independent-update.tar.gz'
 MAX_PACKAGE = 100 * 1024 * 1024
 NODE_ASSET = 'xcvm-independent-node-linux-amd64.tar.gz'
 NODE_BINARIES = {'panel/src/bin/xc_agent/xc_agent', 'panel/src/bin/xc_fanout/xc_fanout'}
-INSTALLER_HELPERS = {'trusted-node.py', 'fetch_release.py', 'install.py', 'configure.py'}
+LEGACY_INSTALLER_HELPERS = {'trusted-node.py', 'fetch_release.py', 'install.py', 'configure.py'}
+INSTALLER_HELPERS = LEGACY_INSTALLER_HELPERS | {'platforms.py'}
 GUI_PREFIXES = ('panel/src/Public/Views/admin/', 'panel/src/Public/Controllers/Admin/',
                 'panel/src/Public/Views/reseller/', 'panel/src/Public/Controllers/Reseller/',
                 'panel/src/Public/Views/layouts/admin/', 'panel/src/Public/Views/layouts/reseller/')
@@ -195,6 +199,26 @@ def validate_manifest(data, tag, current):
     return files
 
 
+def installer_helpers(metadata, sources):
+    """Old 22.04-only images keep their reviewed four-helper contract."""
+    release_platforms(metadata)
+    needs_platforms = 'supported_platforms' in metadata
+    for name in LEGACY_INSTALLER_HELPERS:
+        source=sources.get(name)
+        if not isinstance(source,bytes) or not source or len(source)>2*1024*1024:
+            raise ValueError('Required trusted installer helper is missing')
+        try:tree=ast.parse(source,filename=name)
+        except (SyntaxError,ValueError):raise ValueError('Invalid trusted installer helper') from None
+        needs_platforms = needs_platforms or any(
+            isinstance(node,ast.ImportFrom) and node.module=='platforms'
+            or isinstance(node,ast.Import) and any(alias.name=='platforms' for alias in node.names)
+            for node in ast.walk(tree))
+    selected=INSTALLER_HELPERS if needs_platforms else LEGACY_INSTALLER_HELPERS
+    if any(name not in sources for name in selected):
+        raise ValueError('Required trusted platform installer helper is missing')
+    return selected
+
+
 def prepare_installer(candidate, manifest, stage):
     spec=manifest.get('node_installer')
     if spec is None:
@@ -205,7 +229,7 @@ def prepare_installer(candidate, manifest, stage):
     path.write_bytes(get(candidate['assets'][NODE_ASSET],64*1024*1024,True))
     if hashlib.sha256(path.read_bytes()).hexdigest()!=spec['sha256']:
         raise ValueError('Node installer checksum mismatch')
-    hashes={}; documents={};total=0
+    hashes={}; documents={};sources={};total=0
     with tarfile.open(path,'r|gz') as archive:
         for member in archive:
             name=member.name;p=pathlib.PurePosixPath(name);total+=member.size
@@ -218,13 +242,17 @@ def prepare_installer(candidate, manifest, stage):
                 if first and name in NODE_BINARIES and (chunk[:5]!=b'\x7fELF\x02' or chunk[18:20]!=b'\x3e\x00'):
                     raise ValueError('Linux amd64 node executable required')
                 first=False;checksum.update(chunk)
-                if name in ('release.json','deployment/native-agent.json'):
+                if name in ('release.json','deployment/native-agent.json') or name in {'deployment/'+helper for helper in INSTALLER_HELPERS}:
                     data.extend(chunk)
-                    if len(data)>32768:raise ValueError('Oversized installer metadata')
+                    limit=2*1024*1024 if name in {'deployment/'+helper for helper in INSTALLER_HELPERS} else 32768
+                    if len(data)>limit:raise ValueError('Oversized installer metadata or helper')
             hashes[name]=checksum.hexdigest()
-            if data:documents[name]=json.loads(data)
+            if name in ('release.json','deployment/native-agent.json'):documents[name]=json.loads(data)
+            elif name in {'deployment/'+helper for helper in INSTALLER_HELPERS}:sources[name.removeprefix('deployment/')]=bytes(data)
     metadata=documents.get('release.json',{});agent=documents.get('deployment/native-agent.json',{})
-    if metadata.get('role')!='node' or metadata.get('platform')!='ubuntu-22.04-amd64' or any(metadata.get(key)!=manifest.get(key) for key in ('repository','version','source_commit','source_sha256')):
+    try:release_platforms(metadata)
+    except ValueError:raise ValueError('Node installer release mismatch') from None
+    if metadata.get('role')!='node' or any(metadata.get(key)!=manifest.get(key) for key in ('repository','version','source_commit','source_sha256')):
         raise ValueError('Node installer release mismatch')
     runtime=metadata.get('runtime_sha256',{})
     if set(runtime)!=NODE_BINARIES or any(hashes.get(name)!=value for name,value in runtime.items()):
@@ -232,7 +260,7 @@ def prepare_installer(candidate, manifest, stage):
     if agent.get('repository')!=REPOSITORY or agent.get('asset')!='xc_agent-linux-amd64.gz' or not re.fullmatch('[a-f0-9]{64}',agent.get('sha256','')) or agent.get('tag')!=manifest['version'] or agent.get('binary_sha256')!=runtime['panel/src/bin/xc_agent/xc_agent']:
         raise ValueError('Node installer agent pin mismatch')
     helpers={}
-    for name in INSTALLER_HELPERS:
+    for name in installer_helpers(metadata,sources):
         installed=ROOT/'deployment'/name
         if not installed.is_file() or installed.is_symlink() or installed.stat().st_uid!=0 or installed.stat().st_mode&0o022 or hashes.get('deployment/'+name)!=hashlib.sha256(installed.read_bytes()).hexdigest():
             raise ValueError('Update the trusted installer helpers before this release')

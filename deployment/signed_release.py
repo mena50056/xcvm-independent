@@ -5,6 +5,7 @@ advances the consumer's monotonic sequence. Consumers retain that high-water
 mark outside rollback checkpoints and serialize all maintenance jobs.
 """
 import base64
+import ast
 import hashlib
 import json
 import os
@@ -34,9 +35,9 @@ ARTIFACTS = {
 BOOTSTRAP_FILES = frozenset({
     'deployment/update_worker.py', 'deployment/worker.py', 'deployment/node_update.py',
     'deployment/configure.py', 'deployment/trusted-node.py', 'deployment/fetch_release.py',
-    'deployment/install.py', 'deployment/maintenance_runtime.py', 'deployment/signed_release.py',
+    'deployment/install.py', 'deployment/platforms.py', 'deployment/maintenance_runtime.py', 'deployment/signed_release.py',
 })
-BOOTSTRAP_REQUIRED = BOOTSTRAP_FILES - {'deployment/worker.py'}
+BOOTSTRAP_REQUIRED = BOOTSTRAP_FILES - {'deployment/worker.py', 'deployment/platforms.py'}
 _HEX64 = re.compile(r'[a-f0-9]{64}\Z')
 _VERSION = re.compile(r'v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})(?:-lab\.(0|[1-9][0-9]{0,8}))?\Z')
 
@@ -250,6 +251,7 @@ def validate_bootstrap(path):
     if path.stat().st_size > ARTIFACTS['bootstrap'][1]:
         raise ValueError('Bootstrap archive exceeds limit')
     seen = {}
+    needs_platforms = False
     total = 0
     with tarfile.open(path, 'r|gz') as archive:
         for member in archive:
@@ -257,16 +259,26 @@ def validate_bootstrap(path):
             if member.name not in BOOTSTRAP_FILES or member.name in seen or not member.isfile() or member.size < 1 or member.size > 2 * 1024 * 1024 or total > 8 * 1024 * 1024 or member.mode & 0o022 or member.uid != 0 or member.gid != 0 or member.pax_headers:
                 raise ValueError('Unexpected or unsafe bootstrap archive member')
             checksum = hashlib.sha256()
+            content = bytearray()
             count = 0
             stream = archive.extractfile(member)
             while chunk := stream.read(1024 * 1024):
                 checksum.update(chunk)
+                content.extend(chunk)
                 count += len(chunk)
             if count != member.size:
                 raise ValueError('Incomplete bootstrap archive member')
             seen[member.name] = checksum.hexdigest()
+            try:tree=ast.parse(bytes(content),filename=member.name)
+            except (SyntaxError,ValueError):raise ValueError('Bootstrap helper is not valid Python') from None
+            needs_platforms = needs_platforms or any(
+                isinstance(node,ast.ImportFrom) and node.module=='platforms'
+                or isinstance(node,ast.Import) and any(alias.name=='platforms' for alias in node.names)
+                for node in ast.walk(tree))
     if not BOOTSTRAP_REQUIRED <= set(seen):
         raise ValueError('Required trusted bootstrap helper is missing')
+    if needs_platforms and 'deployment/platforms.py' not in seen:
+        raise ValueError('Required trusted platform bootstrap helper is missing')
     if 'deployment/worker.py' in seen and seen['deployment/worker.py'] != seen['deployment/update_worker.py']:
         raise ValueError('Bootstrap worker alias does not match the reviewed updater')
     return seen

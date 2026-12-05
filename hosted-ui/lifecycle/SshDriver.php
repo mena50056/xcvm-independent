@@ -40,7 +40,7 @@ final class SshDriver implements Driver {
     private function work(array $job): string {return '/root/horus-bootstrap/'.Types::id($job['id']);}
     private function script($connection,array $job): string {
         $remote=$this->work($job);$this->run($connection,'umask 077; install -d -m 700 /root/horus-bootstrap '.escapeshellarg($remote));
-        $source=$this->config['app_root'].'/deployment/lifecycle_remote.py';$this->send($connection,$source,$remote.'/remote.py',hash_file('sha256',$source));return $remote;
+        foreach(['lifecycle_remote.py'=>'remote.py','platforms.py'=>'platforms.py'] as $name=>$target){$source=$this->config['app_root'].'/deployment/'.$name;$this->send($connection,$source,$remote.'/'.$target,hash_file('sha256',$source));}return $remote;
     }
     public function fingerprint(array $target): string {$connection=$this->connection($target);try{return $this->key($connection);}finally{$this->close($connection);}}
     public function inspect(array $job,string $password): array {

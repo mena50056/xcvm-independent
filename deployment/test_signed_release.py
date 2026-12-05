@@ -208,7 +208,7 @@ class SignatureTests(unittest.TestCase):
     def test_builder_signs_realistic_large_MAIN_component_without_widening_envelope(self):
         import build_suite
         source=self.root/'source';source.mkdir();suite=self.root/'verified-suite';suite.mkdir();output=self.root/'signed-output'
-        for name in signed.BOOTSTRAP_REQUIRED:
+        for name in signed.BOOTSTRAP_FILES-{'deployment/worker.py'}:
             p=source/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'# reviewed synthetic helper\n')
         identity={key:self.document[key] for key in ['repository','version','source_commit','source_sha256']}
         (suite/build_suite.MANIFEST).write_text(json.dumps({'schema':1,**identity}))
@@ -289,9 +289,20 @@ class BootstrapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'alias'):
             signed.validate_bootstrap(self.archive(lambda r: [(n, b'other' if n=='deployment/worker.py' else b'reviewed', t, m, u) for n,c,t,m,u in r]))
 
+    def test_legacy_bootstrap_without_platform_dependency_stays_valid(self):
+        result=signed.validate_bootstrap(self.archive(lambda r: [v for v in r if v[0]!='deployment/platforms.py']))
+        self.assertEqual(set(result),signed.BOOTSTRAP_FILES-{'deployment/platforms.py'})
+
+    def test_imported_platform_helper_cannot_be_omitted_from_new_bootstrap(self):
+        def importing(records):
+            return [(n,b'from platforms import release_platforms\n' if n in ['deployment/update_worker.py','deployment/worker.py'] else c,t,m,u)
+                    for n,c,t,m,u in records if n!='deployment/platforms.py']
+        with self.assertRaisesRegex(ValueError,'platform bootstrap helper is missing'):
+            signed.validate_bootstrap(self.archive(importing))
+
     def test_builder_only_packages_the_fixed_reviewed_helpers(self):
         source = self.root/'source'
-        for name in signed.BOOTSTRAP_REQUIRED:
+        for name in signed.BOOTSTRAP_FILES-{'deployment/worker.py'}:
             p = source/name
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(b'# reviewed module\n')

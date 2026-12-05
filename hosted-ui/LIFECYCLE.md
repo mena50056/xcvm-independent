@@ -22,7 +22,9 @@ databases, change public viewing URLs or reimage the VPS operating system.
    fingerprint before the password is sent to that server. A changed identity
    displays its previous pin and requires a new explicit customer approval before
    any password authentication. Host authentication then precedes OS and installation
-   checks. The supported fresh platform remains Ubuntu 22.04 amd64.
+   checks. Fresh MAIN supports Ubuntu 22.04 and 24.04 amd64 when the matching
+   catalog image explicitly declares that host in `supported_platforms`. Older
+   22.04-only images remain restricted to 22.04.
 3. The customer reviews the plan and confirms it using their panel password.
    Reinstall requires `RESET <IP>` and is restricted to the panel's current MAIN.
 4. The worker transfers a verified private MAIN image, checks its SHA256 remotely,

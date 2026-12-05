@@ -22,7 +22,7 @@ import signed_release as signed
 import maintenance_runtime as runtime
 from maintenance_runtime import configuration
 
-KERNEL = ('update_worker.py', 'node_update.py', 'maintenance_runtime.py', 'signed_release.py')
+KERNEL = ('update_worker.py', 'node_update.py', 'platforms.py', 'maintenance_runtime.py', 'signed_release.py')
 WORKERS = pathlib.Path('/usr/local/lib/xcvm-independent-updates')
 DEFAULT_UPDATE_STATE = pathlib.Path('/var/lib/xcvm-independent-updates')
 PANEL = re.compile(r'[A-Z][A-Z0-9_]{0,23}\Z')
@@ -297,7 +297,7 @@ def preflight(proposed, output):
             for name in KERNEL:
                 writes.append((config['root'] / 'deployment' / name, kernel[name], 0o644))
             if value['role'] == 'main':
-                for name in ['update_worker.py', 'node_update.py', 'signed_release.py']:
+                for name in ['update_worker.py', 'node_update.py', 'platforms.py', 'signed_release.py']:
                     writes.append((WORKERS / name, kernel[name], 0o644))
                 writes.append((WORKERS / 'worker.py', kernel['update_worker.py'], 0o644))
             marker = config['update_state'] / 'signed-mode.json'

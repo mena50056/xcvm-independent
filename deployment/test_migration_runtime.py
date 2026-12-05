@@ -47,7 +47,7 @@ class MigrationRuntime(unittest.TestCase):
         with self.assertRaises(ValueError):ini_lines(install,metadata)
     def test_fresh_main_embeds_matching_credential_free_node(self):
         source=self.root/'source';(source/'deployment').mkdir(parents=True);(source/'deployment/repository.json').write_text(json.dumps({'repository':'owner/repo','release':'v13'}));(source/'deployment/native-agent.json').write_text(json.dumps({'binary_sha256':sha(b'agent')}))
-        for name in ['install.py','fetch_release.py','bootstrap-main-ip.sh']:(source/'deployment'/name).write_text('fixture')
+        for name in ['install.py','fetch_release.py','platforms.py','bootstrap-main-ip.sh']:(source/'deployment'/name).write_text('fixture')
         p=source/SERVICE;p.parent.mkdir(parents=True);p.write_text('service')
         php=self.root/'php.tgz';tools=self.root/'tools.tgz';archive(php,{'bin/php/bin/php':self.php,**{'bin/php/lib/php/extensions/'+ABI+'/'+name:name.encode() for name in ['igbinary.so','redis.so','ssh2.so','maxminddb.so','opcache.so']}});archive(tools,{'bin/xc_agent/xc_agent':b'agent','bin/xc_fanout/xc_fanout':b'fanout'})
         with self.assertRaisesRegex(ValueError,'verified migration runtime bundle'):build.build(source,self.root/'missing',php,tools,'v13')

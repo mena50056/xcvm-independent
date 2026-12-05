@@ -68,7 +68,7 @@ final class InstallationRunner {
             $key=(string)ssh2_fingerprint($conn,SSH2_FINGERPRINT_SHA1|SSH2_FINGERPRINT_HEX);
             if(InstallCredentials::checkHostKey($key,$d['fingerprint'],null)!==null)throw new \RuntimeException('ssh_fingerprint');
             if(!@ssh2_auth_password($conn,'root',$password))throw new \RuntimeException('ssh_authentication');
-            $os=$d['kind']==='proxy'?'test "$VERSION_ID" = 22.04 || test "$VERSION_ID" = 24.04':'test "$VERSION_ID" = 22.04';
+            $os='test "$VERSION_ID" = 22.04 || test "$VERSION_ID" = 24.04';
             $ports=array_values(array_unique(array_merge([80,443,8080,18080],(array)($d['http_ports']??[]),(array)($d['https_ports']??[]))));
             foreach($ports as $port)if(!is_int($port)||$port<1||$port>65535)throw new \RuntimeException('installer_failed');
             $filter='( '.implode(' or ',array_map(static fn($port)=>'sport = :'.$port,$ports)).' )';
