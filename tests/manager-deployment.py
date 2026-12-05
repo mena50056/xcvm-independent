@@ -1,4 +1,6 @@
-import importlib.util,json,pathlib,re,sys,unittest
+import importlib.util,json,pathlib,re,sqlite3,subprocess,sys,tempfile,unittest
+from unittest import mock
+from types import SimpleNamespace
 ROOT=pathlib.Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'deployment'))
 import setup_manager,manager_pool
 
@@ -33,5 +35,64 @@ class ManagerDeployment(unittest.TestCase):
         for key in re.findall(r"\bt\('([a-zA-Z][a-zA-Z0-9]+)'",(root/'control.js').read_text()):self.assertIn(key,expected)
     def test_pool_driver_cannot_restart_customer_media(self):
         source=(ROOT/'deployment/manager_pool.py').read_text();self.assertIn("['systemctl','reload','horus-ui-fpm']",source);self.assertIn("['systemctl','reload','nginx']",source);self.assertNotIn("'restart'",source);self.assertNotIn('/opt/horus_xc',source);self.assertNotIn('ollama',source)
+
+class FirstPoolActivation(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.temp.name)
+        self.pools=self.root/'pools';self.pools.mkdir();(self.pools/'CLIENT1.conf').write_text('owned fixture')
+        self.config={k:str(self.root/k) for k in ['registry','state']}
+        for p in self.config.values():pathlib.Path(p).mkdir()
+        self.registry=pathlib.Path(self.config['registry'])/'registry.sqlite';self.jobs=pathlib.Path(self.config['state'])/'jobs.sqlite'
+        with sqlite3.connect(self.registry) as db:db.execute('CREATE TABLE panels(id TEXT)');db.execute('INSERT INTO panels VALUES (?)',('CLIENT1',))
+        with sqlite3.connect(self.jobs) as db:db.execute('CREATE TABLE jobs(state TEXT,document TEXT)')
+        self.job={'operation':'create','state':'running','phase':'publishing','registry_applied':True,'panel':'CLIENT1'}
+        self.write_job(self.job)
+        self.pool_patch=mock.patch.object(manager_pool,'POOL_DIRECTORY',self.pools);self.pool_patch.start()
+        self.calls=[];self.active=False
+        self.properties={'LoadState':'loaded','ActiveState':'inactive','SubState':'dead','Result':'success','ExecMainStartTimestampMonotonic':'0'}
+    def tearDown(self):self.pool_patch.stop();self.temp.cleanup()
+    def write_job(self,job,state=None,append=False):
+        with sqlite3.connect(self.jobs) as db:
+            if not append:db.execute('DELETE FROM jobs')
+            db.execute('INSERT INTO jobs VALUES (?,?)',(state or job.get('state','running'),json.dumps(job)))
+    def run_command(self,args,**kwargs):
+        self.calls.append(args)
+        if args[:2]==['systemctl','is-active']:return SimpleNamespace(returncode=0 if self.active else 3)
+        if args[:2]==['systemctl','show']:return SimpleNamespace(returncode=0,stdout='\n'.join(k+'='+v for k,v in self.properties.items()))
+        return SimpleNamespace(returncode=0)
+    def activate(self):
+        with mock.patch.object(manager_pool.subprocess,'run',side_effect=self.run_command):manager_pool.activate_fpm(self.config,'CLIENT1')
+    def reject_without_start(self):
+        with self.assertRaisesRegex(ValueError,'GUI_FPM_INACTIVE_REQUIRES_ATTENTION'):self.activate()
+        self.assertFalse(any(c[1] in ['enable','start','reload'] for c in self.calls))
+    def test_first_committed_creation_starts_and_enables_only_new_gui_service(self):
+        before=[p.read_bytes() for p in [self.registry,self.jobs]];self.activate()
+        self.assertEqual([c[:2] for c in self.calls],[['systemctl','is-active'],['systemctl','daemon-reload'],['systemctl','show'],['systemctl','enable']])
+        self.assertEqual(self.calls[-1],['systemctl','enable','--now','horus-ui-fpm'])
+        self.assertEqual(before,[p.read_bytes() for p in [self.registry,self.jobs]],'startup eligibility is read-only')
+    def test_existing_active_service_is_gracefully_reloaded_without_bootstrap(self):
+        self.active=True;self.jobs.unlink();self.activate()
+        self.assertEqual(self.calls,[['systemctl','is-active','--quiet','horus-ui-fpm'],['systemctl','reload','horus-ui-fpm']])
+    def test_failed_previously_started_and_unknown_service_states_are_not_repaired(self):
+        for changes in [{'ActiveState':'failed','SubState':'failed','Result':'exit-code'},{'ExecMainStartTimestampMonotonic':'1234'},{'LoadState':'not-found'},{'ActiveState':'activating','SubState':'start'}]:
+            with self.subTest(changes=changes):
+                old=dict(self.properties);self.properties.update(changes);self.calls=[];self.reject_without_start();self.properties=old
+        self.properties.pop('ExecMainStartTimestampMonotonic');self.calls=[];self.reject_without_start()
+    def test_another_pool_or_customer_blocks_implicit_start(self):
+        (self.pools/'OTHER.conf').write_text('existing pool');self.reject_without_start();(self.pools/'OTHER.conf').unlink();self.calls=[]
+        with sqlite3.connect(self.registry) as db:db.execute('INSERT INTO panels VALUES (?)',('OTHER',))
+        self.reject_without_start();self.assertEqual(len(self.calls),1)
+    def test_stopped_existing_sole_customer_is_not_mistaken_for_first_start(self):
+        self.job.update(state='succeeded',phase='succeeded');self.write_job(self.job);self.reject_without_start();self.assertEqual(len(self.calls),1)
+    def test_only_current_committed_target_creation_may_bootstrap(self):
+        for changes in [{'panel':'OTHER'},{'registry_applied':False},{'phase':'preparing'},{'state':'needs_attention'},{'operation':'retry'}]:
+            with self.subTest(changes=changes):self.write_job(self.job|changes);self.calls=[];self.reject_without_start()
+        self.write_job(self.job,state='needs_attention');self.calls=[];self.reject_without_start()
+        self.write_job(self.job);self.write_job(self.job|{'panel':'OLD','state':'succeeded'},append=True);self.calls=[];self.reject_without_start()
+    def test_uncommitted_failed_attempt_does_not_block_first_committed_creation(self):
+        self.write_job({'operation':'create','registry_applied':False,'state':'failed','panel':'BAD'},append=True);self.activate();self.assertEqual(self.calls[-1],['systemctl','enable','--now','horus-ui-fpm'])
+    def test_missing_or_corrupt_private_history_fails_closed(self):
+        self.jobs.unlink();self.reject_without_start();self.assertFalse(self.jobs.exists())
+        self.jobs.write_text('not a SQLite database');self.calls=[];self.reject_without_start()
 
 if __name__=='__main__':unittest.main()
