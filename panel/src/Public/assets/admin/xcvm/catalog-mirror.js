@@ -13,6 +13,37 @@
         const total = amount(job?.progress?.total), done = amount(job?.progress?.done);
         return {total, done: total > 0 ? Math.min(done, total) : done, known: total > 0};
     }
+    const libraryKinds = ['live', 'movie', 'series'];
+    function contentTypes(value) {
+        if (value === undefined || value === null) return [...libraryKinds];
+        if (!Array.isArray(value) || value.some(kind => !libraryKinds.includes(kind)) || new Set(value).size !== value.length) return [];
+        return libraryKinds.filter(kind => value.includes(kind));
+    }
+    function categoryFilter(value) {
+        if (value === undefined || value === null) return {live: null, movie: null, series: null};
+        if (typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(kind => !libraryKinds.includes(kind))) return null;
+        const result = {};
+        for (const kind of libraryKinds) {
+            const ids = value[kind];
+            if (ids === undefined || ids === null) { result[kind] = null; continue; }
+            if (!Array.isArray(ids) || ids.length > 500 || ids.some(id => typeof id !== 'string' || !/^(?:0|[1-9][0-9]{0,17})$/.test(id)) || new Set(ids).size !== ids.length) return null;
+            result[kind] = [...ids];
+        }
+        return result;
+    }
+    function hasEffectiveContent(types, filter) { return !!filter && contentTypes(types).some(kind => filter[kind] === null || filter[kind]?.length > 0); }
+    function normalizeNameRules(value) {
+        if (value === undefined || value === null) return [];
+        if (!Array.isArray(value) || value.length > 25) return null;
+        const result = [];
+        for (const rule of value) {
+            if (!rule || typeof rule !== 'object' || Object.keys(rule).length !== 3 || Object.keys(rule).some(key => !['find', 'replace', 'scope'].includes(key)) || !['all', ...libraryKinds, 'episode'].includes(rule.scope)) return null;
+            for (const key of ['find', 'replace']) if (typeof rule[key] !== 'string' || Array.from(rule[key]).length > 128 || /[\u0000-\u001f\u007f]/u.test(rule[key]) || /[\uD800-\uDFFF]/u.test(Array.from(rule[key]).filter(char => char.length === 1).join(''))) return null;
+            if (!rule.find.length) return null;
+            result.push({find: rule.find, replace: rule.replace, scope: rule.scope});
+        }
+        return result;
+    }
     function planFor(source, job) {
         if (job && Number(job.source_id) === Number(source?.id) && job.state === 'succeeded' && job.plan?.token) return job.plan;
         return source?.plan?.token ? source.plan : null;
@@ -51,7 +82,7 @@
         }
     }
     // Pure helpers support state/ordering regression checks without a browser fixture.
-    window.CatalogMirrorUI = {active, counts, progress, planFor, awaitingReview, CategoryReview, reviewKey, ActionGate};
+    window.CatalogMirrorUI = {active, counts, progress, planFor, awaitingReview, CategoryReview, reviewKey, ActionGate, contentTypes, categoryFilter, hasEffectiveContent, normalizeNameRules};
     document.addEventListener('DOMContentLoaded', function () {
         const root = document.getElementById('catalog-mirror'), data = document.getElementById('catalog-mirror-data');
         if (!root || !data) return;
@@ -64,7 +95,7 @@
         const element = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = String(text); if (className) node.className = className; return node; };
         const icon = name => { const node = element('i', undefined, 'icon-base ti tabler-' + name); node.setAttribute('aria-hidden', 'true'); return node; };
         const form = $('source-form'), gate = new ActionGate();
-        const state = {sources: [], selected: null, job: null, busy: false, forcedProxy: false, pollTimer: null, polling: false, serial: 0, formOpen: true, loaded: false, review: null, reviewLoading: false, reviewQuiet: false, reviewRequest: 0};
+        const state = {sources: [], selected: null, job: null, busy: false, forcedProxy: false, pollTimer: null, polling: false, serial: 0, formOpen: true, loaded: false, review: null, reviewLoading: false, reviewQuiet: false, reviewRequest: 0, nameRules: [], rulePreviewVersion: 0, categoryFilter: categoryFilter(), categoryOptions: null, categorySearch: {}, categoryPages: {}};
         let pollDelay = 1500, destroyed = false;
         const source = () => state.sources.find(item => Number(item.id) === Number(state.selected)) || null;
         function timestamp(value) {
@@ -86,6 +117,11 @@
             if (/NETWORK|TIMEOUT|ABORT/.test(code)) return t('errorNetwork');
             if (/AUTH|CREDENTIAL|LOGIN/.test(code)) return t('errorCredentials');
             if (/BUSY|RUNNING|LOCKED/.test(code)) return t('errorBusy');
+            if (/NAME_RESULT_EMPTY/.test(code)) return t('errorRulesEmptyResult');
+            if (/NAME_RULE|NAME_PREVIEW/.test(code)) return t('errorRules');
+            if (/CONTENT_TYPES/.test(code)) return t('errorContentTypes');
+            if (/CATEGORY_FILTER/.test(code)) return t('errorCategoryFilter');
+            if (/INPUT_TOO_LARGE/.test(code)) return t('errorFormSize');
             if (/REVIEW|APPROVAL/.test(code)) return t('errorReviewChanged');
             if (/PLAN|PREVIEW|REVISION/.test(code)) return t('errorPlan');
             if (/LIMIT|LARGE|TOO_MANY|QUOTA|SOURCE_SIZE/.test(code)) return t('errorLimit');
@@ -101,12 +137,14 @@
         }
         function failure(code) { const error = new Error('Catalog request failed'); error.code = code; return error; }
         async function api(operation, input = {}) {
-            const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 45000);
+            const payload = JSON.stringify(input);
+            if (new TextEncoder().encode(payload).length > 131072) throw failure('INPUT_TOO_LARGE');
+            const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), operation === 'categories' ? 90000 : 45000);
             try {
                 const response = await fetch(config.endpoint + '&sub=' + encodeURIComponent(operation), {
                     method: 'POST', credentials: 'same-origin', redirect: 'follow', signal: controller.signal,
                     headers: {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json'},
-                    body: new URLSearchParams({csrf: String(config.csrf || ''), sub: operation, data: JSON.stringify(input)})
+                    body: new URLSearchParams({csrf: String(config.csrf || ''), sub: operation, data: payload})
                 });
                 if (response.status === 401 || (response.redirected && /\/login(?:[?#]|$)/.test(response.url))) throw failure('SESSION_EXPIRED');
                 let answer;
@@ -219,6 +257,10 @@
             stateTag($('source-state'), active(state.job) ? state.job.state : sourceLabel(selected));
             $('last-sync').textContent = selected.last_synced ? t('lastSync', {date: timestamp(selected.last_synced)}) : t('neverSynced');
             renderMetrics($('counts'), selected.counts || {}, selected.last_synced ? 1 : 0);
+            const types = contentTypes(selected.content_types), filter = categoryFilter(selected.category_filter) || {live: [], movie: [], series: []};
+            $('source-types').textContent = types.map(kind => t('kind_' + kind)).join(' · ');
+            $('source-filter').textContent = types.map(kind => t('kind_' + kind) + ': ' + (filter[kind] === null ? t('categoriesAllShort') : t('categoriesSelectedCount', {count: number(filter[kind].length)}))).join(' · ');
+            $('source-rules').textContent = t('rulesCount', {count: number(Array.isArray(selected.name_rules) ? selected.name_rules.length : 0)});
         }
         function renderJob() {
             const job = state.job; $('job').hidden = !job;
@@ -331,10 +373,102 @@
             if (!rows.length) { const row = element('tr'), cell = element('td', t('noCategories')); cell.colSpan = 3; row.append(cell); fragment.append(row); }
             $('plan-categories').replaceChildren(fragment);
         }
+        function selectedTypes() { return contentTypes([...form.querySelectorAll('[name="content_types[]"]:checked')].map(input => input.value)); }
+        function invalidateRulePreview() { state.rulePreviewVersion++; $('rule-preview-result').hidden = true; renderFormSummary(); renderControls(); }
+        function renderNameRules() {
+            const fragment = document.createDocumentFragment();
+            state.nameRules.forEach((rule, index) => {
+                const row = element('div', undefined, 'cm-name-rule'); row.dataset.ruleIndex = String(index);
+                const heading = element('div', undefined, 'cm-rule-heading'); heading.append(element('strong', t('rulesNumber', {count: number(index + 1)})));
+                const actions = element('div', undefined, 'cm-rule-actions');
+                for (const [action, symbol, label] of [['up', 'arrow-up', 'rulesMoveUp'], ['down', 'arrow-down', 'rulesMoveDown'], ['remove', 'trash', 'rulesRemove']]) {
+                    const button = element('button', undefined, 'cm-icon-button'); button.type = 'button'; button.dataset['rule' + action[0].toUpperCase() + action.slice(1)] = String(index); button.setAttribute('aria-label', t(label)); button.title = t(label); button.append(icon(symbol));
+                    button.addEventListener('click', () => {
+                        if (state.busy) return;
+                        if (action === 'remove') state.nameRules.splice(index, 1);
+                        else { const next = index + (action === 'up' ? -1 : 1); if (next < 0 || next >= state.nameRules.length) return; [state.nameRules[index], state.nameRules[next]] = [state.nameRules[next], state.nameRules[index]]; }
+                        invalidateRulePreview(); renderNameRules();
+                    }); actions.append(button);
+                }
+                heading.append(actions); row.append(heading);
+                const fields = element('div', undefined, 'cm-rule-fields');
+                for (const key of ['find', 'replace']) {
+                    const label = element('label', undefined, 'cm-field'), input = element('input', undefined, 'form-control');
+                    label.append(element('span', t(key === 'find' ? 'rulesFind' : 'rulesReplace'))); input.type = 'text'; input.dir = 'auto'; input.maxLength = 256; input.value = rule[key]; input.required = key === 'find'; input.setAttribute('data-rule-' + key, ''); input.placeholder = t(key === 'find' ? 'rulesFindPlaceholder' : 'rulesReplacePlaceholder');
+                    input.addEventListener('input', () => { rule[key] = input.value; invalidateRulePreview(); }); label.append(input); fields.append(label);
+                }
+                const label = element('label', undefined, 'cm-field'), select = element('select', undefined, 'form-select'); label.append(element('span', t('rulesScope'))); select.setAttribute('data-rule-scope', '');
+                for (const kind of ['all', ...libraryKinds, 'episode']) { const option = element('option', t(kind === 'all' ? 'rulesScopeAll' : 'kind_' + kind)); option.value = kind; select.append(option); }
+                select.value = rule.scope; select.addEventListener('change', () => { rule.scope = select.value; invalidateRulePreview(); }); label.append(select); fields.append(label); row.append(fields); fragment.append(row);
+            });
+            $('name-rules').replaceChildren(fragment); $('rules-empty').hidden = state.nameRules.length > 0; $('rules-count').textContent = t('rulesCount', {count: number(state.nameRules.length)}); renderControls();
+        }
+        function resetCategoryConnection() {
+            const specific = form.querySelector('[name="category_scope"]:checked')?.value === 'specific';
+            state.categoryFilter = specific ? {live: [], movie: [], series: []} : categoryFilter(); state.categoryOptions = null; state.categoryLoadedTypes = []; state.categorySearch = {}; state.categoryPages = {};
+            $('category-reset').hidden = !specific; renderCategories(); renderFormSummary();
+        }
+        function renderCategoryRows(kind, section) {
+            const all = state.categoryOptions?.[kind] || [], selected = state.categoryFilter[kind], query = String(state.categorySearch[kind] || '').toLocaleLowerCase(lang), filtered = all.filter(item => !query || String(item.name).toLocaleLowerCase(lang).includes(query));
+            const pages = Math.max(1, Math.ceil(filtered.length / 50)), page = Math.min(pages - 1, amount(state.categoryPages[kind])); state.categoryPages[kind] = page;
+            const start = page * 50, entries = filtered.slice(start, start + 50), list = section.querySelector('[data-category-list]'), focused = document.activeElement?.dataset?.categoryId;
+            const fragment = document.createDocumentFragment();
+            for (const item of entries) {
+                const row = element('label', undefined, 'cm-category-row'), input = element('input'); input.type = 'checkbox'; input.dataset.categoryId = String(item.id); input.dataset.categoryKind = kind; input.checked = selected === null || selected.includes(String(item.id)); input.disabled = state.busy || (selected === null && all.length > 500);
+                input.addEventListener('change', () => {
+                    const next = new Set(state.categoryFilter[kind] === null ? all.map(item => String(item.id)) : state.categoryFilter[kind]); if (input.checked) next.add(String(item.id)); else next.delete(String(item.id));
+                    if (next.size > 500) { input.checked = !input.checked; notice(t('categoriesLimit'), 'warning'); return; }
+                    state.categoryFilter[kind] = [...next]; renderCategoryRows(kind, section); renderFormSummary();
+                });
+                const name = element('span', item.name || '—'); name.dir = 'auto'; row.append(input, name, element('small', number(item.position ?? all.indexOf(item) + 1))); fragment.append(row);
+            }
+            if (!entries.length) fragment.append(element('p', t('categoriesNoMatches'), 'cm-meta'));
+            list.replaceChildren(fragment); section.querySelector('[data-category-count]').textContent = selected === null ? t('categoriesAllShort') : t('categoriesSelectedCount', {count: number(selected.length)});
+            const available = new Set(all.map(item => String(item.id))), missing = selected === null ? 0 : selected.filter(id => !available.has(id)).length;
+            section.querySelector('[data-category-note]').textContent = missing ? t('categoriesMissing', {count: number(missing)}) : selected === null && all.length > 500 ? t('categoriesClearFirst') : '';
+            section.querySelector('[data-category-all]').checked = selected === null;
+            section.querySelector('[data-category-page]').textContent = t('categoriesPage', {from: number(entries.length ? start + 1 : 0), to: number(start + entries.length), total: number(filtered.length)});
+            for (const [selector, boundary] of [['[data-category-prev]', page === 0], ['[data-category-next]', page >= pages - 1]]) { const button = section.querySelector(selector); button.dataset.categoryBoundary = String(boundary); button.disabled = state.busy || boundary; }
+            if (focused) for (const input of list.querySelectorAll('input')) if (input.dataset.categoryId === focused && !input.disabled) input.focus({preventScroll: true});
+        }
+        function renderCategories() {
+            const specific = form.querySelector('[name="category_scope"]:checked')?.value === 'specific'; $('category-picker').hidden = !specific;
+            const fragment = document.createDocumentFragment();
+            for (const kind of selectedTypes()) {
+                const section = element('section', undefined, 'cm-category-kind'); section.dataset.categoryKind = kind;
+                const heading = element('div', undefined, 'cm-category-kind-heading'), count = element('span', undefined, 'cm-tag cm-tag-muted'); count.dataset.categoryCount = ''; heading.append(element('h4', t('kind_' + kind)), count); section.append(heading);
+                if (!state.categoryOptions || !state.categoryLoadedTypes?.includes(kind)) { section.append(element('p', t('categoriesNotLoaded'), 'cm-meta')); count.textContent = state.categoryFilter[kind] === null ? t('categoriesAllShort') : t('categoriesSelectedCount', {count: number(state.categoryFilter[kind].length)}); fragment.append(section); continue; }
+                const tools = element('div', undefined, 'cm-category-tools'), allLabel = element('label'), all = element('input'); all.type = 'checkbox'; all.dataset.categoryAll = kind; all.checked = state.categoryFilter[kind] === null; allLabel.append(all, element('span', t('categoriesSelectAll'))); all.addEventListener('change', () => { state.categoryFilter[kind] = all.checked ? null : []; renderCategoryRows(kind, section); renderFormSummary(); });
+                const clear = element('button', t('categoriesClear'), 'cm-link'); clear.type = 'button'; clear.dataset.categoryClear = kind; clear.addEventListener('click', () => { state.categoryFilter[kind] = []; renderCategoryRows(kind, section); renderFormSummary(); }); tools.append(allLabel, clear); section.append(tools);
+                const search = element('input', undefined, 'form-control cm-category-search'); search.type = 'search'; search.dataset.categorySearch = kind; search.value = state.categorySearch[kind] || ''; search.placeholder = t('categoriesSearch'); search.setAttribute('aria-label', t('categoriesSearchKind', {kind: t('kind_' + kind)})); search.addEventListener('input', () => { state.categorySearch[kind] = search.value; state.categoryPages[kind] = 0; renderCategoryRows(kind, section); }); section.append(search);
+                const list = element('div', undefined, 'cm-category-list'); list.dataset.categoryList = ''; section.append(list);
+                const note = element('p', undefined, 'cm-meta cm-category-note'); note.dataset.categoryNote = ''; section.append(note);
+                const pagination = element('div', undefined, 'cm-category-pagination'), page = element('span', undefined, 'cm-meta'); page.dataset.categoryPage = ''; pagination.append(page);
+                for (const [action, label] of [['prev', 'reviewPrevious'], ['next', 'reviewNext']]) { const button = element('button', t(label), 'cm-link'); button.type = 'button'; button.dataset['category' + action[0].toUpperCase() + action.slice(1)] = ''; button.addEventListener('click', () => { state.categoryPages[kind] = amount(state.categoryPages[kind]) + (action === 'prev' ? -1 : 1); renderCategoryRows(kind, section); }); pagination.append(button); } section.append(pagination); fragment.append(section); renderCategoryRows(kind, section);
+            }
+            $('category-groups').replaceChildren(fragment); renderControls();
+        }
+        function renderFormSummary() {
+            const types = selectedTypes(), fragment = document.createDocumentFragment();
+            if (hasEffectiveContent(types, state.categoryFilter)) $('category-reset').hidden = true;
+            if (!types.length) fragment.append(element('li', t('errorContentTypes')));
+            for (const kind of types) fragment.append(element('li', t('kind_' + kind) + ': ' + (state.categoryFilter[kind] === null ? t('categoriesAllShort') : t('categoriesSelectedCount', {count: number(state.categoryFilter[kind].length)}))));
+            fragment.append(element('li', state.nameRules.length ? t('rulesCount', {count: number(state.nameRules.length)}) : t('rulesUnchanged'))); $('copy-summary').replaceChildren(fragment); renderControls();
+        }
         function renderControls() {
             const selected = source(), working = active(state.job), busy = state.busy;
             for (const input of form.querySelectorAll('input,select,button')) input.disabled = busy;
-            $('connect-copy').disabled = busy || state.forcedProxy;
+            const effective = hasEffectiveContent(selectedTypes(), state.categoryFilter);
+            $('connect-copy').disabled = busy || state.forcedProxy || !effective;
+            form.querySelector('button[value="preview"]').disabled = busy || !effective;
+            $('rule-add').disabled = busy || state.nameRules.length >= 25;
+            $('rule-preview').disabled = busy || !String($('rule-sample').value).trim() || normalizeNameRules(state.nameRules) === null;
+            for (const button of $('name-rules').querySelectorAll('[data-rule-up]')) button.disabled = busy || Number(button.dataset.ruleUp) === 0;
+            for (const button of $('name-rules').querySelectorAll('[data-rule-down]')) button.disabled = busy || Number(button.dataset.ruleDown) >= state.nameRules.length - 1;
+            $('load-categories').disabled = busy || !selectedTypes().length;
+            for (const input of $('category-groups').querySelectorAll('[data-category-id]')) if (state.categoryFilter[input.dataset.categoryKind] === null && (state.categoryOptions?.[input.dataset.categoryKind]?.length || 0) > 500) input.disabled = true;
+            for (const button of $('category-groups').querySelectorAll('[data-category-boundary]')) button.disabled = busy || button.dataset.categoryBoundary === 'true';
+            $('load-categories').classList.toggle('cm-button-loading', state.categoryLoading === true);
             $('new').disabled = busy; $('reload').disabled = busy; $('cancel-edit').disabled = busy;
             $('sync').disabled = busy || working || !selected || state.forcedProxy;
             $('analyze').disabled = busy || working || !selected;
@@ -360,6 +494,10 @@
             form.elements.name.value = item?.name || ''; form.elements.url.value = item?.url || '';
             form.elements.username.required = !item; form.elements.password.required = !item;
             const period = String(item?.refresh_minutes ?? 60); form.elements.refresh_minutes.value = ['0', '15', '60', '360', '1440'].includes(period) ? period : '60';
+            state.nameRules = normalizeNameRules(item?.name_rules) || []; state.categoryFilter = categoryFilter(item?.category_filter) || {live: [], movie: [], series: []}; state.categoryOptions = null; state.categoryLoadedTypes = []; state.categorySearch = {}; state.categoryPages = {};
+            for (const input of form.querySelectorAll('[name="content_types[]"]')) input.checked = contentTypes(item?.content_types).includes(input.value);
+            form.querySelector('[name="category_scope"][value="' + (libraryKinds.some(kind => state.categoryFilter[kind] !== null) ? 'specific' : 'all') + '"]').checked = true;
+            $('category-reset').hidden = true; $('rules-panel').open = state.nameRules.length > 0; invalidateRulePreview(); renderNameRules(); renderCategories(); renderFormSummary();
             $('username-help').textContent = t(item ? 'usernameKeep' : 'credentialsHelp'); $('password-help').textContent = t(item ? 'passwordKeep' : 'passwordHelp');
             $('connect-title').textContent = t(item ? 'editSource' : 'newSource'); state.formOpen = true; render(); form.elements.name.focus({preventScroll: true});
             $('connect').scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest'});
@@ -377,8 +515,12 @@
             if (state.forcedProxy && operation !== 'preview') { notice(t('forcedProxy'), 'warning', true); return; }
             // FormData excludes disabled controls; capture the fields before the action gate locks them.
             const values = new FormData(form);
+            const types = selectedTypes(), filters = categoryFilter(state.categoryFilter), rules = normalizeNameRules(state.nameRules);
+            if (!types.length) { notice(t('errorContentTypes'), 'error', true); return; }
+            if (!hasEffectiveContent(types, filters)) { notice(t('errorCategoryFilter'), 'error', true); return; }
+            if (rules === null) { notice(t('errorRules'), 'error', true); return; }
             perform(async () => {
-                const input = {name: String(values.get('name') || '').trim(), url: String(values.get('url') || '').trim(), username: String(values.get('username') || ''), password: String(values.get('password') || ''), refresh_minutes: Number(values.get('refresh_minutes')), enabled: true};
+                const input = {name: String(values.get('name') || '').trim(), url: String(values.get('url') || '').trim(), username: String(values.get('username') || ''), password: String(values.get('password') || ''), refresh_minutes: Number(values.get('refresh_minutes')), enabled: true, name_rules: rules, content_types: types, category_filter: filters};
                 if (values.get('id')) input.id = Number(values.get('id'));
                 const saved = await api('save', input);
                 // Successful save is the final point at which typed credentials are needed here.
@@ -390,7 +532,29 @@
                 await queue(operation, {id: state.selected}); notice(t('sourceSaved'), 'success');
             });
         });
+        form.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || event.isComposing) return;
+            if (event.target === $('rule-sample')) { event.preventDefault(); if (!$('rule-preview').disabled) $('rule-preview').click(); return; }
+            if (event.target.matches('[data-category-search],[data-rule-find],[data-rule-replace],[type="checkbox"],[type="radio"]')) event.preventDefault();
+        });
         $('new').addEventListener('click', () => openForm());
+        for (const input of form.querySelectorAll('[name="content_types[]"]')) input.addEventListener('change', () => { renderCategories(); renderFormSummary(); });
+        for (const input of form.querySelectorAll('[name="category_scope"]')) input.addEventListener('change', () => { if (input.checked && input.value === 'all') state.categoryFilter = categoryFilter(); renderCategories(); renderFormSummary(); });
+        for (const name of ['url', 'username', 'password']) form.elements[name].addEventListener('input', resetCategoryConnection);
+        $('rule-add').addEventListener('click', () => { if (state.busy || state.nameRules.length >= 25) return; state.nameRules.push({find: '', replace: '', scope: 'all'}); $('rules-panel').open = true; invalidateRulePreview(); renderNameRules(); $('name-rules').querySelector('.cm-name-rule:last-child [data-rule-find]')?.focus({preventScroll: true}); });
+        $('rule-sample').addEventListener('input', invalidateRulePreview); $('rule-sample-kind').addEventListener('change', invalidateRulePreview);
+        $('rule-preview').addEventListener('click', () => {
+            const rules = normalizeNameRules(state.nameRules), name = $('rule-sample').value, kind = $('rule-sample-kind').value, revision = state.rulePreviewVersion;
+            if (rules === null) { notice(t('errorRules'), 'error', true); return; }
+            if (!name.trim() || Array.from(name).length > 255) { notice(t('errorRulesSample'), 'error', true); return; }
+            perform(async () => { const result = await api('name_preview', {rules, items: [{kind, name}]}); if (revision !== state.rulePreviewVersion) return; const item = result?.items?.[0]; if (!item || typeof item.original !== 'string' || typeof item.name !== 'string') throw failure('NAME_PREVIEW_INVALID'); $('rule-preview-original').textContent = item.original; $('rule-preview-name').textContent = item.name; $('rule-preview-result').hidden = false; });
+        });
+        $('load-categories').addEventListener('click', () => {
+            if (!selectedTypes().length) { notice(t('errorContentTypes'), 'error', true); return; }
+            if (!['url', 'username', 'password'].every(name => form.elements[name].reportValidity())) return;
+            const values = new FormData(form), types = selectedTypes(), input = {id: Number(values.get('id') || 0), url: String(values.get('url') || '').trim(), username: String(values.get('username') || ''), password: String(values.get('password') || ''), content_types: types};
+            perform(async () => { state.categoryLoading = true; renderControls(); try { const result = await api('categories', input); if (!result?.categories || typeof result.categories !== 'object') throw failure('SOURCE_FORMAT'); state.categoryOptions = {}; for (const kind of types) state.categoryOptions[kind] = (Array.isArray(result.categories[kind]) ? result.categories[kind] : []).map(item => ({id: String(item.id), name: String(item.name || ''), position: item.position})); state.categoryLoadedTypes = types; state.categoryPages = {}; renderCategories(); renderFormSummary(); } finally { input.username = ''; input.password = ''; state.categoryLoading = false; renderControls(); } });
+        });
         $('edit').addEventListener('click', () => { const selected = source(); if (selected && !active(state.job)) openForm(selected); });
         $('cancel-edit').addEventListener('click', () => { if (!state.busy) { form.elements.password.value = ''; form.elements.username.value = ''; state.formOpen = false; render(); } });
         $('reload').addEventListener('click', () => perform(async () => { await overview(); if (active(state.job)) schedulePoll(0); }));
@@ -404,6 +568,6 @@
         document.addEventListener('visibilitychange', () => { if (!document.hidden && active(state.job)) schedulePoll(0); });
         window.addEventListener('pagehide', () => { destroyed = true; stopPoll(); });
         window.addEventListener('pageshow', event => { if (event.persisted) { destroyed = false; if (active(state.job)) schedulePoll(0); } });
-        perform(() => overview());
+        renderNameRules(); renderCategories(); renderFormSummary(); perform(() => overview());
     });
 })();

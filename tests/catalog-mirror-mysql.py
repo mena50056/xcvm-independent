@@ -90,6 +90,18 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-mysql-') as directory:
             print(approval.stdout + '\n' + approval.stderr, flush=True)
             raise RuntimeError('CATALOG_MIRROR_REAL_APPROVAL_QA_FAILED')
         print(approval.stdout, flush=True)
+        options_database = 'catalog_mirror_options_qa'
+        subprocess.run(client + ['-e', 'CREATE DATABASE `' + options_database + '` CHARACTER SET utf8mb4'],
+                       check=True, capture_output=True)
+        with (ROOT / 'panel/src/bin/install/database.sql').open('rb') as schema:
+            subprocess.run(client + [options_database], stdin=schema, check=True, capture_output=True, timeout=30)
+        options = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-source-options.php')],
+                                 env=dict(env, HORUS_CATALOG_TEST_DATABASE=options_database),
+                                 text=True, capture_output=True, timeout=180)
+        if options.returncode:
+            print(options.stdout + '\n' + options.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_SOURCE_OPTIONS_QA_FAILED')
+        print(options.stdout, flush=True)
         size = sum(path.stat().st_size for path in data.rglob('*') if path.is_file())
         print(json.dumps({'accepted': True, 'private_socket_only': True, 'production_touched': False,
                           'legacy_schema': True, 'bulk_records': 10000 if args.bulk else 0,

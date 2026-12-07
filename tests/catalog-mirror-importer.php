@@ -11,7 +11,7 @@ if ($database !== 'catalog_mirror_qa' || !$directory || dirname($directory) !== 
     || basename($socket) !== 'mysql.sock' || is_link($socket) || !file_exists($socket)) {
     throw new RuntimeException('DISPOSABLE_CATALOG_DATABASE_REQUIRED');
 }
-foreach (['Normalizer', 'Client', 'Store', 'Importer', 'TmdbArtwork', 'Engine'] as $file) {
+foreach (['NameRules', 'Selection', 'Normalizer', 'Client', 'Store', 'Importer', 'TmdbArtwork', 'Engine'] as $file) {
     require dirname(__DIR__) . '/panel/src/Domain/External/Mirror/' . $file . '.php';
 }
 use XcVm\Domain\External\Mirror\{Client, Store, Importer, TmdbArtwork, Engine, Normalizer};

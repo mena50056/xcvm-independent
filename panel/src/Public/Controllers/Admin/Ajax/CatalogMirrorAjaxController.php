@@ -18,8 +18,8 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
             || !hash_equals($_SESSION['catalog_mirror_csrf'], $token)) $this->reject('MIRROR_CSRF', 403);
         $sub = $_POST['sub'] ?? '';
         $raw = $_POST['data'] ?? '{}';
-        if (!is_string($sub) || !in_array($sub, ['overview','save','preview','start','sync','status','review_categories','approve_categories'], true)
-            || !is_string($raw) || strlen($raw) > 16384) $this->reject('MIRROR_INVALID_REQUEST', 400);
+        if (!is_string($sub) || !in_array($sub, ['overview','save','preview','start','sync','status','review_categories','approve_categories','name_preview','categories'], true)
+            || !is_string($raw) || strlen($raw) > 131072) $this->reject('MIRROR_INVALID_REQUEST', 400);
         try {
             $shape = json_decode($raw, false, 16, JSON_THROW_ON_ERROR);
             if (!$shape instanceof \stdClass) $this->reject('MIRROR_INVALID_REQUEST', 400);
@@ -27,6 +27,7 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
             if (!is_array($input)) $this->reject('MIRROR_INVALID_REQUEST', 400);
             if ($sub === 'approve_categories' && property_exists($shape, 'decisions') && !is_array($shape->decisions))
                 $this->reject('MIRROR_INVALID_REVIEW', 400);
+            self::optionsShape($shape);
             if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
             $result = match ($sub) {
                 'overview' => CatalogMirror::overview(),
@@ -38,12 +39,32 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
                 'review_categories' => CatalogMirror::categoryReview(self::jobId($input),
                     self::integer($input, 'offset', 0, 0, 2000000), self::integer($input, 'limit', 10, 1, 50)),
                 'approve_categories' => self::approve($input),
+                'name_preview' => CatalogMirror::previewNames($input),
+                'categories' => CatalogMirror::categoryOptions($input),
             };
             $this->ok(['data' => $result]);
         } catch (\JsonException|\InvalidArgumentException $error) {
             $this->reject(self::errorCode($error, 'MIRROR_INVALID_REQUEST'), 400);
         } catch (\Throwable $error) {
             $this->reject(self::errorCode($error, 'MIRROR_UNAVAILABLE'), 409);
+        }
+    }
+
+    /** Preserve JSON object/list distinctions before associative decoding erases them. */
+    private static function optionsShape(\stdClass $shape): void
+    {
+        foreach (['name_rules' => 'MIRROR_NAME_RULES', 'rules' => 'MIRROR_NAME_RULES',
+            'content_types' => 'MIRROR_CONTENT_TYPES', 'items' => 'MIRROR_NAME_PREVIEW'] as $key => $error) {
+            if (property_exists($shape, $key) && !is_array($shape->$key))
+                throw new \InvalidArgumentException($error);
+        }
+        if (property_exists($shape, 'category_filter')) {
+            if (!$shape->category_filter instanceof \stdClass)
+                throw new \InvalidArgumentException('MIRROR_CATEGORY_FILTER');
+            foreach (get_object_vars($shape->category_filter) as $kind => $ids) {
+                if (!in_array($kind, ['live','movie','series'], true) || ($ids !== null && !is_array($ids)))
+                    throw new \InvalidArgumentException('MIRROR_CATEGORY_FILTER');
+            }
         }
     }
 

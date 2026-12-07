@@ -40,6 +40,7 @@ $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . s
                 <div class="cm-card-heading"><div><span class="cm-overline"><?= $cmText('connectEyebrow') ?></span><h2 id="cm-connect-title"><?= $cmText('newSource') ?></h2><p><?= $cmText('formHelp') ?></p></div><button id="cm-cancel-edit" class="cm-link" type="button" hidden><?= $cmText('close') ?></button></div>
                 <form id="cm-source-form" autocomplete="off">
                     <input name="id" type="hidden" value="">
+                    <section class="cm-source-step" aria-labelledby="cm-step-connection"><div class="cm-step-heading"><span class="cm-step-number" aria-hidden="true">1</span><div><h3 id="cm-step-connection"><?= $cmText('stepConnection') ?></h3><p><?= $cmText('stepConnectionHelp') ?></p></div></div>
                     <div class="cm-form-grid">
                         <label class="cm-field"><span><?= $cmText('sourceName') ?></span><input class="form-control" name="name" required maxlength="80" placeholder="<?= $cmText('sourceNamePlaceholder') ?>"><small><?= $cmText('sourceNameHelp') ?></small></label>
                         <label class="cm-field"><span><?= $cmText('sourceUrl') ?></span><input class="form-control" name="url" type="url" required maxlength="2048" inputmode="url" autocomplete="url" placeholder="https://provider.example:443" dir="ltr"><small><?= $cmText('sourceUrlHelp') ?></small></label>
@@ -48,12 +49,33 @@ $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . s
                         <label class="cm-field cm-schedule"><span><?= $cmText('syncEvery') ?></span><select class="form-select" name="refresh_minutes"><option value="15"><?= $cmText('every15') ?></option><option value="60" selected><?= $cmText('every60') ?></option><option value="360"><?= $cmText('every360') ?></option><option value="1440"><?= $cmText('every1440') ?></option><option value="0"><?= $cmText('manual') ?></option></select><small><?= $cmText('scheduleHelp') ?></small></label>
                     </div>
                     <div class="cm-connection-note"><i class="icon-base ti tabler-info-circle" aria-hidden="true"></i><p><?= $cmText('redirectHelp') ?></p></div>
+                    </section>
+                    <section class="cm-source-step" aria-labelledby="cm-step-content"><div class="cm-step-heading"><span class="cm-step-number" aria-hidden="true">2</span><div><h3 id="cm-step-content"><?= $cmText('stepContent') ?></h3><p><?= $cmText('stepContentHelp') ?></p></div></div>
+                        <div class="cm-content-types">
+                            <label class="cm-type-choice"><input type="checkbox" name="content_types[]" value="live" checked><span><strong><?= $cmText('count_live') ?></strong><small><?= $cmText('typeLiveHelp') ?></small></span></label>
+                            <label class="cm-type-choice"><input type="checkbox" name="content_types[]" value="movie" checked><span><strong><?= $cmText('count_movie') ?></strong><small><?= $cmText('typeMovieHelp') ?></small></span></label>
+                            <label class="cm-type-choice"><input type="checkbox" name="content_types[]" value="series" checked><span><strong><?= $cmText('count_series') ?></strong><small><?= $cmText('typeSeriesHelp') ?></small></span></label>
+                        </div>
+                        <div class="cm-category-scope"><label><input type="radio" name="category_scope" value="all" checked><span><?= $cmText('categoriesAll') ?></span></label><label><input type="radio" name="category_scope" value="specific"><span><?= $cmText('categoriesSpecific') ?></span></label></div>
+                        <p class="cm-meta"><?= $cmText('typesPreserveHelp') ?></p>
+                        <p id="cm-category-reset" class="cm-meta" hidden><?= $cmText('categoriesReset') ?></p>
+                        <div id="cm-category-picker" class="cm-category-picker" hidden><div class="cm-category-load"><p><?= $cmText('categoriesLoadHelp') ?></p><button id="cm-load-categories" class="btn btn-outline-primary" type="button"><i class="icon-base ti tabler-list-search" aria-hidden="true"></i><?= $cmText('categoriesLoad') ?></button></div><div id="cm-category-groups"></div></div>
+                    </section>
+                    <details id="cm-rules-panel" class="cm-source-step cm-rules-panel"><summary class="cm-step-heading"><span class="cm-step-number" aria-hidden="true">3</span><span><span class="cm-step-title"><?= $cmText('stepNames') ?></span><span class="cm-step-description"><?= $cmText('stepNamesHelp') ?></span></span><span id="cm-rules-count" class="cm-tag cm-tag-muted"></span></summary>
+                        <p class="cm-meta"><?= $cmText('rulesHow') ?></p><p class="cm-meta"><?= $cmText('rulesPreserveHelp') ?></p>
+                        <div id="cm-name-rules" class="cm-name-rules"></div><p id="cm-rules-empty" class="cm-rules-empty"><?= $cmText('rulesEmpty') ?></p>
+                        <button id="cm-rule-add" class="btn btn-outline-primary" type="button"><i class="icon-base ti tabler-plus" aria-hidden="true"></i><?= $cmText('rulesAdd') ?></button>
+                        <div class="cm-rule-preview"><h4><?= $cmText('rulesPreviewTitle') ?></h4><p class="cm-meta"><?= $cmText('rulesPreviewHelp') ?></p><div class="cm-preview-fields"><label class="cm-field"><span><?= $cmText('rulesSample') ?></span><input id="cm-rule-sample" class="form-control" maxlength="510" placeholder="<?= $cmText('rulesSamplePlaceholder') ?>" dir="auto"></label><label class="cm-field"><span><?= $cmText('contentType') ?></span><select id="cm-rule-sample-kind" class="form-select"><option value="live"><?= $cmText('kind_live') ?></option><option value="movie"><?= $cmText('kind_movie') ?></option><option value="series"><?= $cmText('kind_series') ?></option><option value="episode"><?= $cmText('kind_episode') ?></option></select></label><button id="cm-rule-preview" class="btn btn-outline-primary" type="button"><?= $cmText('rulesPreview') ?></button></div><div id="cm-rule-preview-result" class="cm-preview-result" aria-live="polite" hidden><div><span><?= $cmText('rulesBefore') ?></span><strong id="cm-rule-preview-original" dir="auto"></strong></div><i class="icon-base ti tabler-arrow-right" aria-hidden="true"></i><div><span><?= $cmText('rulesAfter') ?></span><strong id="cm-rule-preview-name" dir="auto"></strong></div></div></div>
+                    </details>
+                    <div class="cm-copy-summary"><h3><?= $cmText('copySummary') ?></h3><ul id="cm-copy-summary"></ul><p><?= $cmText('copySummaryHelp') ?></p></div>
                     <div class="cm-form-actions"><button id="cm-connect-copy" class="btn btn-primary" type="submit" name="intent" value="sync"><i class="icon-base ti tabler-copy" aria-hidden="true"></i><?= $cmText('connectCopy') ?></button><button class="btn btn-outline-secondary" type="submit" name="intent" value="preview"><?= $cmText('analyzeOnly') ?></button><small><?= $cmText('automaticHelp') ?></small></div>
                 </form>
             </section>
             <section id="cm-detail" class="cm-card" aria-labelledby="cm-source-name" hidden>
                 <div class="cm-card-heading"><div><span class="cm-overline"><?= $cmText('selectedSource') ?></span><h2 id="cm-source-name" dir="auto"></h2><p id="cm-source-url" class="cm-origin" dir="ltr"></p></div><span id="cm-source-state" class="cm-tag"></span></div>
-                <div id="cm-counts" class="cm-metrics"></div>
+                <p class="cm-meta" id="cm-counts-caption"><?= $cmText('lastCopyResults') ?></p>
+                <div id="cm-counts" class="cm-metrics" aria-labelledby="cm-counts-caption"></div>
+                <div class="cm-source-scope"><span id="cm-source-types"></span><span id="cm-source-filter"></span><span id="cm-source-rules"></span></div>
                 <div class="cm-source-bottom"><span id="cm-last-sync" class="cm-meta"></span><div class="cm-inline-actions"><button id="cm-sync" class="btn btn-primary" type="button"><i class="icon-base ti tabler-refresh" aria-hidden="true"></i><?= $cmText('syncNow') ?></button><button id="cm-analyze" class="btn btn-outline-secondary" type="button"><?= $cmText('analyzeOnly') ?></button><button id="cm-edit" class="cm-link" type="button"><?= $cmText('editConnection') ?></button></div></div>
             </section>
             <section id="cm-job" class="cm-card cm-job" aria-labelledby="cm-job-title" hidden>

@@ -4,8 +4,8 @@ Full administrators can connect an Xtream account from **Distribution → Extern
 libraries**. **Connect and copy automatically** saves the connection and queues
 discovery, category-name review, import and artwork enrichment on MAIN. Closing the interface does not
 cancel the job. **Analyze only** previews an immutable source snapshot without
-creating content. Initial import and later synchronization include every content
-type the source account exposes.
+creating content. Initial import and later synchronization include only the
+chosen content types and source categories.
 
 New category names wait for a full administrator's approval. The source job
 pauses before publishing categories, its bouquet or content; the review list
@@ -31,6 +31,33 @@ empty. Movie, series and episode artwork is resolved independently from TMDB;
 only verified official TMDB image URLs are saved. Missing credentials, unmatched
 titles, ambiguous matches or API errors leave images empty and eligible for retry.
 Artwork never renames or reorders imported content.
+
+Sources can select live channels, movies, series, or any nonempty combination.
+Series include their episodes. Existing configurations with no selection use all
+three types. Category selection is separate for each type: `null` means all
+categories, a list means exactly those source category IDs, and an empty list
+means none. A disappeared or unknown selected ID never expands to all categories.
+Loading category choices reads only category metadata and creates no content.
+Unselected content and its existing bouquet membership are retained; narrowing
+a synchronization scope is not a deletion operation.
+
+Optional title replacement rules contain `find`, `replace`, and `scope`
+(`all`, `live`, `movie`, `series`, or `episode`). Rules use literal Unicode text,
+ignore letter case, and run once each in the configured order. They are not
+regular expressions: brackets, dollar signs and backslashes remain literal.
+An empty replacement can remove a provider prefix. Each rule is limited to
+128 characters per text value and a source can have at most 25 rules. A rule
+that makes a previously nonempty title empty or exceeds the target name limit
+is rejected before publishing that transformed name.
+
+Rules affect local channel, movie, series and episode display names only.
+Original normalized titles remain available for TMDB matching and source
+identity hashes. Rules do not rename approved categories or the source bouquet,
+alter source IDs, reorder content, change playback URLs, or copy upstream
+artwork. A job freezes its rules, content types and category selection; a later
+source edit applies to a new synchronization. Pending jobs remain protected from
+edits. Source-only recovery preserves these options without replaying old jobs.
+The name preview uses sample text and does not query the source or write content.
 
 Playback uses Direct Source redirects. A viewer therefore connects to the source
 and uses an upstream account connection; the source address and credentials in

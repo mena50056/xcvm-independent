@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require dirname(__DIR__).'/panel/src/Domain/External/Mirror/NameRules.php';
+require dirname(__DIR__).'/panel/src/Domain/External/Mirror/Selection.php';
 require dirname(__DIR__).'/panel/src/Domain/External/Mirror/Client.php';
 require dirname(__DIR__).'/panel/src/Domain/External/Mirror/Normalizer.php';
 require dirname(__DIR__).'/panel/src/Domain/External/Mirror/Store.php';
@@ -29,7 +31,7 @@ try{
  for($i=0;$i<25;$i++){$store->queue($id,'preview');$result=$engine->work(5);verify($result['state']==='succeeded','Repeated discovery '.$i.' remains resumable');}
  verify((int)$store->db->query('SELECT COUNT(DISTINCT job_id) FROM records')->fetchColumn()<=2,'Only two completed catalog snapshots are retained');verify((int)$store->db->query('SELECT COUNT(*) FROM jobs')->fetchColumn()<=20,'Historical job metadata is bounded');
  verify($result['source_meta']['output_format']==='m3u8'&&$result['source_meta']['max_connections']===3&&!str_contains(json_encode($result['source_meta']),'PRIVATE_'),'Only safe source capabilities survive the job phases');
- $childCode='require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/Client.php',true).';require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/Normalizer.php',true).';require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/Store.php',true).';$input=json_decode(stream_get_contents(STDIN),true);$s=new \\XcVm\\Domain\\External\\Mirror\\Store($input["directory"]);echo $s->save($input["source"])["id"];';$children=[];
+ $childCode='require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/NameRules.php',true).';require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/Selection.php',true).';require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/Client.php',true).';require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/Normalizer.php',true).';require '.var_export(dirname(__DIR__).'/panel/src/Domain/External/Mirror/Store.php',true).';$input=json_decode(stream_get_contents(STDIN),true);$s=new \\XcVm\\Domain\\External\\Mirror\\Store($input["directory"]);echo $s->save($input["source"])["id"];';$children=[];
  for($i=0;$i<2;$i++){$process=proc_open([PHP_BINARY,'-r',$childCode],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);if(!is_resource($process))throw new RuntimeException('Concurrent fixture failed');fwrite($pipes[0],json_encode(['directory'=>$root.'/state','source'=>['name'=>'Concurrent','url'=>'https://source.example','username'=>'RACE_USER','password'=>'RACE_PASSWORD']]));fclose($pipes[0]);$children[]=[$process,$pipes];}
  $ids=[];foreach($children as [$process,$pipes]){$ids[]=stream_get_contents($pipes[1]);$error=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);verify(proc_close($process)===0&&$error==='','Concurrent configuration saves succeed');}verify($ids[0]===$ids[1],'Concurrent identical saves cannot create duplicate source configurations');
  $recovery=$store->exportRecovery();verify(!str_contains($recovery,'PRIVATE_PASSWORD')&&!str_contains($recovery,'records')&&!str_contains($recovery,'active_job'),'Recovery snapshot contains encrypted source configuration without jobs or catalog plans');
@@ -46,8 +48,28 @@ try{
  $reloaded=new Store($root.'/state');$review=$reloaded->categoryReview($held['id']);verify($review['token']===$reviewToken&&$review['pending']===1&&$review['items'][0]['id']==='0','Pending review and immutable token survive worker restarts');
  verify($reloaded->publicJob($reloaded->rawJob($held['id']))['category_review']['pending']===1,'Job status exposes the pending category count to the GUI');
  $privateRecovery=$store->exportRecovery();verify(!str_contains($privateRecovery,$reviewToken)&&!str_contains($privateRecovery,'category_reviews'),'Recovery configuration excludes pending approval tokens and never replays an old review');unset($reloaded);
+ $optionsStore=new Store($root.'/options-state');
+ $rules=[['find'=>'Provider ','replace'=>'Client ','scope'=>'all']];$types=['live','series'];$filter=['live'=>['7','0'],'movie'=>[],'series'=>null];
+ $optionsInput=['name'=>'Options fixture','url'=>'https://source.example','username'=>'OPTIONS_USER','password'=>'OPTIONS_SECRET','refresh_minutes'=>0,'name_rules'=>$rules,'content_types'=>['series','live'],'category_filter'=>$filter];
+ $optionsSource=$optionsStore->save($optionsInput);$optionsId=$optionsSource['id'];
+ verify($optionsSource['name_rules']===$rules&&$optionsSource['content_types']===$types&&$optionsSource['category_filter']===$filter,'Source rules and both selection levels are normalized without changing their meaning');
+ $optionsBefore=$optionsStore->source($optionsId);
+ foreach([['name_rules'=>[['find'=>'','replace'=>'X','scope'=>'all']],'error'=>'MIRROR_NAME_RULES'],['content_types'=>[],'error'=>'MIRROR_CONTENT_TYPES'],['category_filter'=>['live'=>['bad']],'error'=>'MIRROR_CATEGORY_FILTER']] as $bad){$code=$bad['error'];unset($bad['error']);fails(static fn()=>$optionsStore->save(array_merge($optionsInput,['id'=>$optionsId],$bad)),$code);verify($optionsStore->source($optionsId)===$optionsBefore,'Rejected source options leave the prior configuration and revision intact');}
+ fails(static fn()=>$optionsStore->save(array_merge($optionsInput,['id'=>$optionsId,'content_types'=>['live'],'category_filter'=>['live'=>[],'movie'=>null,'series'=>null]])),'MIRROR_CATEGORY_FILTER');
+ verify($optionsStore->source($optionsId)===$optionsBefore,'An empty selected kind cannot be rescued by all-category filters on unselected kinds');
+ $optionJob=$optionsStore->queue($optionsId,'preview');$frozenOptions=$optionsStore->rawJob($optionJob['id']);
+ foreach(['name_rules'=>$rules,'content_types'=>$types,'category_filter'=>$filter] as $key=>$expected)verify(json_decode($frozenOptions[$key],true)===$expected,'A queued job freezes '.$key.' before discovery');
+ fails(static fn()=>$optionsStore->save(array_merge($optionsInput,['id'=>$optionsId,'name_rules'=>[]])),'MIRROR_JOB_BUSY');
+ $optionsStore->fail($frozenOptions,'MIRROR_QA_STOPPED');
+ $optionsStore->save(array_merge($optionsInput,['id'=>$optionsId,'name_rules'=>[],'content_types'=>['movie'],'category_filter'=>['live'=>[],'movie'=>['8'],'series'=>[]]]));
+ foreach(['name_rules','content_types','category_filter'] as $key)verify($optionsStore->rawJob($optionJob['id'])[$key]===$frozenOptions[$key],'Later source edits cannot rewrite the earlier job '.$key);
+ $retained=$optionsStore->save(['id'=>$optionsId,'name'=>'Options fixture','url'=>'https://source.example','refresh_minutes'=>0]);
+ verify($retained['name_rules']===[]&&$retained['content_types']===['movie']&&$retained['category_filter']['movie']===['8'],'Legacy edit requests preserve omitted source options');
+ $optionsRecovery=$optionsStore->exportRecovery();$optionsCopy=$root.'/options-restored';mkdir($optionsCopy,0700);copy($root.'/options-state/source.key',$optionsCopy.'/source.key');file_put_contents($optionsCopy.'/sources.recovery.json',$optionsRecovery);$optionsRestored=new Store($optionsCopy);$restoredOptions=$optionsRestored->overview()[0];
+ verify($restoredOptions['name_rules']===[]&&$restoredOptions['content_types']===['movie']&&$restoredOptions['category_filter']['movie']===['8'],'Encrypted source-only recovery preserves replacement rules and category/type selection');
+ verify($optionsRestored->next()===null,'Recovered source options do not replay any import');
  $media=new Client($secret);verify($media->media('live','99','m3u8')==='https://source.example/live/PRIVATE_USER/PRIVATE_PASSWORD/99.m3u8','Redirect sources use the authorized account watch URL');
 }finally{
- unset($store,$restored,$engine);
+ unset($store,$restored,$engine,$optionsStore,$optionsRestored);
  $files=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);foreach($files as $file){if($file->isDir())rmdir($file->getPathname());else unlink($file->getPathname());}rmdir($root);
 }

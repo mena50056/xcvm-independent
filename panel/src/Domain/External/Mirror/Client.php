@@ -45,9 +45,9 @@ final class Client {
         try{$data=json_decode($body,true,64,JSON_THROW_ON_ERROR);}catch(\Throwable){throw new \RuntimeException('MIRROR_SOURCE_FORMAT');}
         if(!is_array($data))throw new \RuntimeException('MIRROR_SOURCE_FORMAT');return $data;
     }
-    public function authenticate(): array {
+    public function authenticate(bool $requireLive=true): array {
         $data=$this->request();$user=$data['user_info']??null;if(!is_array($user)||(int)($user['auth']??0)!==1||!in_array(strtolower((string)($user['status']??'active')),['active'],true))throw new \RuntimeException('MIRROR_SOURCE_AUTH');
-        $formats=$user['allowed_output_formats']??['ts','m3u8'];if(!is_array($formats))throw new \RuntimeException('MIRROR_SOURCE_FORMAT');$format=in_array('ts',$formats,true)?'ts':(in_array('m3u8',$formats,true)?'m3u8':null);if($format===null)throw new \RuntimeException('MIRROR_SOURCE_CONTAINER');
+        $formats=$user['allowed_output_formats']??['ts','m3u8'];if(!is_array($formats))throw new \RuntimeException('MIRROR_SOURCE_FORMAT');$format=in_array('ts',$formats,true)?'ts':(in_array('m3u8',$formats,true)?'m3u8':null);if($format===null&&$requireLive)throw new \RuntimeException('MIRROR_SOURCE_CONTAINER');
         return ['output_format'=>$format,'max_connections'=>is_numeric($user['max_connections']??null)?max(0,(int)$user['max_connections']):null,'expires'=>is_numeric($user['exp_date']??null)?(int)$user['exp_date']:null,'connection_limit_shared'=>true];
     }
     public function media(string $kind,string $id,string $extension): string {

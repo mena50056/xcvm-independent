@@ -34,7 +34,7 @@ final class Services {
         return $value;
     }
     private function method(string $class,string $method): \ReflectionMethod {
-        if($class==='XcVm\\Domain\\External\\CatalogMirror'&&!in_array($method,['overview','save','preview','start','sync','job','categoryReview','approveCategories'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
+        if($class==='XcVm\\Domain\\External\\CatalogMirror'&&!in_array($method,['overview','save','preview','start','sync','job','categoryReview','approveCategories','previewNames','categoryOptions'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
         if($class==='XcVm\\Domain\\Migration\\MigrationService'&&$method!=='request')throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
         if(!isset($this->allowed[$class])||!preg_match('/^[A-Za-z][A-Za-z0-9_]*$/D',$method)||in_array($method,['setDb'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
         if($class==='XcVm\\Domain\\Backup\\RecoveryBundle'&&!in_array($method,['configured','setPassphrase'],true))throw new \InvalidArgumentException('MAIN_RECOVERY_SECRET_STAYS_ON_MAIN');

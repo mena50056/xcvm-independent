@@ -32,11 +32,18 @@ final class Engine {
         return $this->store->publicJob($this->store->rawJob($job['id']));
     }
     private function discover(array $job,Client $client,float $deadline): void {
-        $cursor=json_decode($job['cursor'],true)?:[];$step=(int)($cursor['step']??0);
+        $cursor=json_decode($job['cursor'],true)?:[];$step=(int)($cursor['step']??0);$options=Store::options($job);$types=$options['content_types'];$filter=$options['category_filter'];
+        if(!isset($cursor['source_meta'])){$cursor['source_meta']=$client->authenticate(in_array('live',$types,true)&&$filter['live']!==[]);$this->store->change($job['id'],['source_meta'=>$cursor['source_meta']]);}
         $operations=[['get_live_categories','category_live'],['get_vod_categories','category_movie'],['get_series_categories','category_series'],['get_live_streams','live'],['get_vod_streams','movie'],['get_series','series']];
         while($step<6&&microtime(true)<$deadline){
-            if($step===0){$cursor['source_meta']=$client->authenticate();$this->store->change($job['id'],['source_meta'=>$cursor['source_meta']]);}[$operation,$kind]=$operations[$step];$rows=$client->request($operation);if(!array_is_list($rows)||count($rows)>200000)throw new \RuntimeException('MIRROR_SOURCE_SIZE');
-            $this->store->db->beginTransaction();try{foreach($rows as $i=>$row){if(!is_array($row))throw new \RuntimeException('MIRROR_SOURCE_FORMAT');$item=str_starts_with($kind,'category_')?Normalizer::category(substr($kind,9),$row,$i+1):Normalizer::item($kind,$row,$i+1);if($kind==='live')$item['extension']=$cursor['source_meta']['output_format'];$this->store->record($job['snapshot'],$item);}$step++;$cursor['step']=$step;$this->store->change($job['id'],['cursor'=>$cursor,'done'=>$step,'total'=>7]);$this->store->db->commit();}catch(\Throwable $error){if($this->store->db->inTransaction())$this->store->db->rollBack();throw $error;}
+            [$operation,$kind]=$operations[$step];$category=str_starts_with($kind,'category_');$type=$category?substr($kind,9):$kind;
+            if(!in_array($type,$types,true)||$filter[$type]===[]){$cursor['step']=++$step;$this->store->change($job['id'],['cursor'=>$cursor,'done'=>$step,'total'=>7]);continue;}
+            $rows=$client->request($operation);if(!array_is_list($rows)||count($rows)>200000)throw new \RuntimeException('MIRROR_SOURCE_SIZE');
+            $this->store->db->beginTransaction();try{foreach($rows as $i=>$row){if(!is_array($row))throw new \RuntimeException('MIRROR_SOURCE_FORMAT');if(!Selection::rawMatches($type,$row,$filter,$category))continue;$item=$category?Selection::category($type,$row,$i+1):Normalizer::item($kind,$row,$i+1);
+                if($category){if($filter[$type]!==null&&!in_array($item['id'],$filter[$type],true))continue;if($item['parent']!==null&&$filter[$type]!==null&&!in_array($item['parent'],$filter[$type],true))$item['parent']=null;}
+                elseif(!Selection::matches($type,$item,$filter))continue;
+                if($kind==='live')$item['extension']=$cursor['source_meta']['output_format'];$this->store->record($job['snapshot'],$item);
+            }$step++;$cursor['step']=$step;$this->store->change($job['id'],['cursor'=>$cursor,'done'=>$step,'total'=>7]);$this->store->db->commit();}catch(\Throwable $error){if($this->store->db->inTransaction())$this->store->db->rollBack();throw $error;}
         }
         if($step<6)return;
         $index=(int)($cursor['series_index']??0);$totalSeries=$this->store->count($job['snapshot'],'series');
@@ -47,39 +54,42 @@ final class Engine {
             $this->store->db->beginTransaction();try{foreach($episodes as $episode)$this->store->record($job['snapshot'],$episode);$index++;$cursor['series_index']=$index;$this->store->change($job['id'],['cursor'=>$cursor,'done'=>6+$index,'total'=>7+$totalSeries]);$this->store->db->commit();}catch(\Throwable $error){if($this->store->db->inTransaction())$this->store->db->rollBack();throw $error;}
         }
         if($index<$totalSeries)return;
-        $this->completeCategories($job['snapshot']);$counts=$this->counts($job['snapshot']);$this->store->planReady($job,$counts);
+        $this->completeCategories($job['snapshot'],$types,$filter);$counts=$this->counts($job['snapshot']);$this->store->planReady($job,$counts);
         if($job['operation']!=='preview')$this->store->change($job['id'],['phase'=>'review_categories','cursor'=>[],'done'=>0,'total'=>array_sum($counts)]);
     }
-    private function completeCategories(string $snapshot): void {
+    private function completeCategories(string $snapshot,array $types,array $filter): void {
         foreach(['live','movie','series'] as $kind){
+            if(!in_array($kind,$types,true))continue;
             $known=[];$parents=[];$position=0;foreach($this->store->records($snapshot,'category_'.$kind,0,200000) as $category){$known[$category['id']]=true;$parents[$category['id']]=$category['parent'];$position=max($position,$category['position']);}
+            foreach($this->store->records($snapshot,'category_'.$kind,0,200000) as $category)if($category['parent']!==null&&!isset($known[$category['parent']])){$category['parent']=null;$parents[$category['id']]=null;$q=$this->store->db->prepare('UPDATE records SET data=? WHERE job_id=? AND kind=? AND external_id=?');$q->execute([Store::json($category),$snapshot,'category_'.$kind,$category['id']]);}
             foreach($parents as $id=>$parent){$seen=[];while($parent!==null&&isset($parents[$parent])){if(isset($seen[$parent])||$parent===$id)throw new \RuntimeException('MIRROR_SOURCE_CATEGORY');$seen[$parent]=true;$parent=$parents[$parent];}}
-            $offset=0;do{$rows=$this->store->records($snapshot,$kind,$offset,1000);foreach($rows as $item)foreach($item['categories']?:['0'] as $category)if(!isset($known[$category])){$this->store->record($snapshot,['kind'=>'category_'.$kind,'id'=>$category,'name'=>$category==='0'?'Uncategorized':'Category #'.$category,'position'=>++$position,'parent'=>null]);$known[$category]=true;}$offset+=count($rows);}while(count($rows)===1000);
+            $offset=0;do{$rows=$this->store->records($snapshot,$kind,$offset,1000);foreach($rows as $item)foreach($item['categories']?:['0'] as $category)if(($filter[$kind]===null||in_array($category,$filter[$kind],true))&&!isset($known[$category])){$this->store->record($snapshot,['kind'=>'category_'.$kind,'id'=>$category,'name'=>$category==='0'?'Uncategorized':'Category #'.$category,'position'=>++$position,'parent'=>null]);$known[$category]=true;}$offset+=count($rows);}while(count($rows)===1000);
+            if($filter[$kind]!==null&&in_array('0',$filter[$kind],true)&&!isset($known['0']))$this->store->record($snapshot,['kind'=>'category_'.$kind,'id'=>'0','name'=>'Uncategorized','position'=>++$position,'parent'=>null]);
         }
     }
     private function counts(string $snapshot): array {$counts=[];foreach(['live','movie','series','episode'] as $kind)$counts[$kind]=$this->store->count($snapshot,$kind);$counts['categories']=0;foreach(['live','movie','series'] as $kind)$counts['categories']+=$this->store->count($snapshot,'category_'.$kind);return $counts;}
     private function content(array $job,array $source,Client $client,float $deadline,int $maxItems): void {
-        $writer=new Importer($this->pdo,$source['uuid']);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$ids=[];
-        if($kindIndex===0&&$offset===0)$writer->preflight($this->store,$job['snapshot'],$source['name'],$job['id']);
+        $writer=new Importer($this->pdo,$source['uuid']);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$ids=[];$options=Store::options($job);$rules=$options['name_rules'];$filter=$options['category_filter'];
+        if($kindIndex===0&&$offset===0)$writer->preflight($this->store,$job['snapshot'],$source['name'],$job['id'],$rules);
         while($kindIndex<count(self::CONTENT)&&$processed<$maxItems&&microtime(true)<$deadline){
             $kind=self::CONTENT[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(100,$maxItems-$processed));
             if(!$rows){$kindIndex++;$offset=0;continue;}
-            foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;$item=$this->store->approvedItem($job['id'],$item);$id=$writer->upsert($item,$client);if(in_array($kind,['live','movie','episode'],true))$ids[]=$id;$offset++;$processed++;$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed]);}
+            foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;$item=$this->store->approvedItem($job['id'],$item);$id=$writer->upsert($item,$client,$rules,$filter);if(in_array($kind,['live','movie','episode'],true))$ids[]=$id;$offset++;$processed++;$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed]);}
         }
         if($ids&&$this->notify)($this->notify)($ids,null);
         if($kindIndex<count(self::CONTENT)){$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset]]);return;}
         foreach(['live','movie','series'] as $kind)foreach($this->store->records($job['snapshot'],'category_'.$kind,0,200000) as $category)$writer->parent($category);
         $lists=[];foreach(['live','movie','series'] as $kind){$lists[$kind]=[];$offset=0;do{$rows=$this->store->records($job['snapshot'],$kind,$offset,1000);foreach($rows as $item){$mapping=$writer->mapping($kind,$item['id']);if(!$mapping)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$lists[$kind][]=(int)$mapping['target_id'];}$offset+=count($rows);}while(count($rows)===1000);}
-        $bouquet=$writer->bouquet($source['name'],$lists);
+        $bouquet=$writer->bouquet($source['name'],$lists,$options['content_types'],$filter);
         $counts=json_decode($job['counts'],true)?:$this->counts($job['snapshot']);$counts['bouquet_id']=$bouquet;$this->store->change($job['id'],['phase'=>'catalog_cache','cursor'=>[],'done'=>0,'total'=>$counts['live']+$counts['movie']+$counts['series']+$counts['episode'],'counts'=>$counts]);
     }
     private function artwork(array $job,array $source,float $deadline,int $maxItems): void {
-        $writer=new Importer($this->pdo,$source['uuid']);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$kinds=['series','movie','episode'];$artwork=$this->artworks?($this->artworks)():new TmdbArtwork();$counts=json_decode($job['counts'],true)?:[];
+        $writer=new Importer($this->pdo,$source['uuid']);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$kinds=['series','movie','episode'];$artwork=$this->artworks?($this->artworks)():new TmdbArtwork();$counts=json_decode($job['counts'],true)?:[];$rules=Store::options($job)['name_rules'];
         $changed=[];$changedSeries=[];$missingKey=false;
         while($kindIndex<3&&$processed<$maxItems&&microtime(true)<$deadline){
             $kind=$kinds[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(50,$maxItems-$processed));if(!$rows){$kindIndex++;$offset=0;continue;}
             foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;
-                if($writer->needsArtwork($item)){$context=[];if($kind==='episode'){$parent=$this->store->recordById($job['snapshot'],'series',$item['parent']);$context=['parent'=>$parent,'tmdb_id'=>$writer->seriesTmdb($item['parent']),'season'=>$item['season'],'episode'=>$item['episode']];}$art=$artwork->resolve($kind,$item,$context);if(($art['state']??null)==='missing_key'){$missingKey=true;break;} $writer->artwork($item,$art);$mapping=$writer->mapping($kind,$item['id']);if($kind==='series')$changedSeries[]=(int)$mapping['target_id'];else $changed[]=(int)$mapping['target_id'];$state=($art['state']??null)==='matched'?'matched':'pending';$counts['artwork_'.$state]=(int)($counts['artwork_'.$state]??0)+1;}
+                if($writer->needsArtwork($item)){$context=[];if($kind==='episode'){$parent=$this->store->recordById($job['snapshot'],'series',$item['parent']);$context=['parent'=>$parent,'tmdb_id'=>$writer->seriesTmdb($item['parent']),'season'=>$item['season'],'episode'=>$item['episode']];}$art=$artwork->resolve($kind,$item,$context);if(($art['state']??null)==='missing_key'){$missingKey=true;break;} $writer->artwork($item,$art,$rules);$mapping=$writer->mapping($kind,$item['id']);if($kind==='series')$changedSeries[]=(int)$mapping['target_id'];else $changed[]=(int)$mapping['target_id'];$state=($art['state']??null)==='matched'?'matched':'pending';$counts['artwork_'.$state]=(int)($counts['artwork_'.$state]??0)+1;}
                 $offset++;$processed++;$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed,'counts'=>$counts]);
             }
             if($missingKey)break;

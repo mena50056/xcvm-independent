@@ -4,7 +4,7 @@ namespace XcVm\Domain\External;
 
 use XcVm\Core\Auth\Authorization;
 use XcVm\Core\Config\SettingsManager;
-use XcVm\Domain\External\Mirror\{Store,Engine};
+use XcVm\Domain\External\Mirror\{Store,Engine,Client,NameRules,Selection};
 
 /** Only these account-scoped commands are exported to the separate GUI. */
 final class CatalogMirror {
@@ -21,6 +21,15 @@ final class CatalogMirror {
     public static function job(string $id): array {self::gate();$store=self::store();return $store->publicJob($store->rawJob($id));}
     public static function categoryReview(string $jobId,int $offset=0,int $limit=10): array {self::gate();return self::store()->categoryReview($jobId,$offset,$limit);}
     public static function approveCategories(string $jobId,array $decisions=[],bool $all=false,string $token=''): array {self::gate();self::importing();return self::store()->approveCategories($jobId,$decisions,$all,$token,self::pdo());}
+    public static function previewNames(array $input): array {self::gate();return NameRules::preview($input);}
+    public static function categoryOptions(array $input): array {
+        self::gate();$id=$input['id']??0;if(!is_int($id)||$id<0)throw new \RuntimeException('MIRROR_SOURCE_NOT_FOUND');
+        $previous=[];$options=[];if($id>0){$store=self::store();$source=$store->source($id);$previous=$store->secret($source);$options=Store::options($source);}
+        $url=$input['url']??($previous['url']??null);if(!is_string($url))throw new \RuntimeException('MIRROR_SOURCE_URL');$url=Client::url($url);
+        $credentials=['url'=>$url];foreach(['username','password'] as $field){$value=$input[$field]??'';if(!is_string($value))throw new \RuntimeException('MIRROR_SOURCE_CREDENTIALS');if($value===''&&$id>0)$value=$previous[$field];if($value===''||strlen($value)>512||preg_match('/[\x00-\x1f\x7f]/',$value))throw new \RuntimeException('MIRROR_SOURCE_CREDENTIALS');$credentials[$field]=$value;}
+        $types=Selection::normalizeTypes(array_key_exists('content_types',$input)?$input['content_types']:($options['content_types']??Selection::TYPES));
+        return Selection::options(new Client($credentials),$types);
+    }
     public static function work(int $limit=1): array {
         if(!defined('CATALOG_MIRROR_WORKER')||CATALOG_MIRROR_WORKER!==true||PHP_SAPI!=='cli'||getenv('HORUS_UI_GRANT'))throw new \RuntimeException('MIRROR_WORKER_ONLY');
         $store=self::store();$file=$store->directory.'/worker.lock';if(is_link($file))throw new \RuntimeException('MIRROR_STATE');$lock=fopen($file,'c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))return ['busy'=>true,'processed'=>0];chmod($file,0600);

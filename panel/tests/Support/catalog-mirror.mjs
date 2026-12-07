@@ -6,7 +6,25 @@ const assetRoot = new URL('../../src/Public/assets/admin/xcvm/', import.meta.url
 const source = fs.readFileSync(new URL('catalog-mirror.js', assetRoot), 'utf8');
 const context = {window: {}, document: {addEventListener() {}}, TextEncoder};
 vm.runInNewContext(source, context);
-const {ActionGate, counts, active, progress, planFor, awaitingReview, CategoryReview, reviewKey} = context.window.CatalogMirrorUI;
+const {ActionGate, counts, active, progress, planFor, awaitingReview, CategoryReview, reviewKey, normalizeNameRules, contentTypes, categoryFilter, hasEffectiveContent} = context.window.CatalogMirrorUI;
+const plain = value => JSON.parse(JSON.stringify(value));
+
+assert.deepEqual(plain(normalizeNameRules()), [], 'A new source starts without any replacement preset');
+const literalRules = [{find: '[SOURCE]  ', replace: '', scope: 'all'}, {find: 'École', replace: '$1\\literal', scope: 'movie'}, {find: 'أخبار', replace: 'عربية', scope: 'live'}];
+assert.deepEqual(plain(normalizeNameRules(literalRules)), literalRules, 'Rule serialization preserves literal punctuation, spaces, Unicode, empty replacement and order');
+for (const invalid of [[{find: '', replace: '', scope: 'all'}], [{find: 'A', replace: 'B', scope: 'category'}], [{find: 'A\n', replace: 'B', scope: 'live'}], [{find: 'A', replace: '\uD800', scope: 'all'}], [{find: 'ح'.repeat(129), replace: '', scope: 'all'}], Array.from({length: 26}, () => ({find: 'A', replace: 'B', scope: 'all'}))]) assert.equal(normalizeNameRules(invalid), null, 'Invalid title-rule inputs cannot be submitted');
+assert(normalizeNameRules([{find: '😀'.repeat(128), replace: 'ع'.repeat(128), scope: 'episode'}]), 'Rule limits count Unicode characters rather than UTF-16 code units');
+assert.deepEqual(plain(contentTypes()), ['live', 'movie', 'series'], 'Missing legacy selection defaults to every content type');
+assert.deepEqual(plain(contentTypes(['series', 'live'])), ['live', 'series'], 'Type selection has canonical order');
+assert.deepEqual(plain(contentTypes([])), [], 'An explicitly empty type selection never expands to all');
+assert.deepEqual(plain(categoryFilter()), {live: null, movie: null, series: null}, 'Missing legacy category filters default to all');
+const filter = {live: ['9', '0'], movie: [], series: null};
+assert.deepEqual(plain(categoryFilter(filter)), filter, 'Category scope keeps exact selected IDs, explicit none and all distinct');
+assert(hasEffectiveContent(['live'], filter));
+assert(!hasEffectiveContent(['movie'], filter), 'Unselected all-category types cannot make an empty selected type effective');
+assert(!hasEffectiveContent([], categoryFilter()), 'Category all does not silently enable an unselected content type');
+for (const invalid of [{live: [9]}, {live: ['1 OR 1=1']}, {unknown: null}, {series: ['9', '9']}, {movie: Array.from({length: 501}, (_, i) => String(i + 1))}]) assert.equal(categoryFilter(invalid), null, 'Malformed category scope cannot reach the backend');
+assert.deepEqual(plain(filter), {live: ['9', '0'], movie: [], series: null}, 'Normalizing a filter never mutates its source configuration');
 
 let calls = 0, release;
 const gate = new ActionGate();
@@ -100,4 +118,4 @@ for (const language of languages) {
  assert(!Object.values(catalogs[language]).some(value => /\bhorus\b|حورس/iu.test(value)), language + ' contains no platform identity');
  assert(catalogs[language].connectCopy && catalogs[language].artHelp && catalogs[language].redirectHelp && catalogs[language].reviewApproveAllHelp && catalogs[language].state_awaiting_approval);
 }
-console.log('PASS: single-flight actions, paused category review, edited approve-all, row approval, Unicode/body bounds, stale-review isolation, original ordering and four complete tenant languages');
+console.log('PASS: literal title rules, type/category scopes, no empty expansion, single-flight actions, paused review, Unicode/body bounds, stale-review isolation, original ordering and four complete tenant languages');
