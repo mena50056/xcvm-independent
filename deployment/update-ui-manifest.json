@@ -17,12 +17,12 @@
   "panel/src/Public/Controllers/Admin/ServerInstallController.php": "cf25fa8273a3570a3dca130d8040c68b919f7f62f78396478301dfec4f757743",
   "panel/src/Public/Controllers/Admin/SettingsController.php": "9e369baae17cc685e33349461654ecc059a71b05fe588a55646b595d549b3184",
   "panel/src/Public/Views/admin/dashboard.php": "b53133336e60fb4a61f1925309a96e38dc6baf04708ee801c98727a22fb4e284",
-  "panel/src/Public/Views/admin/header.php": "d7ece4fedb8e2053a8ad41c85053a6ba571f43f5747ea934259842161e91300a",
+  "panel/src/Public/Views/admin/header.php": "c34869e797d621c270c6ffa8c613a32e5b84cd23f0e77fe4e35b173e79676a78",
   "panel/src/Public/Views/admin/independent_updates.php": "37597ed78f9876d712de90592f2d839fb5c41ac942b36a39227032f5a765fc1f",
   "panel/src/Public/Views/admin/modules.php": "f7373cb612b45633acc7e65ab214077ba6d469f2371ee097d6ef014fdf5f3c3b",
   "panel/src/Public/Views/admin/server_install.php": "92d2c1bb689db06ffd8fffaab1061820544bb827c057a8f6f873f852cade31bd",
   "panel/src/Public/Views/admin/servers.php": "1ae18ee633834899ca775ff75cd1e39291277233a4d9dee61e2bd397a46f435b",
   "panel/src/Public/Views/admin/settings.php": "d7e9df5c95b148c7e0494209a507cfb9ce36d75582562176c13bb72c0bcedd18",
-  "panel/src/Public/routes/admin.php": "afdc80de32e4b40cdd5e03e90a1d865a1cb9062065f52090a79986853f0d8da7",
+  "panel/src/Public/routes/admin.php": "7468f71cc299e510a7f0cda71c77e40d9a8ad38b9a8819c70fe7cfba3849e218",
   "runtime/ui-shared/Branding.php": "44f502160559c2ac35d82b177179d8daf9dd697a683d1e1e9f34f16f4383ca9a"
 }

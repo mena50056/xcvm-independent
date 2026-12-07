@@ -83,6 +83,7 @@ if [[ "$ROLE" == main ]]; then
   systemctl enable --now xcvm-independent-lab xcvm-independent-fanout xcvm-independent-monitor xcvm-independent-fanout-sync xcvm-independent-signals xcvm-independent-maintenance.timer xcvm-independent-backups.timer xcvm-independent-connections.timer xcvm-independent-proxy-monitor.timer xcvm-independent-geoip.timer xcvm-assistant-install.timer xcvm-independent-updates.timer
   env XCVM_LAB_STATE="$ROOT/.runtime-state/main" PHP_INI_SCAN_DIR= "$SRC/bin/php/bin/php" -c "$ROOT/php.ini" "$SRC/console.php" ytdlp
   python3 "$ROOT/deployment/finish_main.py"
+  systemctl enable --now xcvm-catalog-mirror.timer
   echo "MAIN installed. Private login details: $ROOT/.runtime-state/main/admin-login.json"
 else
   systemctl enable --now xcvm-independent-fanout xcvm-independent-agent

@@ -2,6 +2,8 @@
 
 namespace XcVm\Cli\CronJobs;
 
+use XcVm\Domain\External\CatalogMirrorOrder;
+
 use XcVm\Cli\CommandInterface;
 use XcVm\Cli\CronTrait;
 use XcVm\Core\Cache\FileCache;
@@ -330,6 +332,7 @@ class CacheEngineCronJob implements CommandInterface {
 							}
 						}
 						$this->write(SERIES_TMP_PATH . 'series_map', igbinary_serialize($rSeriesMap));
+						$rSeriesEpisodes = CatalogMirrorOrder::collections($rSeriesEpisodes);
 						foreach ($rSeriesEpisodes as $rSeriesID => $rSeasons) {
 							$this->write(SERIES_TMP_PATH . 'episodes_' . $rSeriesID, igbinary_serialize($rSeasons));
 						}

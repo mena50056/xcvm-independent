@@ -73,6 +73,9 @@ class StreamRedirector {
 				if ($rExtension == 'rtmp') {
 					return false;
 				}
+				if (\XcVm\Domain\External\CatalogMirrorPolicy::blocks($rServers, (int) $rStreamID)) {
+					return false;
+				}
 				header('Location: ' . str_replace(' ', '%20', json_decode($rStream['info']['stream_source'], true)[0]));
 				exit();
 			}

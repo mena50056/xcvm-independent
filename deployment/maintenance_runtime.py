@@ -280,6 +280,9 @@ class Executor:
                     fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError as error:
                     raise MaintenanceError('MAINTENANCE_BUSY') from error
+            pause = getattr(self.backend, 'pause_catalog', None)
+            if self.role == 'main' and callable(pause):
+                stack.enter_context(pause())
             yield
 
     def _journal(self, job):
@@ -589,6 +592,10 @@ class SystemBackend:
             self._common = self._load('_horus_maintenance_common', self.root / 'deployment/update_worker.py')
             self._common.ROOT, self._common.STATE = self.root, self.updates
         return self._common
+
+    def pause_catalog(self):
+        pause = getattr(self.common(), 'pause_catalog', None)
+        return pause() if callable(pause) else contextlib.nullcontext()
 
     def current_version(self):
         if self.role == 'gui':

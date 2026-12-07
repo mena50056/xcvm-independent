@@ -1,0 +1,89 @@
+"""Real legacy-schema catalog mirror QA on a disposable private-socket MariaDB.
+
+No system/client service, TCP port, saved credentials or production state is used.
+Default fixtures are small; --bulk additionally tests 10,000 live records.
+"""
+import argparse
+import json
+import os
+import pathlib
+import pwd
+import shutil
+import subprocess
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument('--bulk', action='store_true')
+args = parser.parse_args()
+if shutil.disk_usage(tempfile.gettempdir()).free < 384 * 1024**2:
+    raise RuntimeError('DISPOSABLE_DATABASE_SPACE_REQUIRED')
+# WSL's virtual filesystem can report more free space than its physical C drive.
+powershell = pathlib.Path('/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe')
+if powershell.is_file():
+    physical = subprocess.run([str(powershell), '-NoProfile', '-NonInteractive', '-Command',
+                               '(Get-PSDrive -Name C).Free'], capture_output=True, text=True, timeout=20)
+    if physical.returncode or int(physical.stdout.strip()) < 384 * 1024**2:
+        raise RuntimeError('PHYSICAL_DATABASE_SPACE_REQUIRED')
+
+with tempfile.TemporaryDirectory(prefix='catalog-mirror-mysql-') as directory:
+    work = pathlib.Path(directory)
+    work.chmod(0o700)
+    data = work / 'data'
+    socket = work / 'mysql.sock'
+    user = pwd.getpwuid(os.geteuid()).pw_name
+    with (work / 'install.log').open('wb') as log:
+        subprocess.run(['mariadb-install-db', '--no-defaults', '--datadir=' + str(data),
+                        '--user=' + user, '--auth-root-authentication-method=normal',
+                        '--skip-test-db', '--innodb-log-file-size=8M', '--aria-log-file-size=8M'],
+                       stdout=log, stderr=log, check=True, timeout=60)
+    process = subprocess.Popen([
+        'mariadbd', '--no-defaults', '--datadir=' + str(data), '--socket=' + str(socket),
+        '--pid-file=' + str(work / 'mysql.pid'), '--skip-networking', '--user=' + user,
+        '--innodb-buffer-pool-size=32M', '--innodb-log-file-size=8M',
+        '--innodb-flush-log-at-trx-commit=2', '--aria-log-file-size=8M',
+        '--innodb-temp-data-file-path=ibtmp1:12M:autoextend:max:32M',
+        '--log-error=' + str(work / 'mysql.log'), '--skip-log-bin',
+    ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    client = ['mariadb', '--no-defaults', '--protocol=socket', '--socket=' + str(socket), '-u', 'root']
+    started = time.monotonic()
+    try:
+        for _ in range(100):
+            if process.poll() is not None:
+                raise RuntimeError('DISPOSABLE_DATABASE_START_FAILED')
+            if socket.exists() and subprocess.run(client + ['-e', 'SELECT 1'], capture_output=True).returncode == 0:
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('DISPOSABLE_DATABASE_READINESS_TIMEOUT')
+        name = 'catalog_mirror_qa'
+        subprocess.run(client + ['-e', 'CREATE DATABASE `' + name + '` CHARACTER SET utf8mb4'],
+                       check=True, capture_output=True)
+        with (ROOT / 'panel/src/bin/install/database.sql').open('rb') as schema:
+            subprocess.run(client + [name], stdin=schema, check=True, capture_output=True, timeout=30)
+        env = dict(os.environ, HORUS_CATALOG_TEST_SOCKET=str(socket), HORUS_CATALOG_TEST_DATABASE=name,
+                   HORUS_CATALOG_TEST_BULK='10000' if args.bulk else '0')
+        result = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-importer.php')], env=env,
+                                text=True, capture_output=True, timeout=300 if args.bulk else 120)
+        if result.returncode:
+            print(result.stdout + '\n' + result.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_DATABASE_QA_FAILED')
+        print(result.stdout, flush=True)
+        cache = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-cache.php')], env=env,
+                               text=True, capture_output=True, timeout=120)
+        if cache.returncode:
+            print(cache.stdout + '\n' + cache.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_CACHE_QA_FAILED')
+        print(cache.stdout, flush=True)
+        size = sum(path.stat().st_size for path in data.rglob('*') if path.is_file())
+        print(json.dumps({'accepted': True, 'private_socket_only': True, 'production_touched': False,
+                          'legacy_schema': True, 'bulk_records': 10000 if args.bulk else 0,
+                          'database_bytes': size, 'seconds': round(time.monotonic() - started, 3)}))
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)

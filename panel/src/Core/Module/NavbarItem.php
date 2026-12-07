@@ -42,6 +42,14 @@ class NavbarItem {
 	/** @var string[] Permission names; OR-checked; empty means no permission gate */
 	public $permissions = [];
 
+	/** Sensitive external credentials are available only to full administrators. */
+	public bool $fullAdminOnly = false;
+
+	public function fullAdminOnly(): self {
+		$this->fullAdminOnly = true;
+		return $this;
+	}
+
 	/** @var int Sort order within the same parent level */
 	public $order = 100;
 

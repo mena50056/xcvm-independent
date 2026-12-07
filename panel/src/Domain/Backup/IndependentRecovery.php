@@ -20,6 +20,12 @@ final class IndependentRecovery {
         foreach (['master.key', 'identity.json', 'config.enc', 'root.enc', 'panel.enc'] as $name) $add($state . '/' . $name, 'independent/state/' . $name, in_array($name, ['master.key','identity.json','config.enc'], true));
         if (strlen($files['independent/state/master.key']) !== 32) throw new \RuntimeException('INVALID_RECOVERY_MASTER_KEY');
         foreach (['management.json','ui-runtime/grants.json'] as $name) $add($state . '/' . $name, 'independent/state/' . $name);
+        $mirror = $state . '/catalog-mirror';
+        if (is_link($mirror)) throw new \RuntimeException('INVALID_RECOVERY_DIRECTORY');
+        if (file_exists($mirror . '/source.key') || file_exists($mirror . '/sources.recovery.json')) {
+            foreach (['source.key','sources.recovery.json'] as $name) $add($mirror . '/' . $name, 'independent/state/catalog-mirror/' . $name, true);
+            if (strlen($files['independent/state/catalog-mirror/source.key']) !== 32) throw new \RuntimeException('INVALID_RECOVERY_SOURCE_KEY');
+        }
         foreach (['proxy_secret', 'proxy_main_url', 'assistant.json', 'modules.php'] as $name) $add($config . '/' . $name, 'independent/config/' . $name);
         $proxy = $config . '/horus_proxy';
         if (is_link($proxy)) throw new \RuntimeException('INVALID_RECOVERY_DIRECTORY');

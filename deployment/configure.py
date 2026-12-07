@@ -140,6 +140,8 @@ if role == 'main':
     geoip_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
     shutil.chown(geoip_dir, 'xcvm_lab', 'xcvm_lab')
     write_geoip_units(ROOT, '/etc/systemd/system')
+    from setup_catalog_mirror import write_units as write_catalog_mirror_units
+    write_catalog_mirror_units(ROOT, '/etc/systemd/system')
     # A failed initial database connection can exit PHP with status zero.
     # Order the consumer after its dependencies and recover that clean exit;
     # otherwise stream readiness remains stale until the minute cache rebuild.

@@ -97,6 +97,9 @@ class PageAuthorization {
 		$rHasID = $rIsEdit ?? RequestManager::has('id');
 
 		switch ($rPage) {
+			case 'catalog_mirror':
+				return Authorization::isFullAdmin();
+
 			case 'isps':
 			case 'isp':
 			case 'asns':

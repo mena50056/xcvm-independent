@@ -1,6 +1,6 @@
 {
   "deployment/bootstrap-main-ip.sh": "bb372182140d1028833e32c894cf5fe1016f372bdbe291428b102ac3b588cb0b",
-  "deployment/configure.py": "fd45dddc9e615541da09509e4ce624c10c84070560cc156223469cce844f7e21",
+  "deployment/configure.py": "25c5d38e6ef01a9e87511a19ea3b2854e412227c1a2c74cfa3b26f8ec242e514",
   "deployment/fetch_release.py": "c9f52e0201cf051f55be8ee7b3bebe1834a604f1f4c6297f45f3bebbf1bac9e3",
   "deployment/install.py": "fa39116f6b616d62f6dd2a67a6ca4ab816f226d94c0c39b5e979088a949a5255",
   "deployment/migration_runtime.py": "1eb4f8eff9e3d0a9bfed0969ba6e634cf1c85b74b2117c9db878520c338c29ef",
@@ -8,7 +8,8 @@
   "deployment/platforms.py": "9cb08aa585060f1b7752780aa0ee868eddf38a7f8338549659a779d6bcf13d5d",
   "deployment/repository.json": "30d74ee3b921a59bd3e3f8a5594afd3fc76a664dae73daaa523aa979553f91b1",
   "deployment/runtime_compat.py": "d60966a4815ce6a128b1d573e186cc43d53a2375c483fa6d3458b6fae93eb7f9",
-  "deployment/setup.sh": "7fdf9f26e3b2403b96b7ccbee31540e6fad0028b654c21ae50232d5217be0ba0",
+  "deployment/setup.sh": "9299c86784e3deb7723309a6d7f6ae2984c4c36a0e0bf6867e34b50bda603cc4",
+  "deployment/setup_catalog_mirror.py": "342cae5bcb4a5d8f9cadf8ffd7f5b95124a7a6666f86d16143057ed088d52558",
   "deployment/trusted-node.py": "334bd1eee518007fd8fbfa2f2b0e64ef0d0d41c97fcd8f505e327937f15b3a40",
   "panel/src/Cli/Commands/IndependentLbInstall.php": "badb9d201a99ff958f91c86fd69aff74bfa9c3c8c74afc1c438abd027d21ab75",
   "panel/src/Cli/Commands/ServerInstallCommand.php": "e1d103918308cccdda024722157e95ee6fde59927ecc923d943d54686505c7ee",

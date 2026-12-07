@@ -9,6 +9,7 @@ use XcVm\Core\Http\RequestManager;
 use XcVm\Core\Util\Encryption;
 use XcVm\Core\Util\ImageUtils;
 use XcVm\Domain\Server\ServerRepository;
+use XcVm\Domain\External\CatalogMirrorOrder;
 use XcVm\Domain\Stream\CategoryService;
 use XcVm\Domain\Stream\StreamSorter;
 use XcVm\Domain\User\UserRepository;
@@ -335,6 +336,7 @@ class Enigma2ApiController {
 		$rCategory->addChild('category_title', 'TV Series [ ' . $rCategoryName . ' ]');
 		$db->query('SELECT * FROM `streams_episodes` t1 INNER JOIN `streams` t2 ON t2.id=t1.stream_id WHERE t1.series_id = ? ORDER BY t1.season_num ASC, t1.episode_num ASC', $rSeriesID);
 		$rRows = $db->get_rows(true, 'season_num', false);
+		$rRows = CatalogMirrorOrder::grouped($rRows);
 
 		foreach (array_keys($rRows) as $rSeasonNum) {
 			$rChannels = $rXML->addChild('channel');
@@ -366,6 +368,7 @@ class Enigma2ApiController {
 		$rCategory->addChild('category_title', 'TV Series [ ' . $rSeriesInfo['title'] . ' Season ' . $rSeason . ' ]');
 		$db->query('SELECT t2.direct_source,t2.stream_source,t2.target_container,t2.id,t1.series_id,t1.season_num FROM `streams_episodes` t1 INNER JOIN `streams` t2 ON t2.id=t1.stream_id WHERE t1.series_id = ? AND t1.season_num = ? ORDER BY  t1.episode_num ASC', $rSeriesID, $rSeason);
 		$rSeriesEpisodes = $db->get_rows();
+		$rSeriesEpisodes = CatalogMirrorOrder::rows($rSeriesEpisodes, null, 'id');
 		$rEpisodeNum = 0;
 
 		foreach ($rSeriesEpisodes as $rEpisode) {

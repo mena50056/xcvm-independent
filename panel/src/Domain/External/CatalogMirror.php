@@ -1,0 +1,35 @@
+<?php
+declare(strict_types=1);
+namespace XcVm\Domain\External;
+
+use XcVm\Core\Auth\Authorization;
+use XcVm\Core\Config\SettingsManager;
+use XcVm\Domain\External\Mirror\{Store,Engine};
+
+/** Only these account-scoped commands are exported to the separate GUI. */
+final class CatalogMirror {
+    private static function gate(): void {if(!Authorization::isFullAdmin())throw new \RuntimeException('MIRROR_FORBIDDEN');}
+    private static function store(): Store {if(defined('HORUS_FULL_UI')||!defined('MAIN_HOME')||!extension_loaded('pdo_sqlite')||!extension_loaded('sodium'))throw new \RuntimeException('MIRROR_MAIN_REQUIRED');$state=(string)getenv('XCVM_LAB_STATE');if($state==='')$state=dirname(rtrim(MAIN_HOME,'/\\'),2).'/.runtime-state/main';return new Store(rtrim($state,'/\\').'/catalog-mirror');}
+    private static function pdo(): \PDO {global $db;if(!isset($db->dbh)||!$db->dbh instanceof \PDO)throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');return $db->dbh;}
+    private static function forcedProxy(): bool {return (bool)self::pdo()->query('SELECT 1 FROM servers WHERE server_type=0 AND enabled=1 AND enable_proxy=1 LIMIT 1')->fetchColumn();}
+    private static function importing(): void {if(self::forcedProxy())throw new \RuntimeException('MIRROR_PROXY_REQUIRED');if(file_exists('/var/lib/xcvm-independent-updates/catalog-mirror.pause'))throw new \RuntimeException('MIRROR_MAINTENANCE_BUSY');}
+    public static function overview(): array {self::gate();return ['sources'=>self::store()->overview(),'tmdb_ready'=>trim((string)SettingsManager::get('tmdb_api_key'))!=='','redirect_policy'=>['mode'=>'direct','source_visible'=>true,'forced_proxy'=>self::forcedProxy()]];}
+    public static function save(array $input): array {self::gate();return self::store()->save($input);}
+    public static function preview(int $id): array {self::gate();return self::store()->queue($id,'preview');}
+    public static function start(int $id,string $planToken=''): array {self::gate();self::importing();return self::store()->queue($id,'import',$planToken);}
+    public static function sync(int $id): array {self::gate();self::importing();return self::store()->queue($id,'sync');}
+    public static function job(string $id): array {self::gate();$store=self::store();return $store->publicJob($store->rawJob($id));}
+    public static function work(int $limit=1): array {
+        if(!defined('CATALOG_MIRROR_WORKER')||CATALOG_MIRROR_WORKER!==true||PHP_SAPI!=='cli'||getenv('HORUS_UI_GRANT'))throw new \RuntimeException('MIRROR_WORKER_ONLY');
+        $store=self::store();$file=$store->directory.'/worker.lock';if(is_link($file))throw new \RuntimeException('MIRROR_STATE');$lock=fopen($file,'c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))return ['busy'=>true,'processed'=>0];chmod($file,0600);
+        try{
+            if(file_exists('/var/lib/xcvm-independent-updates/catalog-mirror.pause'))return ['maintenance'=>true,'processed'=>0];
+            $notify=static function(array $ids,?int $bouquet,array $seriesIds=[]): void {
+                global $db;
+                if($ids){\XcVm\Domain\Stream\StreamProcess::updateStreams($ids);\XcVm\Core\Events\EventDispatcher::dispatch(new \XcVm\Core\Events\Stream\StreamsChangedEvent($ids));}
+                \XcVm\Domain\External\Mirror\CacheInvalidator::refresh(self::pdo(),$db,$ids,$bouquet,$seriesIds);
+            };
+            $engine=new Engine($store,self::pdo(),null,null,$notify,static fn()=>self::forcedProxy());$results=[];for($i=0;$i<max(1,min(2,$limit));$i++){$job=$engine->work();if($job===null)break;$results[]=$job;}return ['busy'=>false,'processed'=>count($results),'jobs'=>$results];
+        }finally{flock($lock,LOCK_UN);fclose($lock);}
+    }
+}

@@ -1,0 +1,70 @@
+<?php
+declare(strict_types=1);
+namespace XcVm\Domain\External\Mirror;
+
+/** Every ownership mapping and its target row share one InnoDB transaction. */
+final class Importer {
+    private const TABLES=['bouquets','streams_categories','streams','streams_series','streams_episodes'];
+    private array $collations=[];
+    public function __construct(private \PDO $pdo,private string $source) {
+        if(!preg_match('/^[a-f0-9]{32}$/D',$source)||$pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql')throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE,\PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('CREATE TABLE IF NOT EXISTS catalog_mirror_items (source_uuid CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,kind VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,external_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,target_table VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,target_id INT NOT NULL,relation_id INT NULL,position INT NOT NULL DEFAULT 0,content_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,artwork_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT "",artwork_state VARCHAR(32) NOT NULL DEFAULT "pending",artwork_at BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(source_uuid,kind,external_id),UNIQUE KEY owned_target(target_table,target_id)) ENGINE=InnoDB');
+        $q=$pdo->prepare('SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('.implode(',',array_fill(0,count(self::TABLES)+1,'?')).')');$q->execute([...self::TABLES,'catalog_mirror_items']);$engines=$q->fetchAll(\PDO::FETCH_KEY_PAIR);if(count($engines)!==6||array_filter($engines,static fn($e)=>strtolower($e)!=='innodb'))throw new \RuntimeException('MIRROR_TRANSACTION_REQUIRED');
+        $columns=$pdo->query('SHOW COLUMNS FROM catalog_mirror_items')->fetchAll(\PDO::FETCH_COLUMN);$expected=['source_uuid','kind','external_id','target_table','target_id','relation_id','position','content_hash','artwork_hash','artwork_state','artwork_at'];sort($columns);sort($expected);if($columns!==$expected)throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');
+        foreach(self::TABLES as $table)foreach($pdo->query('SHOW FULL COLUMNS FROM `'.$table.'`')->fetchAll(\PDO::FETCH_ASSOC) as $column)$this->collations[$table][$column['Field']]=$column['Collation'];
+    }
+    public function mapping(string $kind,string $id): ?array {$q=$this->pdo->prepare('SELECT * FROM catalog_mirror_items WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([$this->source,$kind,$id]);return $q->fetch(\PDO::FETCH_ASSOC)?:null;}
+    private function lookup(string $kind,string $id): int {$map=$this->mapping($kind,$id);if(!$map)throw new \RuntimeException('MIRROR_PARENT_MISSING');return (int)$map['target_id'];}
+    private function write(string $table,array $values,?int $id=null): int {
+        if(!in_array($table,self::TABLES,true))throw new \RuntimeException('MIRROR_TARGET_TABLE');
+        foreach($values as $key=>$value){if(!preg_match('/^[a-z_]+$/D',$key))throw new \RuntimeException('MIRROR_TARGET_COLUMN');$this->text($table,$key,$value);}
+        if($id!==null){$q=$this->pdo->prepare('SELECT 1 FROM `'.$table.'` WHERE id=?');$q->execute([$id]);if(!$q->fetchColumn())$id=null;}
+        if($id===null){$q=$this->pdo->prepare('INSERT INTO `'.$table.'` (`'.implode('`,`',array_keys($values)).'`) VALUES('.implode(',',array_fill(0,count($values),'?')).')');$q->execute(array_values($values));return (int)$this->pdo->lastInsertId();}
+        $q=$this->pdo->prepare('UPDATE `'.$table.'` SET '.implode(',',array_map(static fn($k)=>'`'.$k.'`=?',array_keys($values))).' WHERE id=?');$q->execute([...array_values($values),$id]);return $id;
+    }
+    private function categories(array $item): string {$kind=$item['kind']==='episode'?'series':$item['kind'];$ids=[];foreach($item['categories']?:['0'] as $id)$ids[]=$this->lookup('category_'.$kind,$id);return Store::json($ids);}
+    private function text(string $table,string $field,mixed $value): void {if(is_string($value)&&!str_starts_with((string)($this->collations[$table][$field]??''),'utf8mb4_')&&preg_match('/[\x{10000}-\x{10ffff}]/u',$value))throw new \RuntimeException('MIRROR_UNSUPPORTED_TEXT');}
+    public function preflight(Store $store,string $snapshot,string $name): void {
+        $this->text('bouquets','bouquet_name',$name);
+        foreach(['category_live','category_movie','category_series','live','movie','series','episode'] as $kind){$offset=0;do{$rows=$store->records($snapshot,$kind,$offset,1000);foreach($rows as $item){if(str_starts_with($kind,'category_'))$this->text('streams_categories','category_name',$item['name']);elseif($kind==='series')$this->text('streams_series','title',$item['name']);else{$this->text('streams','stream_display_name',$item['name']);if($kind==='live')$this->text('streams','channel_id',$item['epg_id']);}}$offset+=count($rows);}while(count($rows)===1000);}
+    }
+    public function upsert(array $item,Client $client): int {
+        $kind=$item['kind'];$hash=Normalizer::hash($item);$this->pdo->beginTransaction();try{
+            $q=$this->pdo->prepare('SELECT * FROM catalog_mirror_items WHERE source_uuid=? AND kind=? AND external_id=? FOR UPDATE');$q->execute([$this->source,$kind,$item['id']]);$mapping=$q->fetch(\PDO::FETCH_ASSOC)?:null;$id=$mapping?(int)$mapping['target_id']:null;$relation=null;$recreated=false;
+            if($mapping){$expected=str_starts_with($kind,'category_')?'streams_categories':match($kind){'bouquet'=>'bouquets','series'=>'streams_series','live','movie','episode'=>'streams',default=>''};if($mapping['target_table']!==$expected)throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');$exists=$this->pdo->prepare('SELECT 1 FROM `'.$mapping['target_table'].'` WHERE id=?');$exists->execute([$id]);$recreated=!$exists->fetchColumn();if($recreated)$id=null;}
+            $reset=!$mapping||$mapping['content_hash']!==$hash||$recreated;
+            if(str_starts_with($kind,'category_')){$table='streams_categories';$type=substr($kind,9);$values=['category_type'=>$type==='live'?'live':($type==='movie'?'movie':'series'),'category_name'=>$item['name'],'parent_id'=>0,'cat_order'=>$item['position'],'is_adult'=>0];}
+            elseif($kind==='bouquet'){$table='bouquets';$values=['bouquet_name'=>$item['name']];if(!$id)$values+=['bouquet_channels'=>'[]','bouquet_movies'=>'[]','bouquet_series'=>'[]','bouquet_radios'=>'[]','bouquet_order'=>$item['position']];}
+            elseif($kind==='series'){$table='streams_series';$values=['title'=>$item['name'],'category_id'=>$this->categories($item),'year'=>$item['year'],'rating'=>(int)$item['rating'],'last_modified'=>time()];if($reset)$values+=['tmdb_id'=>$item['tmdb_id'],'cover'=>'','cover_big'=>'','backdrop_path'=>'[]'];}
+            elseif(in_array($kind,['live','movie','episode'],true)){
+                $table='streams';$values=['type'=>match($kind){'live'=>1,'movie'=>2,'episode'=>5},'category_id'=>$this->categories($item),'stream_display_name'=>$item['name'],'stream_source'=>Store::json([$client->media($kind,$item['id'],$item['extension'])]),'target_container'=>$item['extension'],'direct_source'=>1,'direct_proxy'=>0,'enable_transcode'=>0,'transcode_profile_id'=>0,'read_native'=>1,'stream_all'=>0,'allow_record'=>0,'tv_archive_duration'=>0,'tv_archive_server_id'=>0,'tv_archive_pid'=>0,'vframes_server_id'=>0,'vframes_pid'=>0,'order'=>$item['position'],'auto_restart'=>'[]','rtmp_output'=>0,'external_push'=>'[]','custom_ffmpeg'=>'','force_ffmpeg'=>0,'year'=>$item['year'],'rating'=>$item['rating'],'tmdb_id'=>$kind==='live'?null:$item['tmdb_id'],'series_no'=>$kind==='episode'?$this->lookup('series',$item['parent']):0];
+                if(!$mapping||$recreated)$values['added']=time();
+                if(!$reset&&$kind!=='live')unset($values['tmdb_id']);
+                if($kind==='live'){$values['stream_icon']='';$values['channel_id']=$item['epg_id'];$values['movie_properties']='{}';}
+                elseif($reset){$values['stream_icon']='';$values['movie_properties']=json_encode(['name'=>$item['name'],'movie_image'=>'','backdrop_path'=>[],'tmdb_id'=>$item['tmdb_id']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);}
+            }else throw new \RuntimeException('MIRROR_TARGET_KIND');
+            $id=$this->write($table,$values,$id);
+            if($kind==='episode')$relation=$this->write('streams_episodes',['season_num'=>$item['season'],'episode_num'=>$item['episode'],'series_id'=>$this->lookup('series',$item['parent']),'stream_id'=>$id],$mapping&&$mapping['relation_id']?(int)$mapping['relation_id']:null);
+            if($mapping){$q=$this->pdo->prepare('UPDATE catalog_mirror_items SET target_table=?,target_id=?,relation_id=?,position=?,content_hash=?'.($reset?',artwork_hash="",artwork_state="pending",artwork_at=0':'').' WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([$table,$id,$relation,$item['position'],$hash,$this->source,$kind,$item['id']]);}
+            else{$q=$this->pdo->prepare('INSERT INTO catalog_mirror_items(source_uuid,kind,external_id,target_table,target_id,relation_id,position,content_hash) VALUES(?,?,?,?,?,?,?,?)');$q->execute([$this->source,$kind,$item['id'],$table,$id,$relation,$item['position'],$hash]);}
+            $this->pdo->commit();return $id;
+        }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+    public function bouquet(string $name,array $lists): int {
+        $id=$this->upsert(['kind'=>'bouquet','id'=>'1','name'=>$name,'position'=>0],new Client([]));
+        $this->pdo->beginTransaction();try{$this->write('bouquets',['bouquet_name'=>$name,'bouquet_channels'=>Store::json($lists['live']??[]),'bouquet_movies'=>Store::json($lists['movie']??[]),'bouquet_series'=>Store::json($lists['series']??[]),'bouquet_radios'=>'[]'],$id);$this->pdo->commit();return $id;}catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+    public function parent(array $item): void {if(!str_starts_with($item['kind'],'category_'))throw new \RuntimeException('MIRROR_TARGET_KIND');$id=$this->lookup($item['kind'],$item['id']);$parent=$item['parent']!==null&&$this->mapping($item['kind'],$item['parent'])?$this->lookup($item['kind'],$item['parent']):0;if($id===$parent)throw new \RuntimeException('MIRROR_SOURCE_CATEGORY');$q=$this->pdo->prepare('UPDATE streams_categories SET parent_id=? WHERE id=?');$q->execute([$parent,$id]);}
+    public function needsArtwork(array $item): bool {$m=$this->mapping($item['kind'],$item['id']);if(!$m)return false;if($m['artwork_hash']!==Normalizer::hash($item))return true;if(in_array($m['artwork_state'],['matched','ready'],true))return false;$retry=in_array($m['artwork_state'],['not_found','ambiguous'],true)?86400:300;return (int)$m['artwork_at']<time()-$retry;}
+    public function seriesTmdb(string $externalId): ?int {$m=$this->mapping('series',$externalId);if(!$m)return null;$q=$this->pdo->prepare('SELECT tmdb_id FROM streams_series WHERE id=?');$q->execute([$m['target_id']]);$id=$q->fetchColumn();return $id?(int)$id:null;}
+    private static function image(mixed $value): string {if(!is_string($value)||!preg_match('~\Ahttps://image\.tmdb\.org/t/p/[A-Za-z0-9/_\-.]+\z~D',$value))return '';return $value;}
+    public function artwork(array $item,array $art): void {
+        $m=$this->mapping($item['kind'],$item['id']);if(!$m)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$poster=self::image($art['poster']??'');$still=self::image($art['episode_still']??'');$backdrops=array_values(array_filter(array_map([self::class,'image'],(array)($art['backdrops']??[]))));$tmdb=(int)($art['tmdb_id']??0);$state=preg_match('/^[a-z_]{1,30}$/D',(string)($art['state']??''))?(string)$art['state']:'pending';
+        $this->pdo->beginTransaction();try{
+            if($item['kind']==='series'){$values=['cover'=>$poster,'cover_big'=>$poster,'backdrop_path'=>Store::json($backdrops)];if($tmdb>0)$values['tmdb_id']=$tmdb;$this->write('streams_series',$values,(int)$m['target_id']);}
+            else{$q=$this->pdo->prepare('SELECT movie_properties FROM streams WHERE id=?');$q->execute([$m['target_id']]);$properties=json_decode((string)$q->fetchColumn(),true)?:[];$properties['movie_image']=$item['kind']==='episode'?$still:$poster;$properties['backdrop_path']=$backdrops;$episodeId=(int)($art['episode_tmdb_id']??0);if($tmdb>0)$properties['tmdb_id']=$item['kind']==='episode'&&$episodeId>0?$episodeId:$tmdb;$values=['stream_icon'=>$item['kind']==='episode'?$still:$poster,'movie_properties'=>json_encode($properties,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES)];if($tmdb>0)$values['tmdb_id']=$tmdb;$this->write('streams',$values,(int)$m['target_id']);}
+            $q=$this->pdo->prepare('UPDATE catalog_mirror_items SET artwork_hash=?,artwork_state=?,artwork_at=? WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([Normalizer::hash($item),$state,time(),$this->source,$item['kind'],$item['id']]);$this->pdo->commit();
+        }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+}

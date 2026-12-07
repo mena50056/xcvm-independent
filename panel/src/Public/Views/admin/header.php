@@ -34,6 +34,7 @@ $rUpdate = defined('XCVM_INDEPENDENT_LAB') ? (Authorization::isFullAdmin() ? \Xc
  */
 if (!function_exists('_xc_nav_visible')) {
     function _xc_nav_visible(NavbarItem $item, bool $mobile, array $settings): bool {
+        if (!empty($item->fullAdminOnly) && !Authorization::isFullAdmin()) return false;
         if ($item->desktopOnly && $mobile) return false;
         if ($item->settingDisabled !== '' && !empty($settings[$item->settingDisabled])) return false;
         if ($item->divider) return true;

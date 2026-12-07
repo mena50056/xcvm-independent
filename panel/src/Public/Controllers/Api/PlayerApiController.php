@@ -9,6 +9,7 @@ use XcVm\Core\Logging\RefusalLog;
 use XcVm\Core\Util\Encryption;
 use XcVm\Core\Util\ImageUtils;
 use XcVm\Domain\Line\ActiveCodeService;
+use XcVm\Domain\External\CatalogMirrorOrder;
 use XcVm\Domain\Stream\CategoryService;
 use XcVm\Domain\Stream\StreamSorter;
 use XcVm\Domain\User\UserRepository;
@@ -433,6 +434,7 @@ class PlayerApiController {
 		if (!is_array($rRows)) {
 			$rRows = [];
 		}
+		$rRows = CatalogMirrorOrder::grouped($rRows);
 
 		// Older cache entries / DB rows may lack newer columns; default them so
 		// the info block below does not raise undefined-key warnings. += only
@@ -614,7 +616,7 @@ class PlayerApiController {
 			}
 		}
 
-		return $output;
+		return CatalogMirrorOrder::catalog($output, 'series', 'series_id');
 	}
 
 	private function getVodCategories($rCategories) {
@@ -793,6 +795,7 @@ class PlayerApiController {
 		// Sort the whole list, then take the page: slicing first paged the
 		// unsorted ids, so a page did not follow the channel order.
 		$this->userInfo['live_ids'] = StreamSorter::sortChannels($this->userInfo['live_ids'], $this->userInfo);
+		$this->userInfo['live_ids'] = CatalogMirrorOrder::ids($this->userInfo['live_ids']);
 
 		if (!empty($this->limit)) {
 			$this->userInfo['live_ids'] = array_slice($this->userInfo['live_ids'], $this->offset, $this->limit);
@@ -891,7 +894,7 @@ class PlayerApiController {
 			}
 		}
 
-		return $output;
+		return CatalogMirrorOrder::catalog($output, 'live');
 	}
 
 	private function getVodInfo() {
@@ -975,6 +978,7 @@ class PlayerApiController {
 		// Sort the whole list, then take the page: slicing first paged the
 		// unsorted ids, so a page did not follow the channel order.
 		$this->userInfo['vod_ids'] = StreamSorter::sortChannels($this->userInfo['vod_ids'], $this->userInfo);
+		$this->userInfo['vod_ids'] = CatalogMirrorOrder::ids($this->userInfo['vod_ids']);
 
 		if (!empty($this->limit)) {
 			$this->userInfo['vod_ids'] = array_slice($this->userInfo['vod_ids'], $this->offset, $this->limit);
@@ -1059,7 +1063,7 @@ class PlayerApiController {
 			}
 		}
 
-		return $output;
+		return CatalogMirrorOrder::catalog($output, 'movie');
 	}
 
 	private function getDefaultInfo() {

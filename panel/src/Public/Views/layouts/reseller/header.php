@@ -35,6 +35,7 @@ if (count(get_included_files()) == 1) {
  */
 if (!function_exists('_xc_reseller_nav_visible')) {
     function _xc_reseller_nav_visible(NavbarItem $item, bool $mobile, array $settings): bool {
+        if (!empty($item->fullAdminOnly)) return false;
         if ($item->desktopOnly && $mobile) return false;
         if ($item->settingDisabled !== '' && !empty($settings[$item->settingDisabled])) return false;
         if ($item->divider) return true;

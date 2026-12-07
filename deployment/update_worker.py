@@ -65,7 +65,8 @@ def allowed(name):
                 'panel/src/Public/Controllers/', 'panel/src/Public/Views/',
                 'panel/src/Public/routes/', 'panel/src/Public/assets/admin/')
     runtime = {'runtime/bootstrap.php', 'runtime/router.php', 'runtime/LocalCore.php',
-               'runtime/NetworkExposure.php', 'runtime/cluster-http.php', 'runtime/ui-shared/Branding.php'}
+               'runtime/NetworkExposure.php', 'runtime/cluster-http.php', 'runtime/ui-shared/Branding.php',
+               'runtime/catalog-mirror.php', 'runtime/ui-shared/Services.php', 'runtime/ui-main/Services.php'}
     return (name in runtime or name.startswith(prefixes)) and path.suffix.lower() in {
         '.php', '.js', '.css', '.json', '.svg', '.png', '.jpg', '.webp', '.woff', '.woff2', '.ttf', '.ico', '.map'}
 
@@ -440,7 +441,59 @@ def signed_update_gate(candidate, current, role='main'):
     return document
 
 
+@contextlib.contextmanager
+def pause_catalog():
+    """Pause resumable imports while software is replaced; business rows stay intact."""
+    if not (ROOT / 'runtime/catalog-mirror.php').is_file():
+        yield
+        return
+    marker = STATE / 'catalog-mirror.pause'
+    if marker.is_symlink():
+        raise ValueError('Unexpected catalog maintenance marker')
+    token = os.environ.get('_XCVM_CATALOG_PAUSE_TOKEN')
+    if token and marker.is_file() and marker.stat().st_size < 128 and marker.read_text() == token:
+        yield
+        return
+    STATE.mkdir(parents=True, exist_ok=True)
+    token = str(os.getpid()) + ':' + str(time.time_ns())
+    previous_token = os.environ.get('_XCVM_CATALOG_PAUSE_TOKEN')
+    temporary = marker.with_name(marker.name + '.' + token.replace(':', '.'))
+    descriptor = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(descriptor, 'w') as stream:
+        stream.write(token)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(marker)
+    os.environ['_XCVM_CATALOG_PAUSE_TOKEN'] = token
+    timer = 'xcvm-catalog-mirror.timer'
+    service = 'xcvm-catalog-mirror.service'
+    def state(unit):
+        result = subprocess.run(['systemctl', 'is-active', unit], capture_output=True, text=True, timeout=15)
+        return result.stdout.strip()
+    resume = False
+    try:
+        resume = state(timer) in {'active', 'activating'}
+        if resume:
+            subprocess.run(['systemctl', 'stop', timer], check=True, timeout=30)
+        if state(service) in {'active', 'activating'}:
+            subprocess.run(['systemctl', 'stop', service], check=True, timeout=90)
+        yield
+    finally:
+        marker.unlink(missing_ok=True)
+        if previous_token is None:
+            os.environ.pop('_XCVM_CATALOG_PAUSE_TOKEN', None)
+        else:
+            os.environ['_XCVM_CATALOG_PAUSE_TOKEN'] = previous_token
+        if resume and (ROOT / 'runtime/catalog-mirror.php').is_file():
+            subprocess.run(['systemctl', 'start', timer], check=True, timeout=30)
+
+
 def apply_update(candidate, current):
+    with pause_catalog():
+        return _apply_update(candidate, current)
+
+
+def _apply_update(candidate, current):
     signed_update_gate(candidate, current)
     if version(candidate['version']) <= version(current):
         raise ValueError('MAIN update must be newer than installed')

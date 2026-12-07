@@ -2,6 +2,8 @@
 
 $router->api('assistant', [\XcVm\Public\Controllers\Admin\AssistantController::class, 'index']);
 $router->api('iptv_org', [\XcVm\Public\Controllers\Admin\Ajax\IptvOrgAjaxController::class, 'index']);
+$router->get('catalog_mirror', [\XcVm\Public\Controllers\Admin\CatalogMirrorController::class, 'index']);
+$router->api('catalog_mirror', [\XcVm\Public\Controllers\Admin\Ajax\CatalogMirrorAjaxController::class, 'index']);
 
 use XcVm\Public\Controllers\Admin\ActiveCodeController;
 use XcVm\Public\Controllers\Admin\ActiveCodeDetailsController;

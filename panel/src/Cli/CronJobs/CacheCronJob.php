@@ -2,6 +2,8 @@
 
 namespace XcVm\Cli\CronJobs;
 
+use XcVm\Domain\External\CatalogMirrorOrder;
+
 use XcVm\Cli\CommandInterface;
 use XcVm\Cli\CronTrait;
 use XcVm\Core\Cache\FileCache;
@@ -265,7 +267,7 @@ class CacheCronJob implements CommandInterface {
 			return null;
 		}
 		$rEpisodes = [];
-		foreach ($db->get_rows() as $rRow) {
+		foreach (CatalogMirrorOrder::rows($db->get_rows()) as $rRow) {
 			$rEpisodes[intval($rRow['series_id'])][] = $rRow['stream_id'];
 		}
 

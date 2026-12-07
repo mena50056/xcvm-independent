@@ -5,6 +5,7 @@ namespace XcVm\Domain\Stream;
 use XcVm\Core\Config\DomainResolver;
 use XcVm\Core\Util\Encryption;
 use XcVm\Core\Util\ImageUtils;
+use XcVm\Domain\External\CatalogMirrorOrder;
 use XcVm\Infrastructure\Database\DatabaseAware;
 
 /**
@@ -125,7 +126,8 @@ class PlaylistGenerator {
 		$rUserInfo['episode_ids'] = [];
 		if (count($rUserInfo['series_ids']) > 0) {
 			if ($rCached) {
-				foreach ($rUserInfo['series_ids'] as $rSeriesID) {
+				$rCachedSeriesEpisodes = [];
+				foreach ($rUserInfo['series_ids'] as $rSeriesIndex => $rSeriesID) {
 					$__raw_series = @file_get_contents(SERIES_TMP_PATH . 'series_' . intval($rSeriesID));
 					$rSeriesInfo[$rSeriesID] = ($__raw_series !== false ? igbinary_unserialize($__raw_series) : []);
 					$__raw_episodes = @file_get_contents(SERIES_TMP_PATH . 'episodes_' . intval($rSeriesID));
@@ -133,6 +135,10 @@ class PlaylistGenerator {
 					if (!is_array($rSeriesData)) {
 						$rSeriesData = [];
 					}
+					$rCachedSeriesEpisodes[$rSeriesIndex] = $rSeriesData;
+				}
+				foreach (CatalogMirrorOrder::collections($rCachedSeriesEpisodes) as $rSeriesIndex => $rSeriesData) {
+					$rSeriesID = $rUserInfo['series_ids'][$rSeriesIndex];
 					foreach ($rSeriesData as $rSeasonID => $rEpisodes) {
 						foreach ($rEpisodes as $rEpisode) {
 							$rSeriesEpisodes[$rEpisode['stream_id']] = [$rSeasonID, $rEpisode['episode_num']];
@@ -141,16 +147,15 @@ class PlaylistGenerator {
 						}
 					}
 				}
+				unset($rCachedSeriesEpisodes);
 			} else {
 				$db->query('SELECT * FROM `streams_series` WHERE `id` IN (' . implode(',', $rUserInfo['series_ids']) . ')');
 				$rSeriesInfo = $db->get_rows(true, 'id');
 				$db->query('SELECT stream_id, series_id, season_num, episode_num FROM `streams_episodes` WHERE series_id IN (' . implode(',', $rUserInfo['series_ids']) . ') ORDER BY FIELD(series_id,' . implode(',', $rUserInfo['series_ids']) . '), season_num ASC, episode_num ASC');
-				foreach ($db->get_rows(true, 'series_id', false) as $rSeriesID => $rEpisodes) {
-					foreach ($rEpisodes as $rEpisode) {
-						$rSeriesEpisodes[$rEpisode['stream_id']] = [$rEpisode['season_num'], $rEpisode['episode_num']];
-						$rSeriesAllocation[$rEpisode['stream_id']] = $rSeriesID;
-						$rUserInfo['episode_ids'][] = $rEpisode['stream_id'];
-					}
+				foreach (CatalogMirrorOrder::rows($db->get_rows()) as $rEpisode) {
+					$rSeriesEpisodes[$rEpisode['stream_id']] = [$rEpisode['season_num'], $rEpisode['episode_num']];
+					$rSeriesAllocation[$rEpisode['stream_id']] = $rEpisode['series_id'];
+					$rUserInfo['episode_ids'][] = $rEpisode['stream_id'];
 				}
 			}
 		}
@@ -189,6 +194,7 @@ class PlaylistGenerator {
 		if (\XcVm\Domain\Bouquet\ResellerBouquetPolicy::hasCustomOrder($rUserInfo) || in_array($rSettings['channel_number_type'], ['bouquet_new', 'manual'])) {
 			$rChannelIDs = StreamSorter::sortChannels($rChannelIDs, $rUserInfo);
 		}
+		$rChannelIDs = CatalogMirrorOrder::playlist($rChannelIDs, $rUserInfo['episode_ids']);
 
 		unset($rUserInfo['live_ids'], $rUserInfo['vod_ids'], $rUserInfo['radio_ids'], $rUserInfo['episode_ids'], $rUserInfo['channel_ids']);
 

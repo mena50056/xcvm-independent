@@ -61,6 +61,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
           HORUS_MIGRATION_BROWSER_DRIVER: '["node","tests/migration-browser.cjs"]'
+      - run: python3 tests/catalog-mirror-mysql.py
       - run: python3 tests/lifecycle-remote.py
       - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/maintenance hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php
@@ -86,6 +87,15 @@ jobs:
       - run: node hosted-ui/test_maintenance_ui.mjs
       - run: php tests/panel-branding.php
       - run: php tests/panel-branding-auth.php
+      - run: php tests/catalog-mirror-artwork.php
+      - run: php tests/catalog-mirror-state.php
+      - run: php tests/catalog-mirror-policy.php
+      - run: php tests/catalog-mirror-order.php
+      - run: php tests/catalog-mirror-recovery.php
+      - run: python3 tests/catalog-mirror-http.py
+      - run: python3 deployment/test_catalog_mirror_setup.py
+      - run: python3 deployment/test_catalog_mirror_maintenance.py
+      - run: node panel/tests/Support/catalog-mirror.mjs
       - run: python3 tests/panel-branding-routes.py
       - run: node --check hosted-ui/manager/public/app.js
       - run: node --check hosted-ui/manager/public/operations.js

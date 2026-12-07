@@ -338,6 +338,10 @@ class CoreNavbarProvider implements NavbarProviderInterface {
 			->desktopOnly()->order(30));
 
 		// Suppliers
+		NavbarRegistry::add((new NavbarItem('distribution.catalog_mirror'))
+			->parent('distribution')->url('catalog_mirror')->label('catalog_mirror')
+			->icon('fas fa-clone')->fullAdminOnly()->order(15));
+
 		NavbarRegistry::add((new NavbarItem('distribution.suppliers'))
 			->parent('distribution')->url('#')
 			->label('suppliers')->permissions(['streams'])->order(20));
