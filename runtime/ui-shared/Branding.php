@@ -12,6 +12,12 @@ final class Branding
         return preg_match('~^/[A-Z][A-Z0-9_]{0,23}$~D', $base) ? $base : '';
     }
 
+    private static function customer(): bool
+    {
+        $base = (string) getenv('HORUS_UI_BASE_PATH');
+        return self::base() !== '' || ($base === '' && (string) getenv('HORUS_UI_STATE') !== '');
+    }
+
     private static function configuration(): ?array
     {
         static $snapshots = [];
@@ -38,6 +44,7 @@ final class Branding
             || !is_string($data['panel'] ?? null) || '/' . $data['panel'] !== $base
             || !is_string($data['name'] ?? null) || $data['name'] !== trim($data['name'])
             || !preg_match('~\A[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}\z~u', $data['name'])
+            || preg_match('~horus|حورس~iu', $data['name'])
             || !in_array($data['mark'] ?? null, ['horus', 'aziptv'], true)) {
             return null;
         }
@@ -46,20 +53,25 @@ final class Branding
 
     public static function name(): string
     {
-        return self::configuration()['name'] ?? 'حورس';
+        $fallback = self::base() !== '' ? substr(self::base(), 1) : (self::customer() ? 'IPTV' : 'حورس');
+        if (self::base() !== '' && preg_match('~horus|حورس~iu', $fallback)) $fallback = 'IPTV';
+        return self::configuration()['name'] ?? $fallback;
     }
 
     public static function customized(): bool
     {
-        return self::configuration() !== null;
+        return self::customer();
     }
 
     public static function logo(bool $control = false): string
     {
-        if ((self::configuration()['mark'] ?? 'horus') === 'aziptv') {
-            static $revision;
-            $revision ??= substr((string) @hash_file('sha256', dirname(__DIR__, 2) . '/panel/src/Public/assets/admin/xcvm/aziptv-mark.svg'), 0, 12);
-            return self::base() . '/control/assets/aziptv-mark.svg?v=' . $revision;
+        if (self::customer()) {
+            $asset = (self::configuration()['mark'] ?? null) === 'aziptv' ? 'aziptv-mark.svg' : 'panel-mark.svg';
+            static $revisions = [];
+            $file = dirname(__DIR__, 2) . '/panel/src/Public/assets/admin/xcvm/' . $asset;
+            if (!is_file($file)) $file = dirname(__DIR__, 2) . '/hosted-ui/public/assets/' . $asset;
+            $revisions[$asset] ??= substr((string) @hash_file('sha256', $file), 0, 12);
+            return self::base() . '/control/assets/' . $asset . '?v=' . $revisions[$asset];
         }
         return $control ? self::base() . '/control/assets/horus.svg' : 'assets/xcvm/horus-mark.svg';
     }
@@ -68,5 +80,13 @@ final class Branding
     public static function publicData(bool $control = false): array
     {
         return ['name' => self::name(), 'logo' => self::logo($control), 'custom' => self::customized()];
+    }
+
+    /** Presentation copyright, independent of preserved third-party license notices. */
+    public static function rights(string $language = 'en', ?int $year = null): string
+    {
+        $reserved = ['en' => 'All rights reserved.', 'ar' => 'جميع الحقوق محفوظة.',
+            'fr' => 'Tous droits réservés.', 'es' => 'Todos los derechos reservados.'];
+        return '© ' . ($year ?? (int) date('Y')) . ' ' . self::name() . ' — ' . ($reserved[$language] ?? $reserved['en']);
     }
 }
