@@ -1,5 +1,9 @@
 <?php
 
+if (!defined('MAIN_HOME')) { exit(); }
+require_once dirname(rtrim(MAIN_HOME, '/\\'), 2) . '/runtime/ui-shared/Branding.php';
+$rPanelBrand = \Horus\Ui\Branding::publicData();
+
 /**
  * Bootstrap 5 vertical sidebar menu, driven by NavbarRegistry.
  *
@@ -265,9 +269,9 @@ $_menuSections = [
     <div class="app-brand demo">
         <a href="dashboard" class="app-brand-link">
             <span class="app-brand-logo demo">
-                <img src="assets/xcvm/horus-mark.svg" alt="حورس" height="24">
+                <img src="<?= htmlspecialchars($rPanelBrand['logo'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($rPanelBrand['name'], ENT_QUOTES, 'UTF-8') ?>" height="24">
             </span>
-            <span class="app-brand-text demo menu-text fw-bold ms-3">حورس</span>
+            <span class="app-brand-text demo menu-text fw-bold ms-3"><?= htmlspecialchars($rPanelBrand['name'], ENT_QUOTES, 'UTF-8') ?></span>
         </a>
         <a href="javascript:void(0);" class="layout-menu-toggle menu-link text-large ms-auto">
             <i class="icon-base ti menu-toggle-icon d-none d-xl-block"></i>

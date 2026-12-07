@@ -1,6 +1,9 @@
 <?php
-/** First-paint boundary for the shared Horus shell; no user data is processed here. */
+/** First-paint boundary for the shared shell, including trusted tenant identity. */
 if (count(get_included_files()) === 1) { exit(); }
+if (!defined('MAIN_HOME')) { exit(); }
+require_once dirname(rtrim(MAIN_HOME, '/\\'), 2) . '/runtime/ui-shared/Branding.php';
+$rPanelBrand = \Horus\Ui\Branding::publicData();
 ?>
 <link rel="preload" href="assets/xcvm/cairo-panel-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/xcvm/cairo-panel-700.woff2" as="font" type="font/woff2" crossorigin>
@@ -27,10 +30,18 @@ html.horus-booting body{visibility:hidden!important}
 <script>
 (function(){
  var root=document.documentElement;
+ var brand=<?= json_encode($rPanelBrand, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) ?>;
+ root.dataset.horusBrandName=brand.name;root.dataset.horusBrandCustom=String(brand.custom);
  root.classList.add('horus-booting');
  var loader=document.createElement('div');
  loader.id='horus-page-loader';loader.setAttribute('role','status');loader.setAttribute('aria-live','polite');loader.setAttribute('aria-label','جار تحميل الصفحة');
  loader.innerHTML='<svg class="horus-loader-emblem" viewBox="0 0 160 160" aria-hidden="true"><defs><linearGradient id="horus-loading-gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0bd"/><stop offset=".55" stop-color="#e6bd62"/><stop offset="1" stop-color="#ab7a2b"/></linearGradient></defs><circle cx="80" cy="80" r="68" fill="none" stroke="#d7af5918" stroke-width="1"/><circle cx="80" cy="80" r="55" fill="#172233" stroke="#d7af5926"/><g class="horus-loader-orbit"><circle cx="80" cy="80" r="68" fill="none" stroke="url(#horus-loading-gold)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="78 350"/><circle cx="80" cy="12" r="2.5" fill="#f4dc9c"/></g><g class="horus-loader-orbit-back"><circle cx="80" cy="80" r="61" fill="none" stroke="#91bac7" stroke-opacity=".5" stroke-width="1" stroke-dasharray="18 174"/></g><g class="horus-loader-falcon"><g transform="translate(48 45)"><path d="M7 16l22 9-9 8 12 18 12-18-9-8 22-9-9 20-16 21-16-21z" fill="url(#horus-loading-gold)"/><path d="M25 16h14l7 8-12 3-2 10-7-11z" fill="#fff0c5"/><path d="M35 20h5l-3 4z" fill="#111c30"/><path d="M40 24l8 3-11 3z" fill="#e7b857"/></g></g></svg><div class="horus-loader-name" dir="rtl">حورس</div><p class="horus-loader-caption" dir="rtl">جارٍ تجهيز الصفحة</p><div class="horus-loader-track" aria-hidden="true"></div>';
+ if(brand.custom){
+  var emblem=loader.querySelector('.horus-loader-emblem');
+  var mark=document.createElement('img');mark.className='horus-loader-emblem horus-loader-falcon';mark.src=brand.logo;mark.alt='';mark.width=156;mark.height=156;
+  emblem.replaceWith(mark);
+  var name=loader.querySelector('.horus-loader-name');name.textContent=brand.name;name.dir='auto';
+ }
  root.appendChild(loader);
  var fallback=setTimeout(reveal,8000);
  function reveal(){root.classList.remove('horus-booting');if(loader.parentNode)loader.parentNode.removeChild(loader);clearTimeout(fallback);}

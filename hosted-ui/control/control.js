@@ -3,7 +3,7 @@
  const base=document.body.dataset.base,$=id=>document.getElementById(id),views=['home','main','activity','migration','maintenance','account'];
  let csrf='',authenticated=false,words={},lang='en',lastStatus=null,job=null,timer,passwordTimer,epoch=0,pending=null,passwordPending=false,view=views.includes(location.hash.slice(1))?location.hash.slice(1):'home',lastRequest='',credentialId=null;
  class StaleResponse extends Error{}
- const t=(key,values={})=>Object.entries(values).reduce((s,[k,v])=>s.replaceAll('{'+k+'}',String(v)),words[key]||key),error=code=>words['e_'+code]||t('requestFailed');
+ const t=(key,values={})=>Object.entries({...values,brand:document.body.dataset.panelBrandCustom==='true'?document.body.dataset.panelBrandName:words.brandName||'Horus'}).reduce((s,[k,v])=>s.replaceAll('{'+k+'}',String(v)),words[key]||key),error=code=>words['e_'+code]||t('requestFailed');
  const stamp=(v,time=false)=>v?new Intl.DateTimeFormat(lang,{dateStyle:'medium',...(time?{timeStyle:'short'}:{})}).format(new Date(Number(v)*1000)):t('notAvailable');
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  function notice(text,bad=false){$('notice').textContent=text;$('notice').dataset.error=String(bad);$('notice').hidden=!text;}

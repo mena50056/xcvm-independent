@@ -1,10 +1,14 @@
 <?php
 
+if (!defined('MAIN_HOME')) { exit(); }
+require_once dirname(rtrim(MAIN_HOME, '/\\'), 2) . '/runtime/ui-shared/Branding.php';
+$rPanelBrand = \Horus\Ui\Branding::publicData();
+
 // Bootstrap 5 (new-UI) reseller login — shares the XC_VM "Core Access" HUD design
 // with the admin login (single-look dark + red). Auth/flood/redirect handling is
 // done by the reseller controller before this view is included; here we only
 // render. Assets resolve to the admin tree (the reseller code's nginx assets alias points at Public/assets/admin).
-$rBrand = 'حورس';
+$rBrand = $rPanelBrand['name'];
 $rStatusMessages = [
     STATUS_FAILURE         => 'login_message_1',
     STATUS_INVALID_CODE    => 'login_message_2',
@@ -24,7 +28,7 @@ $rRecaptcha = (bool)($rSettings['recaptcha_enable'] ?? false);
     <title data-id="login"><?= htmlspecialchars($rBrand, ENT_QUOTES) ?> | <?= $language::get('login') ?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow">
-    <link rel="icon" type="image/svg+xml" href="assets/xcvm/horus-mark.svg">
+    <link rel="icon" type="image/svg+xml" href="<?= htmlspecialchars($rPanelBrand['logo'], ENT_QUOTES, 'UTF-8') ?>">
     <link rel="stylesheet" href="assets/xcvm/login.css">
 <link rel="stylesheet" href="assets/xcvm/horus-brand.css?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/horus-brand.css'); ?>">
 </head>
@@ -38,7 +42,7 @@ $rRecaptcha = (bool)($rSettings['recaptcha_enable'] ?? false);
             <section class="login-panel">
                 <span class="panel-frame" aria-hidden="true"></span>
 
-                <div class="panel-logo"><img class="horus-login-mark" src="assets/xcvm/horus-mark.svg" alt="حورس" width="68" height="68">
+                <div class="panel-logo"><img class="horus-login-mark" src="<?= htmlspecialchars($rPanelBrand['logo'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($rPanelBrand['name'], ENT_QUOTES, 'UTF-8') ?>" width="68" height="68">
                     <div class="panel-logo-main"><?= htmlspecialchars($rBrand, ENT_QUOTES) ?></div>
                     <div class="panel-title"><?= $language::get('reseller_access') ?></div>
                 </div>

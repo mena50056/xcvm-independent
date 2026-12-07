@@ -1,10 +1,11 @@
 {
-  "pageTitle": "Horus · Client center",
+  "brandName": "Horus",
+  "pageTitle": "{brand} · Client center",
   "language": "Language",
   "setupCenter": "Client center",
   "openPanel": "Open panel ↗",
   "logout": "Sign out",
-  "welcome": "WELCOME TO HORUS",
+  "welcome": "WELCOME TO {brand}",
   "startHere": "Start here",
   "loginHelp": "Use the panel account you received with your subscription. This setup center works before MAIN is installed.",
   "username": "Username",

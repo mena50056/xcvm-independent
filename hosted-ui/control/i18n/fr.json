@@ -1,10 +1,11 @@
 {
-  "pageTitle": "Horus · Espace client",
+  "brandName": "Horus",
+  "pageTitle": "{brand} · Espace client",
   "language": "Langue",
   "setupCenter": "Espace client",
   "openPanel": "Ouvrir le panneau ↗",
   "logout": "Déconnexion",
-  "welcome": "BIENVENUE CHEZ HORUS",
+  "welcome": "BIENVENUE CHEZ {brand}",
   "startHere": "Commencez ici",
   "loginHelp": "Utilisez le compte reçu avec votre abonnement. Ce centre fonctionne avant l’installation de MAIN.",
   "username": "Nom d’utilisateur",

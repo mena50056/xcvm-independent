@@ -65,7 +65,7 @@ def allowed(name):
                 'panel/src/Public/Controllers/', 'panel/src/Public/Views/',
                 'panel/src/Public/routes/', 'panel/src/Public/assets/admin/')
     runtime = {'runtime/bootstrap.php', 'runtime/router.php', 'runtime/LocalCore.php',
-               'runtime/NetworkExposure.php', 'runtime/cluster-http.php'}
+               'runtime/NetworkExposure.php', 'runtime/cluster-http.php', 'runtime/ui-shared/Branding.php'}
     return (name in runtime or name.startswith(prefixes)) and path.suffix.lower() in {
         '.php', '.js', '.css', '.json', '.svg', '.png', '.jpg', '.webp', '.woff', '.woff2', '.ttf', '.ico', '.map'}
 

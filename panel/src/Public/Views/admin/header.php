@@ -1,5 +1,9 @@
 <?php
 
+if (!defined('MAIN_HOME')) { exit(); }
+require_once dirname(rtrim(MAIN_HOME, '/\\'), 2) . '/runtime/ui-shared/Branding.php';
+$rPanelBrand = \Horus\Ui\Branding::publicData();
+
 /**
  * Bootstrap 5 admin header — Vertical Menu Template (v10.11.1).
  *
@@ -77,8 +81,8 @@ $xmIsRtl       = \XcVm\Core\Localization\Translator::isRtl($xmCurrentLang);
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="robots" content="noindex,nofollow">
-    <title>حورس<?= isset($_TITLE) ? ' | ' . htmlspecialchars($_TITLE) : ''; ?></title>
-    <link rel="icon" type="image/svg+xml" href="assets/xcvm/horus-mark.svg">
+    <title><?= htmlspecialchars($rPanelBrand['name'], ENT_QUOTES, 'UTF-8') ?><?= isset($_TITLE) ? ' | ' . htmlspecialchars($_TITLE) : ''; ?></title>
+    <link rel="icon" type="image/svg+xml" href="<?= htmlspecialchars($rPanelBrand['logo'], ENT_QUOTES, 'UTF-8') ?>">
 
     <!-- Fonts -->
     <!-- Icons: Bootstrap 5 chrome uses Tabler (iconify) -->
@@ -135,9 +139,9 @@ $xmIsRtl       = \XcVm\Core\Localization\Translator::isRtl($xmCurrentLang);
             <div class="container-xxl">
                 <span class="app-brand-link d-flex align-items-center">
                     <span class="app-brand-logo demo">
-                        <img src="assets/xcvm/horus-mark.svg" alt="حورس" height="24">
+                        <img src="<?= htmlspecialchars($rPanelBrand['logo'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($rPanelBrand['name'], ENT_QUOTES, 'UTF-8') ?>" height="24">
                     </span>
-                    <span class="app-brand-text fw-bold ms-3">حورس</span>
+                    <span class="app-brand-text fw-bold ms-3"><?= htmlspecialchars($rPanelBrand['name'], ENT_QUOTES, 'UTF-8') ?></span>
                 </span>
             </div>
         </nav>

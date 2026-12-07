@@ -4,6 +4,7 @@ use Horus\Ui\Frontend\Runtime;
 use Horus\Ui\Frontend\Filesystem;
 require dirname(__DIR__).'/server/PanelPath.php';
 require dirname(__DIR__,2).'/runtime/ConnectProtocol.php';
+require_once dirname(__DIR__,2).'/runtime/ui-shared/Branding.php';
 header('X-Content-Type-Options: nosniff');header('Referrer-Policy: same-origin');header('X-Frame-Options: SAMEORIGIN');
 $base=HorusPanelPath::configured();$outer=(string)parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);$path=HorusPanelPath::strip($outer,$base);
 if($path===null){http_response_code(404);exit('Not found');}

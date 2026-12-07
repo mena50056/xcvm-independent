@@ -1,5 +1,9 @@
 <?php
 
+if (!defined('MAIN_HOME')) { exit(); }
+require_once dirname(rtrim(MAIN_HOME, '/\\'), 2) . '/runtime/ui-shared/Branding.php';
+$rPanelBrand = \Horus\Ui\Branding::publicData();
+
 /**
  * Bootstrap 5 reseller footer — closes the Vertical Menu shell opened in
  * reseller/header.php and loads the core Bootstrap 5 script set.
@@ -30,7 +34,7 @@ if (count(get_included_files()) == 1) {
         <div class="container-xxl">
             <div class="footer-container d-flex align-items-center justify-content-center py-4 flex-column text-center">
                 <div class="xc-horus-rights" dir="rtl">
-                    <strong class="xc-horus-brand">حورس | HORUS</strong>
+                    <strong class="xc-horus-brand"><?= htmlspecialchars($rPanelBrand['custom'] ? $rPanelBrand['name'] : 'حورس | HORUS', ENT_QUOTES, 'UTF-8') ?></strong>
                     <span>© <?= date('Y'); ?> حورس — حقوق تصميم وتخصيص الواجهة محفوظة.</span>
                 </div>
                 <details class="xc-upstream-notice" dir="rtl">
