@@ -19,6 +19,8 @@ final class CatalogMirror {
     public static function start(int $id,string $planToken=''): array {self::gate();self::importing();return self::store()->queue($id,'import',$planToken);}
     public static function sync(int $id): array {self::gate();self::importing();return self::store()->queue($id,'sync');}
     public static function job(string $id): array {self::gate();$store=self::store();return $store->publicJob($store->rawJob($id));}
+    public static function categoryReview(string $jobId,int $offset=0,int $limit=10): array {self::gate();return self::store()->categoryReview($jobId,$offset,$limit);}
+    public static function approveCategories(string $jobId,array $decisions=[],bool $all=false,string $token=''): array {self::gate();self::importing();return self::store()->approveCategories($jobId,$decisions,$all,$token,self::pdo());}
     public static function work(int $limit=1): array {
         if(!defined('CATALOG_MIRROR_WORKER')||CATALOG_MIRROR_WORKER!==true||PHP_SAPI!=='cli'||getenv('HORUS_UI_GRANT'))throw new \RuntimeException('MIRROR_WORKER_ONLY');
         $store=self::store();$file=$store->directory.'/worker.lock';if(is_link($file))throw new \RuntimeException('MIRROR_STATE');$lock=fopen($file,'c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))return ['busy'=>true,'processed'=>0];chmod($file,0600);

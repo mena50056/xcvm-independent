@@ -18,11 +18,15 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
             || !hash_equals($_SESSION['catalog_mirror_csrf'], $token)) $this->reject('MIRROR_CSRF', 403);
         $sub = $_POST['sub'] ?? '';
         $raw = $_POST['data'] ?? '{}';
-        if (!is_string($sub) || !in_array($sub, ['overview','save','preview','start','sync','status'], true)
+        if (!is_string($sub) || !in_array($sub, ['overview','save','preview','start','sync','status','review_categories','approve_categories'], true)
             || !is_string($raw) || strlen($raw) > 16384) $this->reject('MIRROR_INVALID_REQUEST', 400);
         try {
+            $shape = json_decode($raw, false, 16, JSON_THROW_ON_ERROR);
+            if (!$shape instanceof \stdClass) $this->reject('MIRROR_INVALID_REQUEST', 400);
             $input = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
             if (!is_array($input)) $this->reject('MIRROR_INVALID_REQUEST', 400);
+            if ($sub === 'approve_categories' && property_exists($shape, 'decisions') && !is_array($shape->decisions))
+                $this->reject('MIRROR_INVALID_REVIEW', 400);
             if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
             $result = match ($sub) {
                 'overview' => CatalogMirror::overview(),
@@ -31,6 +35,9 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
                 'start' => CatalogMirror::start(self::sourceId($input), self::text($input, 'token', 128)),
                 'sync' => CatalogMirror::sync(self::sourceId($input)),
                 'status' => CatalogMirror::job(self::text($input, 'id', 64)),
+                'review_categories' => CatalogMirror::categoryReview(self::jobId($input),
+                    self::integer($input, 'offset', 0, 0, 2000000), self::integer($input, 'limit', 10, 1, 50)),
+                'approve_categories' => self::approve($input),
             };
             $this->ok(['data' => $result]);
         } catch (\JsonException|\InvalidArgumentException $error) {
@@ -54,6 +61,46 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
         if (!is_string($value) || $value === '' || strlen($value) > $limit)
             throw new \InvalidArgumentException('MIRROR_INVALID_REQUEST');
         return $value;
+    }
+
+    private static function jobId(array $input): string
+    {
+        $id = self::text($input, 'id', 32);
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) throw new \InvalidArgumentException('MIRROR_INVALID_REVIEW');
+        return $id;
+    }
+
+    private static function integer(array $input, string $key, int $default, int $minimum, int $maximum): int
+    {
+        $value = $input[$key] ?? $default;
+        if (!(is_int($value) || is_string($value)) || !preg_match('/^(?:0|[1-9][0-9]{0,7})$/D', (string) $value)
+            || (int) $value < $minimum || (int) $value > $maximum)
+            throw new \InvalidArgumentException('MIRROR_INVALID_REVIEW');
+        return (int) $value;
+    }
+
+    private static function approve(array $input): array
+    {
+        $id = self::jobId($input);
+        $token = self::text($input, 'token', 128);
+        $all = array_key_exists('all', $input) ? $input['all'] : false;
+        $decisions = array_key_exists('decisions', $input) ? $input['decisions'] : [];
+        if (!is_bool($all) || !is_array($decisions) || !array_is_list($decisions) || count($decisions) > 10
+            || (!$all && !$decisions)) throw new \InvalidArgumentException('MIRROR_INVALID_REVIEW');
+        $seen = [];
+        foreach ($decisions as $index => $decision) {
+            if (!is_array($decision) || count($decision) !== 3
+                || !in_array($decision['kind'] ?? null, ['live','movie','series'], true)
+                || !(is_int($decision['id'] ?? null) || is_string($decision['id'] ?? null))
+                || !preg_match('/^(?:0|[1-9][0-9]{0,17})$/D', (string) $decision['id'])
+                || !is_string($decision['name'] ?? null) || $decision['name'] === '' || strlen($decision['name']) > 1024)
+                throw new \InvalidArgumentException('MIRROR_INVALID_REVIEW');
+            $key = $decision['kind'] . ':' . $decision['id'];
+            if (isset($seen[$key])) throw new \InvalidArgumentException('MIRROR_INVALID_REVIEW');
+            $seen[$key] = true;
+            $decisions[$index]['id'] = (string) $decision['id'];
+        }
+        return CatalogMirror::approveCategories($id, $decisions, $all, $token);
     }
 
     private static function errorCode(\Throwable $error, string $fallback): string

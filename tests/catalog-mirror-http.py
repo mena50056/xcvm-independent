@@ -11,6 +11,8 @@ final class CatalogMirror {
  public static function start(int $id,string $token):array{return ['operation'=>'import','source_id'=>$id,'token_received'=>$token==='review-token'];}
  public static function sync(int $id):array{return ['operation'=>'sync','source_id'=>$id];}
  public static function job(string $id):array{return ['id'=>$id,'state'=>'running'];}
+ public static function categoryReview(string $id,int $offset=0,int $limit=10):array{return ['job_id'=>$id,'token'=>'category-token','offset'=>$offset,'limit'=>$limit,'pending'=>1,'total'=>1,'items'=>[['kind'=>'live','id'=>'0','source_name'=>'Source category','name'=>'Source category','status'=>'pending','position'=>1]]];}
+ public static function approveCategories(string $id,array $decisions=[],bool $all=false,string $token=''):array{return ['id'=>$id,'state'=>'queued','received_decisions'=>$decisions,'received_all'=>$all,'valid_token'=>$token==='category-token'];}
  public static function work():array{return ['unsafe_worker_executed'=>true];}
 }}
 namespace {
@@ -48,6 +50,38 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-http-') as directory:
             for operation,data,expected in [('overview',{},'sources'),('save',{'name':'Library <literal>','password':'SECRET_INPUT_SENTINEL'},'has_password'),('preview',{'id':7},'operation'),('start',{'id':7,'token':'review-token'},'token_received'),('sync',{'id':7},'operation'),('status',{'id':'a'*32},'state')]:
                 status,result=call(operation,data);assert status==200 and result['result'] is True and expected in result['data']
             print('PASS Every UI operation reaches the intended facade and secrets never enter a response')
+            job='a'*32
+            decision={'kind':'live','id':'0','name':'Approved <literal> name'}
+            status,result=call('review_categories',{'id':job,'offset':0,'limit':10})
+            assert status==200 and result['data']['job_id']==job and result['data']['items'][0]['id']=='0'
+            status,result=call('approve_categories',{'id':job,'token':'category-token','decisions':[decision],'all':True})
+            assert status==200 and result['data']['received_decisions']==[decision] and result['data']['received_all'] is True and result['data']['valid_token'] is True
+            status,result=call('approve_categories',{'id':job,'token':'category-token','decisions':[dict(decision,id=0)]})
+            assert status==200 and result['data']['received_decisions']==[decision] and result['data']['received_all'] is False
+            for sub,data,expected in [
+                ('review_categories',{'id':'not-a-job'},'MIRROR_INVALID_REVIEW'),
+                ('review_categories',{'id':job,'offset':True},'MIRROR_INVALID_REVIEW'),
+                ('review_categories',{'id':job,'offset':-1},'MIRROR_INVALID_REVIEW'),
+                ('review_categories',{'id':job,'limit':51},'MIRROR_INVALID_REVIEW'),
+                ('review_categories',{'id':job,'limit':[]},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job},'MIRROR_INVALID_REQUEST'),
+                ('approve_categories',{'id':job,'token':'category-token'},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','all':'false'},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','all':True,'decisions':{}},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','decisions':[dict(decision,kind='episode')]},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','decisions':[dict(decision,id='1 OR 1=1')]},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','decisions':[dict(decision,name=[])]},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','decisions':[dict(decision,name='x'*1025)]},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','decisions':[dict(decision,target_id=17)]},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','decisions':[decision,decision]},'MIRROR_INVALID_REVIEW'),
+                ('approve_categories',{'id':job,'token':'category-token','decisions':[dict(decision,id=str(n+1)) for n in range(11)]},'MIRROR_INVALID_REVIEW'),
+            ]:
+                actual,result=call(sub,data);assert actual==400 and result=={'result':False,'error':expected},(sub,data,actual,result)
+            for operation in ['review_categories','approve_categories']:
+                for kwargs,status,code in [({'role':'reseller'},403,'MIRROR_FORBIDDEN'),({'csrf':'bad'},403,'MIRROR_CSRF'),({'method':'GET'},405,'MIRROR_POST_REQUIRED')]:
+                    actual,result=call(operation,{'id':job,'token':'category-token','all':True},**kwargs)
+                    assert actual==status and result=={'result':False,'error':code},(operation,kwargs,actual,result)
+            print('PASS Category approval endpoints keep full-admin/CSRF/POST gates, typed pagination, bounded names and exact decision shapes')
         finally:
             process.terminate();process.wait(timeout=5)
 
@@ -55,10 +89,11 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-http-') as directory:
 with tempfile.TemporaryDirectory(prefix='catalog-mirror-rpc-') as directory:
     fixture=pathlib.Path(directory)/'rpc.php'
     fixture.write_text(r'''<?php
-namespace XcVm\Domain\External {final class CatalogMirror {public static function overview():array{return ['ok'=>true];}public static function work():array{throw new \LogicException('WORKER_EXECUTED');}}}
+namespace XcVm\Domain\External {final class CatalogMirror {public static function overview():array{return ['ok'=>true];}public static function categoryReview(string $id,int $offset=0,int $limit=10):array{return ['review'=>$id];}public static function approveCategories(string $id,array $decisions=[],bool $all=false,string $token=''):array{return ['approved'=>$id];}public static function work():array{throw new \LogicException('WORKER_EXECUTED');}}}
 namespace {require '__ROOT__/runtime/ui-main/Services.php';$r=new \ReflectionClass(\Horus\Ui\Main\Services::class);$service=$r->newInstanceWithoutConstructor();$r->getProperty('allowed')->setValue($service,['XcVm\\Domain\\External\\CatalogMirror'=>true]);
+$r->getProperty('uiRoot')->setValue($service,'');$r->getProperty('mainRoot')->setValue($service,'/fixture-main');
 foreach(['work','store','pdo','forcedProxy'] as $method){try{$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>[]]);throw new \LogicException('UNSAFE_METHOD_ALLOWED');}catch(\InvalidArgumentException $e){if($e->getMessage()!=='BACKEND_METHOD_DENIED')throw $e;}}
-$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>'overview','args'=>[]]);if(($value['result']['ok']??false)!==true)throw new \RuntimeException('READ_COMMAND_DENIED');echo 'PASS GUI bridge exports user commands and refuses worker/internal entry points'.PHP_EOL;}
+$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>'overview','args'=>[]]);if(($value['result']['ok']??false)!==true)throw new \RuntimeException('READ_COMMAND_DENIED');foreach(['categoryReview','approveCategories'] as $method){$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>[str_repeat('a',32)]]);if(!in_array(str_repeat('a',32),$value['result'],true))throw new \RuntimeException('APPROVAL_COMMAND_DENIED');}echo 'PASS GUI bridge exports user commands and refuses worker/internal entry points'.PHP_EOL;}
 '''.replace('__ROOT__',ROOT.as_posix().replace("'","\\'")),encoding='utf-8')
     result=subprocess.run(['php',str(fixture)],capture_output=True,text=True,timeout=15)
     if result.returncode:raise RuntimeError(result.stdout+result.stderr)

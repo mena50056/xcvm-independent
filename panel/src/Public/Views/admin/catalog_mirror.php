@@ -64,6 +64,16 @@ $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . s
                 <p id="cm-artwork-note" class="cm-notice cm-warning" hidden></p>
                 <p id="cm-job-error" class="cm-notice cm-error" hidden></p>
             </section>
+            <section id="cm-review" class="cm-card cm-review" aria-labelledby="cm-review-title" hidden>
+                <div class="cm-card-heading"><div><span class="cm-overline"><?= $cmText('reviewEyebrow') ?></span><h2 id="cm-review-title"><?= $cmText('reviewTitle') ?></h2><p><?= $cmText('reviewHelp') ?></p></div><span class="cm-tag cm-tag-warning"><?= $cmText('state_awaiting_approval') ?></span></div>
+                <div class="cm-review-status"><strong id="cm-review-summary" aria-live="polite"></strong><button id="cm-review-refresh" class="cm-link" type="button"><i class="icon-base ti tabler-refresh" aria-hidden="true"></i><?= $cmText('reviewRefresh') ?></button></div>
+                <p id="cm-review-loading" class="cm-meta"><?= $cmText('reviewLoading') ?></p>
+                <p id="cm-review-empty" class="cm-meta" hidden><?= $cmText('reviewNoRows') ?></p>
+                <div id="cm-review-table" class="cm-table-wrap" hidden><table class="cm-table cm-review-table"><thead><tr><th scope="col"><?= $cmText('position') ?></th><th scope="col"><?= $cmText('contentType') ?></th><th scope="col"><?= $cmText('reviewOriginal') ?></th><th scope="col"><?= $cmText('reviewProposed') ?></th><th scope="col"><?= $cmText('reviewDecision') ?></th></tr></thead><tbody id="cm-review-rows"></tbody></table></div>
+                <div class="cm-review-pagination"><span id="cm-review-page" class="cm-meta"></span><div class="cm-inline-actions"><button id="cm-review-prev" class="btn btn-outline-secondary" type="button"><?= $cmText('reviewPrevious') ?></button><button id="cm-review-next" class="btn btn-outline-secondary" type="button"><?= $cmText('reviewNext') ?></button></div></div>
+                <p id="cm-review-dirty" class="cm-meta" hidden><?= $cmText('reviewSaveFirst') ?></p>
+                <div class="cm-review-footer"><p><?= $cmText('reviewApproveAllHelp') ?></p><button id="cm-review-all" class="btn btn-primary" type="button"><i class="icon-base ti tabler-checks" aria-hidden="true"></i><?= $cmText('reviewApproveAll') ?></button></div>
+            </section>
             <section id="cm-plan" class="cm-card cm-plan" aria-labelledby="cm-plan-title" hidden>
                 <div class="cm-card-heading"><div><span class="cm-overline"><?= $cmText('libraryPreview') ?></span><h2 id="cm-plan-title"><?= $cmText('planTitle') ?></h2><p><?= $cmText('planHelp') ?></p></div><span class="cm-tag cm-tag-success"><?= $cmText('sameOrder') ?></span></div>
                 <div id="cm-plan-counts" class="cm-metrics"></div>

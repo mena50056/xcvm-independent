@@ -127,6 +127,11 @@ $drain = static function (string $id, bool $allowFailure = false) use ($stateDir
         $fresh = new Store($stateDirectory);
         $result = (new Engine($fresh, $pdo, $clients, $artworks, $notify, $policy))->work(1.0, 3);
         $job = $fresh->publicJob($fresh->rawJob($id));
+        if ($job['state'] === 'awaiting_approval') {
+            $review = $fresh->categoryReview($id);
+            $fresh->approveCategories($id, [], true, $review['token'], $pdo);
+            continue; // Explicit fixture administrator approval, never a production default.
+        }
         if ($job['state'] === 'failed' && !$allowFailure) throw new RuntimeException('Fixture job failed: ' . $job['error']);
         if (in_array($job['state'], ['succeeded', 'failed'], true)) return $job;
         unset($result, $fresh);
@@ -156,7 +161,7 @@ check(!str_contains(implode('', $store->db->query('SELECT data FROM records')->f
 $import = $store->queue($sourceId, 'import', $plan['plan']['token']);
 check($store->queue($sourceId, 'import', $plan['plan']['token'])['id'] === $import['id'], 'Repeated import requests share the existing queued job');
 $complete = $drain($import['id']);
-check($complete['state'] === 'succeeded' && $complete['counts']['artwork_matched'] === 8, 'Resumed worker chunks complete catalog and TMDB artwork enrichment automatically');
+check($complete['state'] === 'succeeded' && $complete['counts']['artwork_matched'] === 8, 'Approved worker chunks complete catalog and TMDB artwork enrichment automatically');
 $writer = new Importer($pdo, $sourceUuid);
 $mapped = static fn(string $kind, string $id): int => (int) $writer->mapping($kind, $id)['target_id'];
 $bouquetId = $mapped('bouquet', '1');

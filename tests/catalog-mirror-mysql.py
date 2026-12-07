@@ -76,6 +76,20 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-mysql-') as directory:
             print(cache.stdout + '\n' + cache.stderr, flush=True)
             raise RuntimeError('CATALOG_MIRROR_REAL_CACHE_QA_FAILED')
         print(cache.stdout, flush=True)
+        # A separate empty schema proves the approval hold creates neither
+        # business rows nor an ownership table, without disturbing importer QA.
+        approval_database = 'catalog_mirror_approval_qa'
+        subprocess.run(client + ['-e', 'CREATE DATABASE `' + approval_database + '` CHARACTER SET utf8mb4'],
+                       check=True, capture_output=True)
+        with (ROOT / 'panel/src/bin/install/database.sql').open('rb') as schema:
+            subprocess.run(client + [approval_database], stdin=schema, check=True, capture_output=True, timeout=30)
+        approval_env = dict(env, HORUS_CATALOG_TEST_DATABASE=approval_database)
+        approval = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-approval.php')], env=approval_env,
+                                  text=True, capture_output=True, timeout=120)
+        if approval.returncode:
+            print(approval.stdout + '\n' + approval.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_APPROVAL_QA_FAILED')
+        print(approval.stdout, flush=True)
         size = sum(path.stat().st_size for path in data.rglob('*') if path.is_file())
         print(json.dumps({'accepted': True, 'private_socket_only': True, 'production_touched': False,
                           'legacy_schema': True, 'bulk_records': 10000 if args.bulk else 0,

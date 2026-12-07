@@ -35,6 +35,17 @@ try{
  $recovery=$store->exportRecovery();verify(!str_contains($recovery,'PRIVATE_PASSWORD')&&!str_contains($recovery,'records')&&!str_contains($recovery,'active_job'),'Recovery snapshot contains encrypted source configuration without jobs or catalog plans');
  $copy=$root.'/restored';mkdir($copy,0700);copy($root.'/state/source.key',$copy.'/source.key');file_put_contents($copy.'/sources.recovery.json',$recovery);$restored=new Store($copy);verify($restored->source($id)['uuid']===$raw['uuid']&&$restored->secret($restored->source($id))['password']==='PRIVATE_PASSWORD','Recovery preserves source ID, UUID and credentials for SQL ownership mappings');verify($restored->source($id)['last_synced']===null&&$restored->next()===null,'Recovery never replays a queued import or starts a first import automatically');
  mkdir($root.'/missing-key',0700);file_put_contents($root.'/missing-key/sources.recovery.json',$recovery);fails(static fn()=>new Store($root.'/missing-key'),'MIRROR_RECOVERY_PAIR');
+ $blocked=$store->save(['name'=>'Pending review','url'=>'https://source.example','username'=>'REVIEW_USER','password'=>'REVIEW_PASSWORD','refresh_minutes'=>15]);$held=$store->queue($blocked['id'],'sync');$heldRaw=$store->rawJob($held['id']);$reviewToken=bin2hex(random_bytes(24));
+ $store->change($held['id'],['state'=>'awaiting_approval','phase'=>'review_categories']);
+ $q=$store->db->prepare('INSERT INTO category_review_jobs(job_id,snapshot,revision,token,resume_phase,resume_cursor,resume_done,resume_total) VALUES(?,?,?,?,?,?,?,?)');$q->execute([$held['id'],$heldRaw['snapshot'],$heldRaw['revision'],$reviewToken,'content','{}',0,1]);
+ $q=$store->db->prepare('INSERT INTO category_reviews(job_id,kind,external_id,source_name,name,status,position,source_hash) VALUES(?,?,?,?,?,?,?,?)');$q->execute([$held['id'],'live','0','Uncategorized','Uncategorized','pending',1,str_repeat('a',64)]);
+ $q=$store->db->prepare('UPDATE sources SET last_synced=? WHERE id=?');$q->execute([time()-86400,$blocked['id']]);
+ verify($store->queue($blocked['id'],'sync')['id']===$held['id'],'Waiting approval is active and repeated sync never bypasses the hold');
+ fails(static fn()=>$store->save(['id'=>$blocked['id'],'name'=>'Changed','url'=>'https://source.example']),'MIRROR_JOB_BUSY');
+ verify($store->next()===null,'Scheduler skips an overdue source waiting for category approval');
+ $reloaded=new Store($root.'/state');$review=$reloaded->categoryReview($held['id']);verify($review['token']===$reviewToken&&$review['pending']===1&&$review['items'][0]['id']==='0','Pending review and immutable token survive worker restarts');
+ verify($reloaded->publicJob($reloaded->rawJob($held['id']))['category_review']['pending']===1,'Job status exposes the pending category count to the GUI');
+ $privateRecovery=$store->exportRecovery();verify(!str_contains($privateRecovery,$reviewToken)&&!str_contains($privateRecovery,'category_reviews'),'Recovery configuration excludes pending approval tokens and never replays an old review');unset($reloaded);
  $media=new Client($secret);verify($media->media('live','99','m3u8')==='https://source.example/live/PRIVATE_USER/PRIVATE_PASSWORD/99.m3u8','Redirect sources use the authorized account watch URL');
 }finally{
  unset($store,$restored,$engine);

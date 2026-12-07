@@ -20,6 +20,9 @@ final class Store {
         $this->db->exec('CREATE INDEX IF NOT EXISTS records_order ON records(job_id,kind,position)');
         $this->db->exec('CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state,created)');
         $this->db->exec('CREATE TABLE IF NOT EXISTS metadata(name TEXT PRIMARY KEY,value TEXT NOT NULL)');
+        $this->db->exec('CREATE TABLE IF NOT EXISTS category_approvals(source_uuid TEXT NOT NULL,kind TEXT NOT NULL,external_id TEXT NOT NULL,source_name TEXT NOT NULL,name TEXT NOT NULL,source_hash TEXT NOT NULL,approved_at INTEGER NOT NULL,PRIMARY KEY(source_uuid,kind,external_id))');
+        $this->db->exec('CREATE TABLE IF NOT EXISTS category_reviews(job_id TEXT NOT NULL,kind TEXT NOT NULL,external_id TEXT NOT NULL,source_name TEXT NOT NULL,name TEXT NOT NULL,status TEXT NOT NULL,position INTEGER NOT NULL,source_hash TEXT NOT NULL,PRIMARY KEY(job_id,kind,external_id))');
+        $this->db->exec('CREATE TABLE IF NOT EXISTS category_review_jobs(job_id TEXT PRIMARY KEY,snapshot TEXT NOT NULL,revision INTEGER NOT NULL,token TEXT NOT NULL,resume_phase TEXT NOT NULL,resume_cursor TEXT NOT NULL,resume_done INTEGER NOT NULL,resume_total INTEGER NOT NULL)');
         if(!$this->db->query('SELECT value FROM metadata WHERE name="initialized"')->fetchColumn()){$this->restoreRecovery();$this->db->exec('INSERT INTO metadata(name,value) VALUES("initialized","1")');}
         if(!is_file($directory.'/sources.recovery.json'))$this->exportRecovery();
     }
@@ -45,7 +48,7 @@ final class Store {
         else{$q=$this->db->prepare('INSERT INTO sources(uuid,name,url,sealed,refresh_minutes,enabled,updated) VALUES(?,?,?,?,?,?,?)');$q->execute([$uuid,$name,$url,$sealed,$refresh,$enabled,$now]);$id=(int)$this->db->lastInsertId();}
         return $this->publicSource($this->source($id));
     }
-    public function active(array $source): ?array {if(empty($source['active_job']))return null;$job=$this->rawJob($source['active_job']);return in_array($job['state'],['queued','running'],true)?$job:null;}
+    public function active(array $source): ?array {if(empty($source['active_job']))return null;$job=$this->rawJob($source['active_job']);return in_array($job['state'],['queued','running','awaiting_approval'],true)?$job:null;}
     public function queue(int $sourceId,string $operation,string $token=''): array {
         if(!in_array($operation,['preview','import','sync'],true))throw new \RuntimeException('MIRROR_OPERATION');
         $this->db->exec('BEGIN IMMEDIATE');try{
@@ -62,16 +65,96 @@ final class Store {
     public function records(string $snapshot,string $kind,int $offset=0,int $limit=200): array {$q=$this->db->prepare('SELECT data FROM records WHERE job_id=? AND kind=? ORDER BY position,external_id LIMIT ? OFFSET ?');$q->bindValue(1,$snapshot);$q->bindValue(2,$kind);$q->bindValue(3,$limit,\PDO::PARAM_INT);$q->bindValue(4,$offset,\PDO::PARAM_INT);$q->execute();return array_map(static fn($s)=>json_decode($s,true,32,JSON_THROW_ON_ERROR),$q->fetchAll(\PDO::FETCH_COLUMN));}
     public function count(string $snapshot,string $kind): int {$q=$this->db->prepare('SELECT COUNT(*) FROM records WHERE job_id=? AND kind=?');$q->execute([$snapshot,$kind]);return (int)$q->fetchColumn();}
     public function recordById(string $snapshot,string $kind,string $id): ?array {$q=$this->db->prepare('SELECT data FROM records WHERE job_id=? AND kind=? AND external_id=?');$q->execute([$snapshot,$kind,$id]);$s=$q->fetchColumn();return $s===false?null:json_decode($s,true,32,JSON_THROW_ON_ERROR);}
+    /** Read-only target inspection happens before the writer can create its mapping table. */
+    public function prepareCategoryReview(string $jobId,\PDO $target): bool {
+        $job=$this->rawJob($jobId);$source=$this->source((int)$job['source_id']);
+        if($job['operation']==='preview')throw new \RuntimeException('MIRROR_REVIEW_NOT_READY');
+        if((int)$job['revision']!==(int)$source['revision']||$source['active_job']!==$jobId)throw new \RuntimeException('MIRROR_REVIEW_STALE');
+        if($this->reviewMeta($jobId)){$this->reviewContext($jobId);$ready=$this->reviewSummary($jobId)['pending']===0;if(!$ready)$this->change($jobId,['state'=>'awaiting_approval','phase'=>'review_categories']);return $ready;}
+        $existing=Importer::categoryMetadata($target,$source['uuid']);
+        $q=$this->db->prepare('SELECT * FROM category_approvals WHERE source_uuid=?');$q->execute([$source['uuid']]);$approved=[];
+        foreach($q->fetchAll(\PDO::FETCH_ASSOC) as $row)$approved[$row['kind'].'/'.$row['external_id']]=$row;
+        $this->db->exec('BEGIN IMMEDIATE');
+        try{
+            $job=$this->rawJob($jobId);$source=$this->source((int)$job['source_id']);
+            if((int)$job['revision']!==(int)$source['revision']||$source['active_job']!==$jobId)throw new \RuntimeException('MIRROR_REVIEW_STALE');
+            if($this->reviewMeta($jobId)){$this->reviewContext($jobId);$ready=$this->reviewSummary($jobId)['pending']===0;if(!$ready)$this->change($jobId,['state'=>'awaiting_approval','phase'=>'review_categories']);$this->db->exec('COMMIT');return $ready;}
+            $resume=$job['phase']==='review_categories'?'content':$job['phase'];
+            $q=$this->db->prepare('INSERT INTO category_review_jobs(job_id,snapshot,revision,token,resume_phase,resume_cursor,resume_done,resume_total) VALUES(?,?,?,?,?,?,?,?)');
+            $q->execute([$jobId,$job['snapshot'],$job['revision'],bin2hex(random_bytes(24)),$resume,$job['cursor'],$job['done'],$job['total']]);
+            $insert=$this->db->prepare('INSERT INTO category_reviews(job_id,kind,external_id,source_name,name,status,position,source_hash) VALUES(?,?,?,?,?,?,?,?)');
+            $ledger=$this->db->prepare('INSERT INTO category_approvals(source_uuid,kind,external_id,source_name,name,source_hash,approved_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_uuid,kind,external_id) DO UPDATE SET source_name=excluded.source_name,name=excluded.name,source_hash=excluded.source_hash,approved_at=excluded.approved_at');
+            foreach(['live','movie','series'] as $kind){$offset=0;do{
+                $rows=$this->records($job['snapshot'],'category_'.$kind,$offset,1000);
+                foreach($rows as $item){$key=$kind.'/'.$item['id'];$old=$approved[$key]??null;$mapped=$existing[$key]??null;$hash=Normalizer::hash($item);
+                    $same=$old!==null&&$old['source_name']===$item['name'];
+                    $legacy=$mapped!==null&&hash_equals($mapped['content_hash'],$hash);
+                    $status=$same||$legacy?'approved':'pending';
+                    // An approval may precede a failed content write. Preserve
+                    // that new alias until its source identity reaches SQL;
+                    // once it has, manual edits of the live name stay intact.
+                    $committed=$mapped!==null&&$same&&hash_equals($mapped['content_hash'],$old['source_hash']);
+                    $name=$status==='approved'?($legacy||$committed?$mapped['name']:$old['name']):$item['name'];
+                    $insert->execute([$jobId,$kind,$item['id'],$item['name'],$name,$status,$item['position'],$hash]);
+                    if($status==='approved')$ledger->execute([$source['uuid'],$kind,$item['id'],$item['name'],$name,$hash,time()]);
+                }$offset+=count($rows);
+            }while(count($rows)===1000);}
+            $ready=$this->reviewSummary($jobId)['pending']===0;
+            if($ready&&$job['phase']==='review_categories')$this->change($jobId,['phase'=>'content']);
+            if(!$ready)$this->change($jobId,['state'=>'awaiting_approval','phase'=>'review_categories']);
+            $this->db->exec('COMMIT');return $ready;
+        }catch(\Throwable $error){try{$this->db->exec('ROLLBACK');}catch(\Throwable){}throw $error;}
+    }
+    private function reviewMeta(string $jobId): ?array {$q=$this->db->prepare('SELECT * FROM category_review_jobs WHERE job_id=?');$q->execute([$jobId]);return $q->fetch(\PDO::FETCH_ASSOC)?:null;}
+    private function reviewSummary(string $jobId): array {$q=$this->db->prepare('SELECT COUNT(*) AS total,COALESCE(SUM(status="pending"),0) AS pending FROM category_reviews WHERE job_id=?');$q->execute([$jobId]);$row=$q->fetch(\PDO::FETCH_ASSOC);$meta=$this->reviewMeta($jobId);return ['total'=>(int)$row['total'],'pending'=>(int)$row['pending'],'token'=>$meta['token']??null];}
+    private function reviewContext(string $jobId,string $token=''): array {
+        $job=$this->rawJob($jobId);$source=$this->source((int)$job['source_id']);$meta=$this->reviewMeta($jobId);
+        if(!$meta||$job['operation']==='preview')throw new \RuntimeException('MIRROR_REVIEW_NOT_READY');
+        if($source['active_job']!==$jobId||(int)$source['revision']!==(int)$job['revision']||(int)$meta['revision']!==(int)$job['revision']||$meta['snapshot']!==$job['snapshot']||$job['state']==='failed'||($token!==''&&!hash_equals($meta['token'],$token)))throw new \RuntimeException('MIRROR_REVIEW_STALE');
+        return [$job,$source,$meta];
+    }
+    public function categoryReview(string $jobId,int $offset=0,int $limit=10): array {
+        [$job]=$this->reviewContext($jobId);$offset=max(0,$offset);$limit=max(1,min(100,$limit));
+        $q=$this->db->prepare('SELECT kind,external_id AS id,source_name,name,status,position FROM category_reviews WHERE job_id=? ORDER BY CASE kind WHEN "live" THEN 0 WHEN "movie" THEN 1 ELSE 2 END,position,external_id LIMIT ? OFFSET ?');
+        $q->bindValue(1,$jobId);$q->bindValue(2,$limit,\PDO::PARAM_INT);$q->bindValue(3,$offset,\PDO::PARAM_INT);$q->execute();$items=$q->fetchAll(\PDO::FETCH_ASSOC);foreach($items as &$item){$item['id']=(string)$item['id'];$item['position']=(int)$item['position'];}unset($item);
+        return ['job_id'=>$jobId]+$this->reviewSummary($jobId)+['offset'=>$offset,'limit'=>$limit,'items'=>$items];
+    }
+    public function approveCategories(string $jobId,array $decisions=[],bool $all=false,string $token='',?\PDO $target=null): array {
+        if($target===null||$target->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql')throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');
+        if($token==='')throw new \RuntimeException('MIRROR_REVIEW_STALE');
+        if(!array_is_list($decisions)||count($decisions)>5000)throw new \RuntimeException('MIRROR_REVIEW_DECISION');
+        $this->db->exec('BEGIN IMMEDIATE');try{
+            [$job,$source,$meta]=$this->reviewContext($jobId,$token);$q=$this->db->prepare('SELECT * FROM category_reviews WHERE job_id=?');$q->execute([$jobId]);$rows=[];foreach($q->fetchAll(\PDO::FETCH_ASSOC) as $row)$rows[$row['kind'].'/'.$row['external_id']]=$row;
+            $names=[];foreach($decisions as $decision){
+                if(!is_array($decision)||count($decision)!==3||!in_array($decision['kind']??null,['live','movie','series'],true)||!is_string($decision['id']??null)||!preg_match('/^(?:0|[1-9][0-9]{0,17})$/D',$decision['id'])||!is_string($decision['name']??null))throw new \RuntimeException('MIRROR_REVIEW_DECISION');
+                $key=$decision['kind'].'/'.$decision['id'];if(!isset($rows[$key])||(isset($names[$key])&&$names[$key]!==$decision['name']))throw new \RuntimeException('MIRROR_REVIEW_DECISION');$names[$key]=$decision['name'];
+            }
+            if($all)foreach($rows as $key=>$row)if($row['status']==='pending'&&!isset($names[$key]))$names[$key]=$row['source_name'];
+            $names=Importer::validateCategoryNames($target,$names);
+            foreach($names as $key=>$name)if($rows[$key]['status']==='approved'&&$rows[$key]['name']!==$name)throw new \RuntimeException('MIRROR_REVIEW_DECISION');
+            $update=$this->db->prepare('UPDATE category_reviews SET name=?,status="approved" WHERE job_id=? AND kind=? AND external_id=?');
+            $ledger=$this->db->prepare('INSERT INTO category_approvals(source_uuid,kind,external_id,source_name,name,source_hash,approved_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_uuid,kind,external_id) DO UPDATE SET source_name=excluded.source_name,name=excluded.name,source_hash=excluded.source_hash,approved_at=excluded.approved_at');
+            foreach($names as $key=>$name){$row=$rows[$key];$update->execute([$name,$jobId,$row['kind'],$row['external_id']]);$ledger->execute([$source['uuid'],$row['kind'],$row['external_id'],$row['source_name'],$name,$row['source_hash'],time()]);}
+            if($job['state']==='awaiting_approval'&&$this->reviewSummary($jobId)['pending']===0)$this->change($jobId,['state'=>'queued','phase'=>$meta['resume_phase'],'cursor'=>$meta['resume_cursor'],'done'=>$meta['resume_done'],'total'=>$meta['resume_total'],'error'=>null]);
+            $this->db->exec('COMMIT');return $this->publicJob($this->rawJob($jobId));
+        }catch(\Throwable $error){try{$this->db->exec('ROLLBACK');}catch(\Throwable){}throw $error;}
+    }
+    public function approvedItem(string $jobId,array $item): array {
+        if(!str_starts_with($item['kind'],'category_'))return $item;
+        $q=$this->db->prepare('SELECT * FROM category_reviews WHERE job_id=? AND kind=? AND external_id=?');$q->execute([$jobId,substr($item['kind'],9),$item['id']]);$row=$q->fetch(\PDO::FETCH_ASSOC);
+        if(!$row||$row['status']!=='approved'||!hash_equals($row['source_hash'],Normalizer::hash($item)))throw new \RuntimeException('MIRROR_CATEGORY_APPROVAL_REQUIRED');
+        $item['approved_name']=$row['name'];return $item;
+    }
     public function overview(): array {return array_map(fn($s)=>$this->publicSource($s),$this->db->query('SELECT * FROM sources ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC));}
     public function publicSource(array $s): array {$secret=$this->secret($s);$username=$secret['username'];return ['id'=>(int)$s['id'],'name'=>$s['name'],'url'=>$s['url'],'username_masked'=>mb_substr($username,0,1).'••••','has_password'=>$secret['password']!=='','revision'=>(int)$s['revision'],'enabled'=>(bool)$s['enabled'],'refresh_minutes'=>(int)$s['refresh_minutes'],'last_synced'=>$s['last_synced']===null?null:(int)$s['last_synced'],'counts'=>json_decode($s['counts'],true)?:[],'job'=>$s['active_job']?$this->publicJob($this->rawJob($s['active_job'])):null,'plan'=>$s['latest_plan']?$this->plan($this->rawJob($s['latest_plan'])):null];}
-    public function publicJob(array $j): array {$out=['id'=>$j['id'],'source_id'=>(int)$j['source_id'],'operation'=>$j['operation'],'state'=>$j['state'],'phase'=>$j['phase'],'progress'=>['done'=>(int)$j['done'],'total'=>(int)$j['total']],'counts'=>json_decode($j['counts'],true)?:[],'source_meta'=>json_decode($j['source_meta'],true)?:[],'error'=>$j['error'],'created'=>(int)$j['created'],'updated'=>(int)$j['updated']];if($j['token'])$out['plan']=$this->plan($j);return $out;}
+    public function publicJob(array $j): array {$out=['id'=>$j['id'],'source_id'=>(int)$j['source_id'],'operation'=>$j['operation'],'state'=>$j['state'],'phase'=>$j['phase'],'progress'=>['done'=>(int)$j['done'],'total'=>(int)$j['total']],'counts'=>json_decode($j['counts'],true)?:[],'source_meta'=>json_decode($j['source_meta'],true)?:[],'error'=>$j['error'],'created'=>(int)$j['created'],'updated'=>(int)$j['updated']];if($j['token'])$out['plan']=$this->plan($j);if($this->reviewMeta($j['id']))$out['category_review']=$this->reviewSummary($j['id']);return $out;}
     private function plan(array $job): array {$categories=[];foreach(['live','movie','series'] as $kind)foreach($this->records($job['snapshot'],'category_'.$kind,0,5000) as $row)$categories[]=['kind'=>$kind,'name'=>$row['name'],'position'=>$row['position']];return ['token'=>$job['token'],'counts'=>json_decode($job['counts'],true)?:[],'categories'=>$categories,'order'=>'source','artwork'=>'tmdb_only','created'=>(int)$job['created']];}
     public function planReady(array $job,array $counts): string {$token=bin2hex(random_bytes(24));$this->change($job['id'],['counts'=>$counts,'token'=>$token]);if($job['operation']==='preview'){$this->change($job['id'],['state'=>'succeeded','phase'=>'completed']);$q=$this->db->prepare('UPDATE sources SET latest_plan=? WHERE id=?');$q->execute([$job['id'],$job['source_id']]);$this->prune((int)$job['source_id']);}return $token;}
     public function finish(array $job,array $counts): void {$this->change($job['id'],['state'=>'succeeded','phase'=>'completed','counts'=>$counts]);$q=$this->db->prepare('UPDATE sources SET counts=?,last_synced=?,next_attempt=0,updated=? WHERE id=?');$q->execute([self::json($counts),time(),time(),$job['source_id']]);$this->prune((int)$job['source_id']);}
     public function fail(array $job,string $error): void {$this->change($job['id'],['state'=>'failed','error'=>$error]);$q=$this->db->prepare('UPDATE sources SET next_attempt=? WHERE id=?');$q->execute([time()+900,$job['source_id']]);$this->prune((int)$job['source_id']);}
     public function next(): ?array {
         $row=$this->db->query('SELECT * FROM jobs WHERE state IN ("queued","running") ORDER BY created,id LIMIT 1')->fetch(\PDO::FETCH_ASSOC);if($row)return $row;
-        $q=$this->db->prepare('SELECT * FROM sources WHERE enabled=1 AND refresh_minutes>0 AND last_synced IS NOT NULL AND last_synced+refresh_minutes*60<=? AND next_attempt<=? ORDER BY last_synced,id LIMIT 1');$q->execute([time(),time()]);$source=$q->fetch(\PDO::FETCH_ASSOC);if(!$source)return null;$job=$this->queue((int)$source['id'],'sync');return $this->rawJob($job['id']);
+        $q=$this->db->prepare('SELECT * FROM sources WHERE enabled=1 AND refresh_minutes>0 AND last_synced IS NOT NULL AND last_synced+refresh_minutes*60<=? AND next_attempt<=? AND NOT EXISTS(SELECT 1 FROM jobs WHERE jobs.id=sources.active_job AND jobs.state IN ("queued","running","awaiting_approval")) ORDER BY last_synced,id LIMIT 1');$q->execute([time(),time()]);$source=$q->fetch(\PDO::FETCH_ASSOC);if(!$source)return null;$job=$this->queue((int)$source['id'],'sync');return $this->rawJob($job['id']);
     }
     public function exportRecovery(): string {
         $lockPath=$this->directory.'/recovery.lock';if(is_link($lockPath))throw new \RuntimeException('MIRROR_STATE');$lock=fopen($lockPath,'c');if(!$lock||!flock($lock,LOCK_EX))throw new \RuntimeException('MIRROR_STATE');chmod($lockPath,0600);
@@ -90,8 +173,15 @@ final class Store {
     public static function json(mixed $value): string {return json_encode($value,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);}
     private function prune(int $sourceId): void {
         $source=$this->source($sourceId);$q=$this->db->prepare('SELECT * FROM jobs WHERE source_id=? ORDER BY created DESC,rowid DESC');$q->execute([$sourceId]);$jobs=$q->fetchAll(\PDO::FETCH_ASSOC);$keepJobs=[];$snapshots=[];$finished=[];
-        foreach($jobs as $index=>$job){if($index<20)$keepJobs[$job['id']]=true;if(in_array($job['state'],['queued','running'],true)||$job['id']===$source['latest_plan']){$keepJobs[$job['id']]=true;$keepJobs[$job['snapshot']]=true;$snapshots[$job['snapshot']]=true;}if(in_array($job['state'],['succeeded','failed'],true)&&count($finished)<2){$finished[$job['snapshot']]=true;$snapshots[$job['snapshot']]=true;$keepJobs[$job['snapshot']]=true;}}
-        $this->db->beginTransaction();try{$dropRecords=$this->db->prepare('DELETE FROM records WHERE job_id=?');$dropJob=$this->db->prepare('DELETE FROM jobs WHERE id=?');foreach($jobs as $job){if(!isset($snapshots[$job['id']]))$dropRecords->execute([$job['id']]);if(!isset($keepJobs[$job['id']]))$dropJob->execute([$job['id']]);}$this->db->commit();}catch(\Throwable $error){if($this->db->inTransaction())$this->db->rollBack();throw $error;}
+        foreach($jobs as $index=>$job){if($index<20)$keepJobs[$job['id']]=true;if(in_array($job['state'],['queued','running','awaiting_approval'],true)||$job['id']===$source['latest_plan']){$keepJobs[$job['id']]=true;$keepJobs[$job['snapshot']]=true;$snapshots[$job['snapshot']]=true;}if(in_array($job['state'],['succeeded','failed'],true)&&count($finished)<2){$finished[$job['snapshot']]=true;$snapshots[$job['snapshot']]=true;$keepJobs[$job['snapshot']]=true;}}
+        $this->db->beginTransaction();try{
+            $dropRecords=$this->db->prepare('DELETE FROM records WHERE job_id=?');$dropJob=$this->db->prepare('DELETE FROM jobs WHERE id=?');$dropReview=$this->db->prepare('DELETE FROM category_reviews WHERE job_id=?');$dropReviewJob=$this->db->prepare('DELETE FROM category_review_jobs WHERE job_id=?');
+            foreach($jobs as $index=>$job){
+                if(!isset($snapshots[$job['id']]))$dropRecords->execute([$job['id']]);
+                if($index>=2&&!in_array($job['state'],['queued','running','awaiting_approval'],true)){$dropReview->execute([$job['id']]);$dropReviewJob->execute([$job['id']]);}
+                if(!isset($keepJobs[$job['id']]))$dropJob->execute([$job['id']]);
+            }$this->db->commit();
+        }catch(\Throwable $error){if($this->db->inTransaction())$this->db->rollBack();throw $error;}
         $this->db->query('PRAGMA wal_checkpoint(PASSIVE)')->fetchAll();
     }
 }

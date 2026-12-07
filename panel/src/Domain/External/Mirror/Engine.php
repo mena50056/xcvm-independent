@@ -15,6 +15,12 @@ final class Engine {
             $this->store->change($job['id'],['state'=>'running','error'=>null]);$client=$this->client($source);
             if($job['phase']==='discover')$this->discover($job,$client,$deadline);
             $job=$this->store->rawJob($job['id']);
+            // Every resumed legacy job passes this gate before constructing a
+            // writer or touching content, bouquets, artwork or their caches.
+            if($job['operation']!=='preview'&&in_array($job['phase'],['review_categories','content','catalog_cache','artwork','final_cache'],true)){
+                if(!$this->store->prepareCategoryReview($job['id'],$this->pdo))return $this->store->publicJob($this->store->rawJob($job['id']));
+                $job=$this->store->rawJob($job['id']);
+            }
             if($job['phase']==='content'&&microtime(true)<$deadline)$this->content($job,$source,$client,$deadline,$maxItems);
             $job=$this->store->rawJob($job['id']);
             if($job['phase']==='catalog_cache'&&microtime(true)<$deadline)$this->cache($job,$source,$deadline,$maxItems);
@@ -42,7 +48,7 @@ final class Engine {
         }
         if($index<$totalSeries)return;
         $this->completeCategories($job['snapshot']);$counts=$this->counts($job['snapshot']);$this->store->planReady($job,$counts);
-        if($job['operation']!=='preview')$this->store->change($job['id'],['phase'=>'content','cursor'=>[],'done'=>0,'total'=>array_sum($counts)]);
+        if($job['operation']!=='preview')$this->store->change($job['id'],['phase'=>'review_categories','cursor'=>[],'done'=>0,'total'=>array_sum($counts)]);
     }
     private function completeCategories(string $snapshot): void {
         foreach(['live','movie','series'] as $kind){
@@ -54,11 +60,11 @@ final class Engine {
     private function counts(string $snapshot): array {$counts=[];foreach(['live','movie','series','episode'] as $kind)$counts[$kind]=$this->store->count($snapshot,$kind);$counts['categories']=0;foreach(['live','movie','series'] as $kind)$counts['categories']+=$this->store->count($snapshot,'category_'.$kind);return $counts;}
     private function content(array $job,array $source,Client $client,float $deadline,int $maxItems): void {
         $writer=new Importer($this->pdo,$source['uuid']);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$ids=[];
-        if($kindIndex===0&&$offset===0)$writer->preflight($this->store,$job['snapshot'],$source['name']);
+        if($kindIndex===0&&$offset===0)$writer->preflight($this->store,$job['snapshot'],$source['name'],$job['id']);
         while($kindIndex<count(self::CONTENT)&&$processed<$maxItems&&microtime(true)<$deadline){
             $kind=self::CONTENT[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(100,$maxItems-$processed));
             if(!$rows){$kindIndex++;$offset=0;continue;}
-            foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;$id=$writer->upsert($item,$client);if(in_array($kind,['live','movie','episode'],true))$ids[]=$id;$offset++;$processed++;$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed]);}
+            foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;$item=$this->store->approvedItem($job['id'],$item);$id=$writer->upsert($item,$client);if(in_array($kind,['live','movie','episode'],true))$ids[]=$id;$offset++;$processed++;$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed]);}
         }
         if($ids&&$this->notify)($this->notify)($ids,null);
         if($kindIndex<count(self::CONTENT)){$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset]]);return;}

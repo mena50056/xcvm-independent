@@ -6,6 +6,26 @@ namespace XcVm\Domain\External\Mirror;
 final class Importer {
     private const TABLES=['bouquets','streams_categories','streams','streams_series','streams_episodes'];
     private array $collations=[];
+    public static function categoryMetadata(\PDO $pdo,string $source): array {
+        if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql'||!preg_match('/^[a-f0-9]{32}$/D',$source))throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');
+        $exists=$pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='catalog_mirror_items'")->fetchColumn();if(!(int)$exists)return [];
+        $q=$pdo->prepare('SELECT m.kind,m.external_id,m.content_hash,m.target_table,c.category_name,c.category_type FROM catalog_mirror_items m JOIN streams_categories c ON c.id=m.target_id WHERE m.source_uuid=? AND m.kind IN ("category_live","category_movie","category_series")');$q->execute([$source]);$out=[];
+        while($row=$q->fetch(\PDO::FETCH_ASSOC)){$kind=substr($row['kind'],9);if($row['target_table']!=='streams_categories'||$row['category_type']!==$kind)throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');$out[$kind.'/'.$row['external_id']]=['name'=>$row['category_name'],'content_hash'=>$row['content_hash']];}return $out;
+    }
+    /** Validate representability without creating a writer, schema or target row. */
+    public static function validateCategoryNames(\PDO $pdo,array $names): array {
+        if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql')throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');
+        $columns=$pdo->query('SHOW FULL COLUMNS FROM streams_categories')->fetchAll(\PDO::FETCH_ASSOC);$column=null;foreach($columns as $candidate)if($candidate['Field']==='category_name')$column=$candidate;
+        if(!$column||!preg_match('/^(?:var)?char\(([0-9]+)\)$/i',$column['Type'],$match)||!is_string($column['Collation']))throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');$limit=min(255,(int)$match[1]);
+        $q=$pdo->prepare('SELECT CHARACTER_SET_NAME FROM information_schema.COLLATIONS WHERE COLLATION_NAME=?');$q->execute([$column['Collation']]);$charset=(string)$q->fetchColumn();if(!preg_match('/^[a-zA-Z0-9_]{1,32}$/D',$charset))throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');
+        foreach($names as $key=>$name){
+            if(!is_string($name)||!preg_match('//u',$name)||preg_match('/[\x00-\x1f\x7f]/',$name))throw new \RuntimeException('MIRROR_CATEGORY_NAME');$name=trim($name);
+            if(!preg_match('/[^\p{Z}\s]/u',$name)||mb_strlen($name,'UTF-8')>$limit)throw new \RuntimeException('MIRROR_CATEGORY_NAME');
+            if(in_array($charset,['utf8','utf8mb3'],true)){if(preg_match('/[\x{10000}-\x{10ffff}]/u',$name))throw new \RuntimeException('MIRROR_UNSUPPORTED_TEXT');}
+            elseif($charset!=='utf8mb4'){$q=$pdo->prepare('SELECT CONVERT(CONVERT(? USING '.$charset.') USING utf8mb4)');$q->execute([$name]);if($q->fetchColumn()!==$name)throw new \RuntimeException('MIRROR_UNSUPPORTED_TEXT');}
+            $names[$key]=$name;
+        }return $names;
+    }
     public function __construct(private \PDO $pdo,private string $source) {
         if(!preg_match('/^[a-f0-9]{32}$/D',$source)||$pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql')throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');
         $pdo->setAttribute(\PDO::ATTR_ERRMODE,\PDO::ERRMODE_EXCEPTION);
@@ -25,16 +45,16 @@ final class Importer {
     }
     private function categories(array $item): string {$kind=$item['kind']==='episode'?'series':$item['kind'];$ids=[];foreach($item['categories']?:['0'] as $id)$ids[]=$this->lookup('category_'.$kind,$id);return Store::json($ids);}
     private function text(string $table,string $field,mixed $value): void {if(is_string($value)&&!str_starts_with((string)($this->collations[$table][$field]??''),'utf8mb4_')&&preg_match('/[\x{10000}-\x{10ffff}]/u',$value))throw new \RuntimeException('MIRROR_UNSUPPORTED_TEXT');}
-    public function preflight(Store $store,string $snapshot,string $name): void {
+    public function preflight(Store $store,string $snapshot,string $name,?string $jobId=null): void {
         $this->text('bouquets','bouquet_name',$name);
-        foreach(['category_live','category_movie','category_series','live','movie','series','episode'] as $kind){$offset=0;do{$rows=$store->records($snapshot,$kind,$offset,1000);foreach($rows as $item){if(str_starts_with($kind,'category_'))$this->text('streams_categories','category_name',$item['name']);elseif($kind==='series')$this->text('streams_series','title',$item['name']);else{$this->text('streams','stream_display_name',$item['name']);if($kind==='live')$this->text('streams','channel_id',$item['epg_id']);}}$offset+=count($rows);}while(count($rows)===1000);}
+        foreach(['category_live','category_movie','category_series','live','movie','series','episode'] as $kind){$offset=0;do{$rows=$store->records($snapshot,$kind,$offset,1000);foreach($rows as $item){if(str_starts_with($kind,'category_')){$approved=$jobId!==null?$store->approvedItem($jobId,$item):$item;$this->text('streams_categories','category_name',$approved['approved_name']??$approved['name']);}elseif($kind==='series')$this->text('streams_series','title',$item['name']);else{$this->text('streams','stream_display_name',$item['name']);if($kind==='live')$this->text('streams','channel_id',$item['epg_id']);}}$offset+=count($rows);}while(count($rows)===1000);}
     }
     public function upsert(array $item,Client $client): int {
         $kind=$item['kind'];$hash=Normalizer::hash($item);$this->pdo->beginTransaction();try{
             $q=$this->pdo->prepare('SELECT * FROM catalog_mirror_items WHERE source_uuid=? AND kind=? AND external_id=? FOR UPDATE');$q->execute([$this->source,$kind,$item['id']]);$mapping=$q->fetch(\PDO::FETCH_ASSOC)?:null;$id=$mapping?(int)$mapping['target_id']:null;$relation=null;$recreated=false;
             if($mapping){$expected=str_starts_with($kind,'category_')?'streams_categories':match($kind){'bouquet'=>'bouquets','series'=>'streams_series','live','movie','episode'=>'streams',default=>''};if($mapping['target_table']!==$expected)throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');$exists=$this->pdo->prepare('SELECT 1 FROM `'.$mapping['target_table'].'` WHERE id=?');$exists->execute([$id]);$recreated=!$exists->fetchColumn();if($recreated)$id=null;}
             $reset=!$mapping||$mapping['content_hash']!==$hash||$recreated;
-            if(str_starts_with($kind,'category_')){$table='streams_categories';$type=substr($kind,9);$values=['category_type'=>$type==='live'?'live':($type==='movie'?'movie':'series'),'category_name'=>$item['name'],'parent_id'=>0,'cat_order'=>$item['position'],'is_adult'=>0];}
+            if(str_starts_with($kind,'category_')){$table='streams_categories';$type=substr($kind,9);$values=['category_type'=>$type==='live'?'live':($type==='movie'?'movie':'series'),'category_name'=>$item['approved_name']??$item['name'],'parent_id'=>0,'cat_order'=>$item['position'],'is_adult'=>0];}
             elseif($kind==='bouquet'){$table='bouquets';$values=['bouquet_name'=>$item['name']];if(!$id)$values+=['bouquet_channels'=>'[]','bouquet_movies'=>'[]','bouquet_series'=>'[]','bouquet_radios'=>'[]','bouquet_order'=>$item['position']];}
             elseif($kind==='series'){$table='streams_series';$values=['title'=>$item['name'],'category_id'=>$this->categories($item),'year'=>$item['year'],'rating'=>(int)$item['rating'],'last_modified'=>time()];if($reset)$values+=['tmdb_id'=>$item['tmdb_id'],'cover'=>'','cover_big'=>'','backdrop_path'=>'[]'];}
             elseif(in_array($kind,['live','movie','episode'],true)){

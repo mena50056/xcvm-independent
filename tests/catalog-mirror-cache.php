@@ -144,6 +144,11 @@ $drain = static function (string $jobId, bool $allowFailure = false) use ($state
         $fresh = new Store($stateDirectory);
         (new Engine($fresh, $pdo, $clients, $artworks, $notify, static fn(): bool => false))->work(1.0, 2);
         $job = $fresh->publicJob($fresh->rawJob($jobId));
+        if ($job['state'] === 'awaiting_approval') {
+            $review = $fresh->categoryReview($jobId);
+            $fresh->approveCategories($jobId, [], true, $review['token'], $pdo);
+            continue; // Fixture administrator deliberately approves these source names.
+        }
         if ($job['state'] === 'failed' && !$allowFailure) throw new RuntimeException('Real cache fixture failed: ' . $job['error']);
         if (in_array($job['state'], ['succeeded', 'failed'], true)) return $job;
     }

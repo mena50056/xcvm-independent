@@ -2,10 +2,23 @@
 
 Full administrators can connect an Xtream account from **Distribution → External
 libraries**. **Connect and copy automatically** saves the connection and queues
-discovery, import and artwork enrichment on MAIN. Closing the interface does not
+discovery, category-name review, import and artwork enrichment on MAIN. Closing the interface does not
 cancel the job. **Analyze only** previews an immutable source snapshot without
 creating content. Initial import and later synchronization include every content
 type the source account exposes.
+
+New category names wait for a full administrator's approval. The source job
+pauses before publishing categories, its bouquet or content; the review list
+itself is private and does not appear in the live category lists. The
+administrator can edit a proposed name and approve individual rows or approve
+the remaining names together. Once all required names are approved, the same
+job resumes automatically in the original source order. Pending jobs remain
+deduplicated and cannot be edited or overtaken by scheduled synchronization.
+
+Existing imported categories remain approved with their current names. An
+administrator's approved alias survives later synchronization. A changed name
+from the source requires a fresh decision while the old approved name stays
+live. Category approval never changes channel, movie, series or episode names.
 
 Each source owns one bouquet, its categories, live channels, movies, series and
 episodes. Category and content order come from the source response. Stable source
