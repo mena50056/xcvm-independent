@@ -23,7 +23,7 @@
   const ports=snapshots.flatMap(s=>s.ports),healthy=ports.filter(p=>p.state==='healthy').length,alerts=snapshots.flatMap(s=>s.alerts).filter(a=>a.state==='active').length;
   $('stat-proxies').textContent=data.nodes.length;$('stat-ports').textContent=snapshots.length?healthy+' / '+ports.length:'—';$('stat-alerts').textContent=snapshots.length?alerts:'—';
   $('stat-viewers').textContent=snapshots.length&&snapshots.every(s=>s.viewers!==null)?num(snapshots.reduce((n,s)=>n+s.viewers,0),'',0):'—';
-  $('stat-note-proxies').textContent=t('Independent edge network','شبكة حورس المستقلة');$('stat-note-ports').textContent=t('Confirmed listeners','البورتات المطبّقة');$('stat-note-alerts').textContent=t('Acknowledged faults remain counted','تظل الأعطال المُقر بها ضمن العدد');$('stat-note-viewers').textContent=t('Tracked separately from Nginx','مستقل عن اتصالات Nginx');
+  $('stat-note-proxies').textContent=t('Independent edge network','شبكة البروكسي المستقلة');$('stat-note-ports').textContent=t('Confirmed listeners','البورتات المطبّقة');$('stat-note-alerts').textContent=t('Acknowledged faults remain counted','تظل الأعطال المُقر بها ضمن العدد');$('stat-note-viewers').textContent=t('Tracked separately from Nginx','مستقل عن اتصالات Nginx');
  }
  function nodes(){
   const focused=document.activeElement?.closest('.hpm-node')?.dataset.id;

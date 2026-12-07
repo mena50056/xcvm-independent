@@ -6,7 +6,7 @@ $hmText = static fn($ar, $en) => $hmAr ? $ar : $en;
 <section class="horus-monitor" data-monitor-page="<?= htmlspecialchars($hmPage, ENT_QUOTES) ?>">
 <header class="horus-monitor-hero">
  <div class="horus-monitor-heading">
-  <div><span class="horus-monitor-eyebrow">HORUS · <?= $hmText('مركز المراقبة', 'OBSERVABILITY') ?></span>
+  <div><span class="horus-monitor-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · <?= $hmText('مركز المراقبة', 'OBSERVABILITY') ?></span>
    <h4><?= $language::get($hmTitle) ?></h4>
    <p class="horus-monitor-caption"><?= $hmText('تابع النشاط، ابحث في السجلات وافحص التفاصيل من مكان واحد.', 'Follow activity, search records and inspect details in one workspace.') ?></p>
   </div>

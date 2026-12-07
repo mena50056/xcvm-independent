@@ -55,11 +55,11 @@ final class SystemVersions {
         $rows = [self::row('release', 'versions_release', $release, 'versions_release_help', 'package'),
             self::row('interface', 'versions_interface', $found ? substr(hash_final($hash), 0, 12) : null, 'versions_interface_help', 'fingerprint')];
         $core = $facts['core'] ?? [];
-        $rows[] = self::row('core', 'Horus Core', !empty($core['available']) ? (($core['ext_version'] ?? '—') . ' · API ' . ($core['api'] ?? '—')) : null, 'versions_core_help', 'shield-check');
+        $rows[] = self::row('core', 'Core', !empty($core['available']) ? (($core['ext_version'] ?? '—') . ' · API ' . ($core['api'] ?? '—')) : null, 'versions_core_help', 'shield-check');
         foreach (['php' => ['PHP', 'code'], 'mysql' => ['MySQL / MariaDB', 'database'], 'redis' => ['Redis', 'bolt'], 'os' => ['versions_os', 'device-desktop']] as $id => [$label, $icon]) {
             $rows[] = self::row($id, $label, $facts[$id] ?? null, 'versions_runtime_help', $icon);
         }
-        foreach (['nginx' => ['Nginx', 'world'], 'fanout' => ['Horus Streaming', 'broadcast'], 'agent' => ['Horus Agent', 'server'], 'yt-dlp' => ['yt-dlp', 'download']] as $id => [$label, $icon]) {
+        foreach (['nginx' => ['Nginx', 'world'], 'fanout' => ['Stream engine', 'broadcast'], 'agent' => ['Node agent', 'server'], 'yt-dlp' => ['yt-dlp', 'download']] as $id => [$label, $icon]) {
             $probe = $facts[$id] ?? [];
             $rows[] = self::row($id, $label, $probe['value'] ?? null, 'versions_binary_help', $icon, $probe['state'] ?? 'unknown');
         }
@@ -72,7 +72,7 @@ final class SystemVersions {
         // Never include assistant.json's endpoint, credentials or other private fields.
         $assistant = self::json($home . 'config/assistant.json');
         $enabled = ($assistant['enabled'] ?? false) === true;
-        $rows[] = self::row('assistant', 'Horus AI', $enabled ? AssistantClient::MODEL : null, 'versions_ai_help', 'sparkles', $enabled ? 'configured' : 'disabled');
+        $rows[] = self::row('assistant', 'AI', $enabled ? AssistantClient::MODEL : null, 'versions_ai_help', 'sparkles', $enabled ? 'configured' : 'disabled');
         return $rows;
     }
 

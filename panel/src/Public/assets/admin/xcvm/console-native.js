@@ -112,9 +112,9 @@ document.addEventListener('DOMContentLoaded',function(){var tabs=document.queryS
 document.addEventListener('DOMContentLoaded',function(){
   var footer=document.querySelector('.content-footer .footer-container');
   if(!footer||footer.querySelector('.xc-horus-rights'))return;
-  var rights=document.createElement('div');rights.className='xc-horus-rights';rights.dir='rtl';
+  var rights=document.createElement('div');rights.className='xc-horus-rights';rights.dir='auto';
   var brand=document.createElement('strong');brand.className='xc-horus-brand';brand.textContent=document.documentElement.dataset.horusBrandCustom==='true'?document.documentElement.dataset.horusBrandName:'حورس | HORUS';
-  var text=document.createElement('span');text.textContent='© '+new Date().getFullYear()+' حورس — حقوق تصميم وتخصيص الواجهة محفوظة.';
+  var text=document.createElement('span');var lang=document.documentElement.lang.split('-')[0];var reserved={en:'All rights reserved.',ar:'جميع الحقوق محفوظة.',fr:'Tous droits réservés.',es:'Todos los derechos reservados.'};text.textContent='© '+new Date().getFullYear()+' '+(document.documentElement.dataset.horusBrandName||'Panel')+' — '+(reserved[lang]||reserved.en);
   rights.appendChild(brand);rights.appendChild(text);
   Array.from(footer.children).forEach(function(child){child.classList.add('xc-upstream-notice');});
   footer.prepend(rights);

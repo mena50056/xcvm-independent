@@ -1,7 +1,7 @@
 'use strict';
 window.HorusMigration=(()=>{
  let ctx,record=null,history=[],features=null,timer=null,busy=false,visible=false,ready=false,serial=0,binding=null,mapping={},links={},editorKey='',summaryKey='',masterDirty=false,masterRecord=null;
- const $=id=>document.getElementById(id),t=(key,values)=>ctx.t('import_'+key,values),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const $=id=>document.getElementById(id),t=(key,values={})=>ctx.t('import_'+key,{...values,brand:document.body.dataset.panelBrandName||'Panel'}),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const running=()=>record&&['queued','analyzing','planning','applying'].includes(record.state);
  const dictionary=value=>Object.assign(Object.create(null),value||{});
  const fmt=n=>new Intl.NumberFormat(document.documentElement.lang).format(n||0);

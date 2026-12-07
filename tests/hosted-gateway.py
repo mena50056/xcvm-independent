@@ -49,6 +49,9 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
                     with socket.create_connection(('127.0.0.1',phpport),.2): break
                 except OSError: time.sleep(.05)
             def client():return urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(cert))),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            if base:
+                with client().open(origin+base+'/streams') as response:initial_html=response.read().decode()
+                check('<title>'+panel+' — إدارة البث</title>' in initial_html and 'HORUS' not in initial_html and 'حورس' not in initial_html,'Tenant name and neutral mark are rendered before gateway JavaScript')
             def call(client,path,data=None,csrf='',expected=200,origin_header=origin):
                 body=None if data is None else json.dumps(data).encode();headers={'Content-Type':'application/json','X-CSRF-Token':csrf,'Origin':origin_header,'X-Real-IP':'203.0.113.99'}
                 try:

@@ -29,7 +29,7 @@ $rPreFilter = RequestManager::has('filter') ? (string) RequestManager::get('filt
 ?>
 
 <div class="card xc-lines-workspace horus-resellers-workspace">
-    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow">HORUS · RESELLERS</span>
+    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · RESELLERS</span>
         <h5 class="card-title mb-0"><?= $language::get('users'); ?></h5><p class="xc-workspace-caption">Manage reseller accounts, balances, ownership and access.</p></div>
     </div>
     <div class="card-body border-bottom">

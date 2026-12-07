@@ -25,19 +25,20 @@
     document.addEventListener('DOMContentLoaded', function () {
         const ar = document.documentElement.dir === 'rtl' || document.documentElement.lang.startsWith('ar');
         const text = (a, e) => ar ? a : e;
+        const panelName = document.documentElement.dataset.horusBrandName || text('اللوحة', 'Panel');
         const make = (tag, cls, value) => {const el=document.createElement(tag);el.className=cls;if(value)el.textContent=value;return el;};
         document.querySelectorAll('.horus-device-workspace').forEach(card => {
             const header=card.querySelector('.card-header'), title=header.querySelector('h5');
             const mag=!!card.querySelector('#mags-table'), enigma=!!card.querySelector('#e2-table');
             const intro=make('div','xc-workspace-intro');
-            intro.append(make('span','xc-workspace-eyebrow',mag?'HORUS · MAG':enigma?'HORUS · ENIGMA2':text('حورس · الأكواد النشطة','HORUS · ACTIVATION CODES')));
+            intro.append(make('span','xc-workspace-eyebrow',panelName+' · '+(mag?'MAG':enigma?'ENIGMA2':text('الأكواد النشطة','ACTIVATION CODES'))));
             intro.append(title);intro.append(make('p','xc-workspace-caption',mag||enigma?text('إدارة الأجهزة والاشتراكات والربط وحدود الوصول.','Manage devices, subscriptions, pairing and access limits.'):text('المخزون والتفعيل والدفعات وإدارة الوصول في مكان واحد.','Stock, activation, batches and access controls in one workspace.')));header.prepend(intro);
             const bulk=card.querySelector('#bulk-bar');if(bulk){const zone=make('div','horus-device-bulk');header.after(zone);zone.append(bulk);}
         });
         const form=document.querySelector('.horus-device-editor');
         if(form){
             const summary=make('div','horus-device-summary');const state=make('span','horus-device-pair-state');state.setAttribute('role','status');
-            summary.append(make('strong','',form.id==='mag-form'?'HORUS · MAG':'HORUS · ENIGMA2'),state);form.prepend(summary);
+            summary.append(make('strong','',panelName+' · '+(form.id==='mag-form'?'MAG':'ENIGMA2')),state);form.prepend(summary);
             const pair=form.querySelector('#pair_id');
             const sync=()=>{state.textContent=pair?.value?text('مرتبط باشتراك — تُستخدم إعدادات الحساب المرتبط','Paired subscription — access follows the linked account'):text('جهاز مستقل — راجع الصلاحية والباقات قبل الحفظ','Standalone device — review expiry and bouquets before saving');};
             if(pair){pair.addEventListener('change',sync);if(window.jQuery)jQuery(pair).on('change.horusDevice',sync);}sync();

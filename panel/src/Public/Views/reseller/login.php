@@ -123,7 +123,7 @@ $rRecaptcha = (bool)($rSettings['recaptcha_enable'] ?? false);
                 <span class="panel-divider" aria-hidden="true"></span>
 
                 <div class="panel-foot">
-                    <div class="horus-login-rights">© <?= date('Y'); ?> حورس — حقوق تصميم وتخصيص الواجهة محفوظة.</div><details class="horus-login-licenses"><summary>عن النظام والتراخيص</summary><?= \XcVm\Core\Util\AdminHelpers::getAttribution() ?></details>
+                    <div class="horus-login-rights" dir="auto"><?= htmlspecialchars(\Horus\Ui\Branding::rights(\XcVm\Core\Localization\Translator::current()), ENT_QUOTES, 'UTF-8') ?></div><details class="horus-login-licenses"><summary>عن النظام والتراخيص</summary><?= \XcVm\Core\Util\AdminHelpers::getAttribution() ?></details>
                 </div>
             </section>
 

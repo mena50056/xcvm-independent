@@ -33,7 +33,7 @@ $rCanPlayer = Authorization::check('adv', 'player');
 <div class="card xc-lines-workspace xc-operations-workspace horus-movies-workspace">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div class="xc-workspace-intro">
-            <span class="xc-workspace-eyebrow">HORUS · CINEMA LIBRARY</span>
+            <span class="xc-workspace-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · CINEMA LIBRARY</span>
             <h5 class="card-title mb-0"><?= $language::get('movies'); ?></h5>
             <p class="xc-workspace-caption"><?= \XcVm\Core\Localization\Translator::isRtl(\XcVm\Core\Localization\Translator::current()) ? 'أفلامك وأغلفتها ومصادرها، في مكتبة واحدة.' : 'Your movies, artwork and sources, in one organized library.'; ?></p>
         </div>

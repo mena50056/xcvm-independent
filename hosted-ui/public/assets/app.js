@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const basePath = $('meta[name="horus-ui-base"]')?.content || '';
-if (basePath) document.title = `حورس — ${basePath.slice(1)} — إدارة البث`;
+const brandName = $('meta[name="panel-brand-name"]')?.content || 'IPTV';
 const state = { csrf: '', page: 1, limit: 25, selected: new Set(), items: [], options: null, identity: null, catalogPage: 1, previewTimer: null, player: null, loading: false };
 const messages = { INVALID_LOGIN: 'بيانات الدخول غير صحيحة أو اشتراك الواجهة غير نشط.', LOGIN_RATE_LIMIT: 'محاولات دخول كثيرة. انتظر 15 دقيقة.', LOGIN_OR_SUBSCRIPTION_REQUIRED: 'انتهت الجلسة أو اشتراك الواجهة. سجّل الدخول مجددًا.', INVALID_CSRF: 'انتهت صلاحية الجلسة. حدّث الصفحة ثم حاول مجددًا.', MAIN_UNREACHABLE_CHECK_STATE_BEFORE_RETRY: 'تعذر الاتصال بالمين. راجع حالة القناة قبل تكرار الإجراء.', PERMISSION_DENIED: 'حساب الأدمن لا يملك صلاحية هذا الإجراء.', OPERATION_FORBIDDEN: 'هذا الإجراء غير مفعّل في رابط المين.', ACTOR_DISABLED: 'تم تعطيل حساب الأدمن المرتبط.', STREAM_CONTROL_FAILED: 'لم يؤكد السيرفر قبول أمر التشغيل. راجع اتصال اللود.', STREAM_SAVE_REJECTED: 'رفض المين حفظ الإعدادات. راجع المصدر وتوزيع السيرفرات.', SOURCE_REQUIRED: 'أضف مصدرًا واحدًا على الأقل.', INVALID_SOURCE: 'راجع روابط مصادر القناة.', IMPORT_MAX_200: 'الحد الأقصى 200 قناة في الدفعة.', PROBE_NO_MEDIA: 'لم يعثر السيرفر على صوت أو صورة في المصدر.', CATALOG_NOT_READY: 'دليل المصادر غير جاهز. اضغط تحديث الدليل ثم انتظر.', RESULT_UNCERTAIN_REVIEW_STATE: 'نتيجة الطلب غير مؤكدة. راجع القنوات قبل تكراره.' };
 function human(error) { return messages[error.message] || `تعذر إتمام العملية (${error.message}).`; }
@@ -24,7 +24,7 @@ function capable(op) { return state.identity?.capabilities.includes(op); }
 function showLogin() { $$('dialog[open]').forEach(d => d.close()); $('#workspace').hidden = true; $('#pending-view').hidden = true; $('#login-view').hidden = false; state.identity = null; }
 async function openWorkspace(initialSession) {
   const session = initialSession || await api('/api/session');
-  if (!session.paired) { $('#login-view').hidden = true; $('#workspace').hidden = true; $('#pending-view').hidden = false; $('#pending-panel').textContent = session.panel || 'حورس'; $('#pending-expiry').textContent = `اشتراك الواجهة حتى ${new Date(session.expires * 1000).toLocaleDateString('ar-EG')}`; state.identity = null; return; }
+  if (!session.paired) { $('#login-view').hidden = true; $('#workspace').hidden = true; $('#pending-view').hidden = false; $('#pending-panel').textContent = brandName; $('#pending-expiry').textContent = `اشتراك الواجهة حتى ${new Date(session.expires * 1000).toLocaleDateString('ar-EG')}`; state.identity = null; return; }
   const [identity, options] = await Promise.all([rpc('session.status'), rpc('streams.options')]);
   $('#pending-view').hidden = true;
   state.identity = identity; state.options = options; $('#account-expiry').textContent = `اشتراك الواجهة حتى ${new Date(session.expires * 1000).toLocaleDateString('ar-EG')}`;

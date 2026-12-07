@@ -119,7 +119,7 @@ $rTargetFields = [
     <div class="card h-100">
         <div class="card-header">
             <h5 class="card-title mb-1"><?= $language::get('backup_bundle'); ?></h5>
-            <p class="mb-0 text-body-secondary"><?= $rBackupText('تحفظ هوية حورس ومفاتيح التشغيل وإعدادات البروكسي والمساعد داخل حزمة مشفرة. احتفظ بمفتاح الاسترداد في مكان مستقل؛ ستحتاجه لفتح النسخ على سيرفر بديل.', 'Preserve the Horus identity, runtime keys, proxy and assistant settings in an encrypted bundle. Keep the recovery passphrase separately; a replacement server needs it to open these copies.'); ?></p>
+            <p class="mb-0 text-body-secondary"><?= $rBackupText('تحفظ هوية اللوحة ومفاتيح التشغيل وإعدادات البروكسي والمساعد داخل حزمة مشفرة. احتفظ بمفتاح الاسترداد في مكان مستقل؛ ستحتاجه لفتح النسخ على سيرفر بديل.', 'Preserve the panel identity, runtime keys, proxy and assistant settings in an encrypted bundle. Keep the recovery passphrase separately; a replacement server needs it to open these copies.'); ?></p>
         </div>
         <div class="card-body">
             <p><span class="badge <?= $rBundleOn ? 'bg-label-success' : 'bg-label-secondary'; ?>"><?= $language::get($rBundleOn ? 'backup_bundle_on' : 'backup_bundle_off'); ?></span></p>

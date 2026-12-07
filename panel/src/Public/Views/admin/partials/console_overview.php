@@ -1,7 +1,12 @@
 <?php
 /** Native overview; consumes the controller's existing, permission-scoped data. */
 if (count(get_included_files()) === 1) { exit(); }
+require_once dirname(__DIR__, 6) . '/runtime/ui-shared/Branding.php';
 $xcConsoleName = (string) ($rUserInfo['username'] ?? '');
+$xcConsoleEmail = (string) ($rUserInfo['email'] ?? '');
+if ($xcConsoleEmail === '' || in_array($xcConsoleEmail, ['حورس', 'Horus', 'HORUS'], true)) {
+    $xcConsoleEmail = \Horus\Ui\Branding::name();
+}
 $xcConsoleAlerts = \XcVm\Core\Auth\Authorization::check('adv', 'streams')
     && !empty(\XcVm\Core\Config\DashboardAlerts::options($rSettings)['latest_enabled']);
 $xcConsoleCountries = !empty($rSettings['save_closed_connection']) && !empty($rSettings['dashboard_map'])
@@ -11,7 +16,7 @@ $xcConsoleCountries = !empty($rSettings['save_closed_connection']) && !empty($rS
     <div class="xc-console-profile-stack"><article class="card xc-console-profile">
         <div class="xc-console-account">
             <span class="xc-console-avatar" aria-hidden="true"><i class="icon-base ti tabler-user"></i></span>
-            <div><small><?= $language::get('user_profile'); ?></small><strong><?= htmlspecialchars($xcConsoleName, ENT_QUOTES); ?></strong><small><?= htmlspecialchars((string) ($rUserInfo['email'] ?? 'حورس'), ENT_QUOTES); ?></small></div>
+            <div><small><?= $language::get('user_profile'); ?></small><strong><?= htmlspecialchars($xcConsoleName, ENT_QUOTES); ?></strong><small><?= htmlspecialchars($xcConsoleEmail, ENT_QUOTES); ?></small></div>
         </div>
         <div class="xc-console-account-links"><a href="edit_profile"><i class="icon-base ti tabler-settings me-1"></i><?= $language::get('user_profile'); ?></a></div>
     </article><article class="card xc-console-cluster"><div class="card-header"><h5 class="mb-0"><?= $language::get('servers'); ?></h5></div><div class="card-body"><div class="xc-console-cluster-number"><?= count(array_filter((array) ($rOrderedServers ?? []), static fn($server) => !empty($server['server_online']))); ?> / <?= count((array) ($rOrderedServers ?? [])); ?></div><small><?= $language::get('dashboard_online'); ?> / <?= $language::get('total'); ?></small><?php if (\XcVm\Core\Auth\Authorization::check('adv', 'servers')): ?><a class="btn btn-sm btn-success mt-2" href="servers"><i class="icon-base ti tabler-server me-1"></i><?= $language::get('servers'); ?></a><?php endif; ?></div></article></div>

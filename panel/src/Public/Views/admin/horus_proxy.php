@@ -105,7 +105,7 @@ $it=static fn($key)=>$e($installWords[$key]??$key);
 ?>
 <link rel="stylesheet" href="<?= $e($asset('proxy.css')) ?>">
 <section class="hp" id="horus-proxy" dir="<?= $ar?'rtl':'ltr' ?>">
- <header class="hp-hero"><div><span class="hp-eyebrow">HORUS · PROXY CONTROL</span><h1><?= $t('Your streaming edge','بوابة البث الخاصة بك') ?></h1><p><?= $t('One proxy. Multiple ports. Routes that you control.','بروكسي واحد، بورتات متعددة، وتوجيه تتحكم فيه بالكامل.') ?></p></div><a href="./proxies" class="btn btn-outline-light"><?= $t('All proxies','كل البروكسيات') ?></a></header>
+ <header class="hp-hero"><div><span class="hp-eyebrow"><?= $e(\Horus\Ui\Branding::name()) ?> · PROXY CONTROL</span><h1><?= $t('Your streaming edge','بوابة البث الخاصة بك') ?></h1><p><?= $t('One proxy. Multiple ports. Routes that you control.','بروكسي واحد، بورتات متعددة، وتوجيه تتحكم فيه بالكامل.') ?></p></div><a href="./proxies" class="btn btn-outline-light"><?= $t('All proxies','كل البروكسيات') ?></a></header>
  <div class="hp-status" aria-live="polite"><span id="hp-state" class="hp-pill">—</span><span id="hp-sync"></span><button type="button" class="btn btn-sm btn-outline-primary" id="hp-refresh"><?= $t('Refresh','تحديث') ?></button></div>
  <div id="hp-message" role="alert" hidden></div>
  <form id="hp-form">

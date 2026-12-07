@@ -31,7 +31,7 @@ $rCanAddEpisode = Authorization::check('adv', 'add_episode');
 <script defer src="assets/xcvm/horus-series.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/horus-series.js'); ?>"></script>
 <div class="card xc-lines-workspace xc-operations-workspace horus-series-workspace">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div class="xc-workspace-intro"><span class="xc-workspace-eyebrow">HORUS · SERIES LIBRARY</span><h5 class="card-title mb-0"><?= $language::get('series'); ?></h5><p class="xc-workspace-caption"><?= \XcVm\Core\Localization\Translator::isRtl(\XcVm\Core\Localization\Translator::current()) ? 'المسلسلات والمواسم والحلقات في مكتبة واحدة.' : 'Series, seasons and episodes in one organized library.'; ?></p></div>
+        <div class="xc-workspace-intro"><span class="xc-workspace-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · SERIES LIBRARY</span><h5 class="card-title mb-0"><?= $language::get('series'); ?></h5><p class="xc-workspace-caption"><?= \XcVm\Core\Localization\Translator::isRtl(\XcVm\Core\Localization\Translator::current()) ? 'المسلسلات والمواسم والحلقات في مكتبة واحدة.' : 'Series, seasons and episodes in one organized library.'; ?></p></div>
         <div id="bulk-bar" class="d-none align-items-center gap-2">
             <span class="text-body-secondary"><span id="bulk-count">0</span></span>
             <?php if ($rCanEditSeries): ?>

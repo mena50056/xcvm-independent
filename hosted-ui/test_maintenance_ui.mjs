@@ -17,8 +17,8 @@ for(const lang of ['en','ar','fr','es']){
 }
 
 function fixture(){return {enabled:true,paired:true,current:{main:{version:'v0.1.0-lab.14',status:'online'},ui:{version:'v0.1.0-lab.14',status:'ready'},nodes:[]},release:{id:'release-15',version:'v0.1.0-lab.15',signed:true,compatible:true,source_commit:'a'.repeat(40),created_at:1796340000,summary:'Verified candidate',components:[{role:'main'},{role:'nodes'},{role:'ui'}]},checkpoints:[{id:'point-14',version:'v0.1.0-lab.14',created_at:1796340000,verified:true,restorable:true,components:['main','nodes','ui']}],job:null,history:[]};}
-function makeUI(api){
- let activeElement=null,clock=1796340000000,dictionary=words;
+function makeUI(api,dictionaryOverrides={}){
+ let activeElement=null,clock=1796340000000,dictionary={...words,...dictionaryOverrides};
  class Element{
   constructor(tag='div',id=''){this.tagName=tag.toUpperCase();this.id=id;this.children=[];this.attributes={};this.dataset={};this.hidden=false;this.disabled=false;this.value='';this.checked=false;this.open=false;this.listeners={};this.isConnected=true;this._text='';}
   set innerHTML(v){throw new Error('Untrusted HTML insertion');}
@@ -39,11 +39,23 @@ function makeUI(api){
  const elements=new Map([...html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bid="([^"]+)"/g)].map(v=>[v[2],new Element(v[1],v[2])]));
  const form=elements.get('maintenance-confirm-form');form.append(...['maintenance-reviewed','maintenance-account-password','maintenance-confirm-submit','maintenance-confirm-cancel','maintenance-confirm-close'].map(id=>elements.get(id)));
  const listeners={},timers=new Map();let timerId=0;
- const document={hidden:false,getElementById:id=>{assert.ok(elements.has(id),id);return elements.get(id);},createElement:tag=>new Element(tag),addEventListener:(name,fn)=>{listeners[name]=fn;}};
+ const document={body:{dataset:{panelBrandName:'AZIPTV'}},hidden:false,getElementById:id=>{assert.ok(elements.has(id),id);return elements.get(id);},createElement:tag=>new Element(tag),addEventListener:(name,fn)=>{listeners[name]=fn;}};
  const context={window:{},document,crypto:webcrypto,Uint8Array,Date:class extends Date{static now(){return clock;}},setTimeout:(fn,delay)=>{const id=++timerId;timers.set(id,{fn,delay});return id;},clearTimeout:id=>timers.delete(id),console};vm.createContext(context);vm.runInContext(source,context);
  const ui=context.window.HorusMaintenance,translate=(key,values={})=>Object.entries(values).reduce((text,[name,value])=>text.replaceAll('{'+name+'}',String(value)),dictionary[key]||key);
  ui.mount({base:'/QA',api,t:translate,error:code=>dictionary['e_'+code]||'ERROR '+code,stamp:value=>'time '+value});
  return {ui,elements,timers,language:lang=>{dictionary=JSON.parse(fs.readFileSync(path.join(root,'control/i18n/'+lang+'.json'),'utf8'));ui.language();},clock:amount=>{clock+=amount;},activeElement:()=>activeElement,flush:async()=>{for(let i=0;i<8;i++)await Promise.resolve();},start:async()=>{ui.session(true,'qa-main-1');await ui.view(true);},submit:async()=>form.listeners.submit[0]({preventDefault(){}}),fill:()=>{elements.get('maintenance-reviewed').checked=true;elements.get('maintenance-account-password').value='private-fixture-password';}};
+}
+
+// Tenant labels are presentation data: translation parameters and release notes
+// use the panel identity without changing the signed release or API requests.
+{
+ const state=fixture(),requests=[];state.release.summary='Horus / حورس verified candidate';
+ const x=makeUI(async(p,d)=>{requests.push([p,d]);return structuredClone(state);},{maintenance_available:'Available release for {brand}'});await x.start();
+ assert.equal(x.elements.get('maintenance-release-title').textContent,'Available release for AZIPTV');
+ for(const lang of ['ar','fr','es','en']){x.language(lang);assert.equal(x.elements.get('maintenance-release-summary').textContent,'AZIPTV / AZIPTV verified candidate');}
+ assert.equal(state.release.summary,'Horus / حورس verified candidate');
+ assert.equal(state.release.id,'release-15');assert.equal(state.release.signed,true);
+ assert.ok(requests.every(([p])=>p==='maintenance/status'));
 }
 
 // An invalid release or checkpoint never gains an actionable confirmation.

@@ -15,6 +15,9 @@
 use XcVm\Core\Auth\Totp;
 use XcVm\Core\Config\SettingsManager;
 
+require_once dirname(__DIR__, 5) . '/runtime/ui-shared/Branding.php';
+$rIssuer = \Horus\Ui\Branding::customized() ? \Horus\Ui\Branding::name() : (string) (SettingsManager::get('server_name') ?: 'XC_VM');
+
 $rTwoFactorMessages = [
     STATUS_2FA_INVALID => 'twofactor_invalid',
     STATUS_2FA_LOCKED  => 'twofactor_locked',
@@ -47,7 +50,6 @@ $rTwoFactorMessages = [
         <input type="hidden" name="referrer" value="<?= htmlspecialchars($rReferrer ?? '', ENT_QUOTES) ?>">
         <div class="twofactor-heading"><?= $language::get('twofactor_title') ?></div>
         <?php if ((string) $rTwoFactor['enrol'] !== ''): ?>
-            <?php $rIssuer = (string) (SettingsManager::get('server_name') ?: 'XC_VM'); ?>
             <p class="twofactor-text"><?= $language::get('twofactor_setup_required') ?></p>
             <div class="twofactor-qr" id="twofactor-qr" data-uri="<?= htmlspecialchars(Totp::uri($rTwoFactor['enrol'], $rTwoFactor['username'], $rIssuer), ENT_QUOTES) ?>"></div>
             <div class="twofactor-key"><?= htmlspecialchars(implode(' ', str_split($rTwoFactor['enrol'], 4)), ENT_QUOTES) ?></div>

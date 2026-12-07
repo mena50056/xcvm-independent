@@ -31,7 +31,7 @@ if (!function_exists('xc_bool_flag')) {
 ?>
 
 <div class="card xc-lines-workspace horus-resellers-workspace">
-    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow">HORUS · ACCESS CONTROL</span>
+    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · ACCESS CONTROL</span>
         <h5 class="card-title mb-0"><?= $language::get('groups'); ?></h5><p class="xc-workspace-caption">Review group capabilities, package access and administrator permissions.</p></div>
     </div>
     <div class="card-datatable table-responsive">

@@ -37,7 +37,7 @@ $rFilters = [1 => 'encoded', 2 => 'encoding', 3 => 'down', 4 => 'ready', 5 => 'd
 <script defer src="assets/xcvm/horus-series.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/horus-series.js'); ?>"></script>
 <div class="card xc-lines-workspace xc-operations-workspace horus-series-workspace">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div class="xc-workspace-intro"><span class="xc-workspace-eyebrow">HORUS · EPISODE WORKSPACE</span><h5 class="card-title mb-0"><?= $language::get('episodes'); ?></h5><p class="xc-workspace-caption"><?= \XcVm\Core\Localization\Translator::isRtl(\XcVm\Core\Localization\Translator::current()) ? 'إدارة حلقاتك ومصادرها وتوزيعها على السيرفرات.' : 'Manage episode sources, status and server assignments.'; ?></p></div>
+        <div class="xc-workspace-intro"><span class="xc-workspace-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · EPISODE WORKSPACE</span><h5 class="card-title mb-0"><?= $language::get('episodes'); ?></h5><p class="xc-workspace-caption"><?= \XcVm\Core\Localization\Translator::isRtl(\XcVm\Core\Localization\Translator::current()) ? 'إدارة حلقاتك ومصادرها وتوزيعها على السيرفرات.' : 'Manage episode sources, status and server assignments.'; ?></p></div>
         <div class="d-flex flex-wrap align-items-center gap-2">
             <?php if ($rCanEdit): ?>
                 <div id="bulk-bar" class="d-none align-items-center gap-2">

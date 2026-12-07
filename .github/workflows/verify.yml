@@ -84,6 +84,9 @@ jobs:
       - run: node --check hosted-ui/control/migration.js
       - run: node --check hosted-ui/control/maintenance.js
       - run: node hosted-ui/test_maintenance_ui.mjs
+      - run: php tests/panel-branding.php
+      - run: php tests/panel-branding-auth.php
+      - run: python3 tests/panel-branding-routes.py
       - run: node --check hosted-ui/manager/public/app.js
       - run: node --check hosted-ui/manager/public/operations.js
       - run: php tests/hosted-connect.php

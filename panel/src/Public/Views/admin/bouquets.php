@@ -16,7 +16,7 @@ $rCount = static fn($rJson): string => number_format(count(json_decode((string) 
 ?>
 
 <div class="card xc-lines-workspace horus-access-workspace">
-    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow">HORUS · CONTENT BOUQUETS</span>
+    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · CONTENT BOUQUETS</span>
         <h5 class="card-title mb-0"><?= $language::get('bouquets'); ?></h5><p class="xc-workspace-caption">Organize live channels, movies, series and radio into access bundles.</p></div>
     </div>
     <div class="card-datatable table-responsive">

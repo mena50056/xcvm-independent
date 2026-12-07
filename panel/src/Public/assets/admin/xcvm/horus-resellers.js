@@ -3,10 +3,11 @@ document.addEventListener('DOMContentLoaded', function () {
     'use strict';
     const ar = document.documentElement.dir === 'rtl' || document.documentElement.lang.startsWith('ar');
     const words = (arabic, english) => ar ? arabic : english;
+    const panelName = document.documentElement.dataset.horusBrandName || words('اللوحة', 'Panel');
     const make = (tag, cls, text) => { const el = document.createElement(tag); el.className = cls; if (text) el.textContent = text; return el; };
     document.querySelectorAll('.horus-resellers-workspace').forEach(card => {
         const groups = !!card.querySelector('#groups-table');
-        card.querySelector('.xc-workspace-eyebrow').textContent = groups ? words('حورس · المجموعات والصلاحيات', 'HORUS · ACCESS CONTROL') : words('حورس · إدارة الموزعين', 'HORUS · RESELLERS');
+        card.querySelector('.xc-workspace-eyebrow').textContent = panelName + ' · ' + (groups ? words('المجموعات والصلاحيات', 'ACCESS CONTROL') : words('إدارة الموزعين', 'RESELLERS'));
         card.querySelector('.xc-workspace-caption').textContent = groups ? words('راجع صلاحيات كل مجموعة والباقات المتاحة لها من مكان واحد.', 'Review each group’s capabilities and package access in one workspace.') : words('الحسابات والأرصدة والملكية وحالة الوصول في مكان واحد.', 'Accounts, balances, ownership and access status in one workspace.');
     });
     const form = document.querySelector('.horus-reseller-editor');

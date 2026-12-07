@@ -14,6 +14,7 @@ use XcVm\Core\Util\TimeUtils;
 use XcVm\Infrastructure\Redis\RedisManager;
 
 $cacheText = static fn($ar, $en) => \XcVm\Core\Localization\Translator::isRtl() ? $ar : $en;
+$cacheBrand = htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8');
 $phpCache = \XcVm\Core\Cache\PhpCacheStatus::snapshot();
 ?>
 
@@ -25,7 +26,7 @@ $phpCache = \XcVm\Core\Cache\PhpCacheStatus::snapshot();
     <section class="card mb-4" id="horus-cache-summary" data-horus-opcache="<?= htmlspecialchars(json_encode($phpCache), ENT_QUOTES); ?>">
         <div class="card-body">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h5 class="card-title mb-0"><?= $cacheText('كاش حورس — الحالة الفعلية', 'Horus cache — live status'); ?></h5>
+                <h5 class="card-title mb-0"><?= $cacheBrand . $cacheText(' — حالة الكاش الفعلية', ' cache — live status'); ?></h5>
                 <div class="d-flex flex-wrap gap-2">
                     <?php foreach (['Panel' => SettingsManager::get('enable_cache'), 'Redis' => SettingsManager::get('redis_handler'), 'OPcache' => $phpCache['enabled']] as $cacheLabel => $cacheEnabled): ?>
                         <span class="badge bg-label-<?= $cacheEnabled ? 'success' : 'warning'; ?>"><?= $cacheLabel; ?> · <?= $cacheEnabled ? $cacheText('مفعّل', 'Enabled') : $cacheText('متوقف', 'Disabled'); ?></span>
@@ -48,7 +49,7 @@ $phpCache = \XcVm\Core\Cache\PhpCacheStatus::snapshot();
     <div class="card">
         <div class="card-body">
             <ul class="nav nav-pills flex-wrap mb-4" role="tablist">
-                <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#cache" role="tab"><i class="icon-base ti tabler-refresh me-1"></i><?= $cacheText('نظام كاش حورس', 'Horus content cache'); ?></button></li>
+                <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#cache" role="tab"><i class="icon-base ti tabler-refresh me-1"></i><?= $cacheText('كاش المحتوى', 'Content cache'); ?></button></li>
                 <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#connections" role="tab"><i class="icon-base ti tabler-plug-connected me-1"></i><?= $language::get('redis_connection_handler'); ?></button></li>
             </ul>
             <div class="tab-content p-4 border rounded">

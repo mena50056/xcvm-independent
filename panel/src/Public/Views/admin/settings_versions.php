@@ -13,11 +13,16 @@ $versionText = static fn(string $key): string => str_starts_with($key, 'versions
     <div class="horus-versions-grid">
         <?php foreach ($rHorusVersions as $component):
             $state = in_array($component['state'], ['detected','configured','disabled','unknown','not_installed'], true) ? $component['state'] : 'unknown';
+            // MAIN can run an older release and return its original product labels.
+            $componentLabel = match ($component['id']) {
+                'core' => 'Core', 'fanout' => 'Stream engine', 'agent' => 'Node agent', 'assistant' => 'AI',
+                default => $versionText($component['label']),
+            };
         ?>
         <article class="horus-version-card" data-version-id="<?= $escapeVersion($component['id']) ?>">
             <div class="horus-version-top"><i class="icon-base ti tabler-<?= $escapeVersion($component['icon']) ?>" aria-hidden="true"></i>
                 <span class="horus-version-state is-<?= $state ?>"><?= $escapeVersion($language::get('versions_state_'.$state)) ?></span></div>
-            <h5><?= $escapeVersion($versionText($component['label'])) ?></h5>
+            <h5><?= $escapeVersion($componentLabel) ?></h5>
             <div class="horus-version-value" dir="auto"><?= $component['value'] !== '' ? $escapeVersion($component['value']) : $escapeVersion($language::get('versions_state_'.$state)) ?></div>
             <p><?= $escapeVersion($language::get($component['help'])) ?></p>
         </article>

@@ -15,6 +15,9 @@ use XcVm\Core\Auth\Totp;
 use XcVm\Core\Auth\TwoFactor;
 use XcVm\Core\Config\SettingsManager;
 
+require_once dirname(__DIR__, 5) . '/runtime/ui-shared/Branding.php';
+$rIssuer = \Horus\Ui\Branding::customized() ? \Horus\Ui\Branding::name() : (string) (SettingsManager::get('server_name') ?: 'XC_VM');
+
 $rFactor = TwoFactor::of((int) $rUserInfo['id']);
 $rRequired = TwoFactor::required(AuthRepository::getPermissions((int) $rUserInfo['member_group_id']) ?: []);
 $rSetupSecret = $rFactor === null ? Totp::newSecret() : null;
@@ -42,7 +45,7 @@ $rSetupSecret = $rFactor === null ? Totp::newSecret() : null;
             <div class="d-none" id="twofactor-setup">
                 <p><?= $language::get('twofactor_setup_intro'); ?></p>
                 <div class="d-flex flex-wrap gap-6 align-items-center mb-4">
-                    <div id="twofactor-qr" class="bg-white" style="line-height: 0;" data-uri="<?= htmlspecialchars(Totp::uri($rSetupSecret, (string) $rUserInfo['username'], (string) (SettingsManager::get('server_name') ?: 'XC_VM')), ENT_QUOTES); ?>"></div>
+                    <div id="twofactor-qr" class="bg-white" style="line-height: 0;" data-uri="<?= htmlspecialchars(Totp::uri($rSetupSecret, (string) $rUserInfo['username'], $rIssuer), ENT_QUOTES); ?>"></div>
                     <code class="fs-5" style="user-select: all;"><?= htmlspecialchars(implode(' ', str_split($rSetupSecret, 4)), ENT_QUOTES); ?></code>
                 </div>
                 <div class="row g-3 align-items-end">

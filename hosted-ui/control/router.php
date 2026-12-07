@@ -12,8 +12,8 @@ if(str_starts_with($controlPath,'/api/')){
     catch(Throwable $e){error_log('Horus control: '.get_class($e));http_response_code(503);header('Content-Type: application/json');echo '{"ok":false,"error":"CONTROL_UNAVAILABLE"}';}
     return;
 }
-if(preg_match('~^/assets/(control\.(?:css|js)|migration\.js|maintenance\.js|horus\.svg|aziptv-mark\.svg|cairo-panel-(?:400|700)\.woff2)$~D',$controlPath,$m)){
-    $file=$m[1]==='aziptv-mark.svg'?dirname(__DIR__,2).'/panel/src/Public/assets/admin/xcvm/aziptv-mark.svg':(in_array($m[1],['control.css','control.js','migration.js','maintenance.js'],true)?__DIR__.'/'.$m[1]:dirname(__DIR__).'/public/assets/'.$m[1]);
+if(preg_match('~^/assets/(control\.(?:css|js)|migration\.js|maintenance\.js|horus\.svg|(?:aziptv|panel)-mark\.svg|cairo-panel-(?:400|700)\.woff2)$~D',$controlPath,$m)){
+    $file=in_array($m[1],['aziptv-mark.svg','panel-mark.svg'],true)?dirname(__DIR__,2).'/panel/src/Public/assets/admin/xcvm/'.$m[1]:(in_array($m[1],['control.css','control.js','migration.js','maintenance.js'],true)?__DIR__.'/'.$m[1]:dirname(__DIR__).'/public/assets/'.$m[1]);
     header('Content-Type: '.(['css'=>'text/css','js'=>'text/javascript','svg'=>'image/svg+xml','woff2'=>'font/woff2'][pathinfo($file,PATHINFO_EXTENSION)]));readfile($file);return;
 }
 if(!in_array($controlPath,['/',''],true)){http_response_code(404);echo 'Not found';return;}

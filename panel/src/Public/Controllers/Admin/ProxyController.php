@@ -28,7 +28,7 @@ class ProxyController extends BaseAdminController {
 			if($id&&!$row){$this->redirect('proxies');return;}
 			$doc=$id?$profiles->document($id):[];
 			$_SESSION['horus_proxy_csrf']??=bin2hex(random_bytes(32));
-			$this->setTitle('Horus Proxy');
+			$this->setTitle('Proxy');
 			$this->render('horus_proxy',['proxyId'=>$id,'profile'=>$doc['profile']??$profiles->defaults($row),'profileRevision'=>$doc['revision']??'','proxyParents'=>$profiles->parents()]);return;
 		}
 

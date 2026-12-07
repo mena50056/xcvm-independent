@@ -24,7 +24,7 @@ $rFlag = fn($v) => '<i class="icon-base ti tabler-square-filled ' . ($v ? 'text-
 ?>
 
 <div class="card xc-lines-workspace horus-access-workspace">
-    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow">HORUS · SUBSCRIPTION PACKAGES</span>
+    <div class="card-header"><div class="xc-workspace-intro"><span class="xc-workspace-eyebrow"><?= htmlspecialchars(\Horus\Ui\Branding::name(), ENT_QUOTES, 'UTF-8') ?> · SUBSCRIPTION PACKAGES</span>
         <h5 class="card-title mb-0"><?= $language::get('packages'); ?></h5><p class="xc-workspace-caption">Configure subscription terms, access and reseller groups.</p></div>
     </div>
     <div class="card-datatable table-responsive">

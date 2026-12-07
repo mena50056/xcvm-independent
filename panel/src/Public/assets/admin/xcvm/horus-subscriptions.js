@@ -29,6 +29,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         const ar = document.documentElement.dir === 'rtl' || document.documentElement.lang.startsWith('ar');
         const text = (arabic, english) => ar ? arabic : english;
+        const panelName = document.documentElement.dataset.horusBrandName || text('اللوحة', 'Panel');
         const make = (tag, cls, value) => {
             const el = document.createElement(tag);
             el.className = cls;
@@ -38,7 +39,7 @@
         document.querySelectorAll('.horus-access-workspace').forEach(card => {
             if (!ar) return;
             const packages = !!card.querySelector('#packages-table');
-            card.querySelector('.xc-workspace-eyebrow').textContent = packages ? 'حورس · باقات الاشتراك' : 'حورس · باقات المحتوى';
+            card.querySelector('.xc-workspace-eyebrow').textContent = panelName + (packages ? ' · باقات الاشتراك' : ' · باقات المحتوى');
             card.querySelector('.xc-workspace-caption').textContent = packages ? 'حدّد المدد والتكلفة والصلاحيات ومجموعات الموزعين.' : 'اجمع البث والأفلام والمسلسلات والإذاعات في باقات وصول واضحة.';
         });
         const form = document.querySelector('.horus-subscription-editor');

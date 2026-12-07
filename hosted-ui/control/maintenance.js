@@ -1,7 +1,8 @@
 'use strict';
 window.HorusMaintenance=(()=>{
  let ctx,ready=false,visible=false,binding=null,serial=0,data=null,fetchedAt=0,timer,refreshing=false,submitting=false,pending=null,selection=null,returnFocus=null,messageValue=()=>'';
- const keys=new Map(),$=id=>document.getElementById(id),t=(key,values)=>ctx.t('maintenance_'+key,values);
+ const keys=new Map(),$=id=>document.getElementById(id),t=(key,values={})=>ctx.t('maintenance_'+key,{...values,brand:document.body.dataset.panelBrandName||'Panel'});
+ const brandedSummary=value=>String(value||'').replace(/\bHorus\b|حورس/giu,()=>document.body.dataset.panelBrandName||'Panel');
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
  const activeStates=new Set(['queued','running','recovering']);
  const jobBusy=()=>data?.job&&(activeStates.has(data.job.state)||data.job.state==='needs_attention');
@@ -33,7 +34,7 @@ window.HorusMaintenance=(()=>{
  }
  function renderRelease(){
   const release=data?.release,show=!!release,installed=isInstalled();$('maintenance-release-title').textContent=t(installed?'currentRelease':'available');$('maintenance-release-empty').hidden=show;$('maintenance-release-details').hidden=!show;$('maintenance-signature').hidden=!show;
-  if(show){const verified=release.signed===true;$('maintenance-signature').textContent=t(verified?'signatureVerified':'signatureUnverified');$('maintenance-signature').dataset.state=verified?'verified':'unverified';$('maintenance-release-version').textContent=release.version||t('unknown');$('maintenance-release-summary').textContent=release.summary||'';
+  if(show){const verified=release.signed===true;$('maintenance-signature').textContent=t(verified?'signatureVerified':'signatureUnverified');$('maintenance-signature').dataset.state=verified?'verified':'unverified';$('maintenance-release-version').textContent=release.version||t('unknown');$('maintenance-release-summary').textContent=brandedSummary(release.summary);
    const details=$('maintenance-release-meta');details.replaceChildren();row(details,t('releaseId'),release.id||t('unknown'));if(release.created_at)row(details,t('published'),timestamp(release.created_at));if(release.source_commit)row(details,t('sourceCommit'),release.source_commit);
    const list=$('maintenance-release-components');list.replaceChildren();for(const item of (Array.isArray(release.components)?release.components:[]).slice(0,100)){const text=typeof item==='string'?role(item):role(item.role)+' · '+(item.version||release.version||t('unknown'));list.append(el('li',text));}
    const blocked=$('maintenance-release-blocked');blocked.hidden=verified&&!installed&&release.compatible===true;blocked.className=installed?'info':'warning';blocked.textContent=t(!verified?'signatureBlocked':installed?'alreadyInstalled':'compatibilityBlocked');

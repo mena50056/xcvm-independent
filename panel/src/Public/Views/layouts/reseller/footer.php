@@ -33,9 +33,9 @@ if (count(get_included_files()) == 1) {
     <footer class="content-footer footer bg-footer-theme">
         <div class="container-xxl">
             <div class="footer-container d-flex align-items-center justify-content-center py-4 flex-column text-center">
-                <div class="xc-horus-rights" dir="rtl">
+                <div class="xc-horus-rights" dir="auto">
                     <strong class="xc-horus-brand"><?= htmlspecialchars($rPanelBrand['custom'] ? $rPanelBrand['name'] : 'حورس | HORUS', ENT_QUOTES, 'UTF-8') ?></strong>
-                    <span>© <?= date('Y'); ?> حورس — حقوق تصميم وتخصيص الواجهة محفوظة.</span>
+                    <span><?= htmlspecialchars(\Horus\Ui\Branding::rights(\XcVm\Core\Localization\Translator::current()), ENT_QUOTES, 'UTF-8') ?></span>
                 </div>
                 <details class="xc-upstream-notice" dir="rtl">
                     <summary>عن النظام والتراخيص</summary>

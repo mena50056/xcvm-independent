@@ -2,7 +2,9 @@
 
 use XcVm\Core\Config\SettingsManager;
 
-$serverName = SettingsManager::get('server_name') ?: 'XC_VM';
+require_once dirname(__DIR__, 6) . '/runtime/ui-shared/Branding.php';
+$rPlayerBrand = \Horus\Ui\Branding::publicData();
+$serverName = $rPlayerBrand['custom'] ? $rPlayerBrand['name'] : (SettingsManager::get('server_name') ?: 'XC_VM');
 $currentPage = defined('PAGE_NAME') ? PAGE_NAME : ($_PAGE ?? 'index');
 $pageTitle = htmlspecialchars((string) ($GLOBALS['_TITLE'] ?? 'Dashboard')) . ' - ' . htmlspecialchars($serverName);
 
@@ -130,7 +132,11 @@ $assetsPath = $baseUrl . 'assets/';
     <?php endif; ?>
 
     <!-- Favicon -->
+    <?php if ($rPlayerBrand['custom']): ?>
+    <link rel="icon" type="image/svg+xml" href="<?= htmlspecialchars($rPlayerBrand['logo'], ENT_QUOTES, 'UTF-8') ?>" />
+    <?php else: ?>
     <link rel="icon" type="image/x-icon" href="<?= $assetsPath ?>img/favicon/favicon.ico" />
+    <?php endif; ?>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -168,6 +174,9 @@ $assetsPath = $baseUrl . 'assets/';
           <div class="app-brand demo">
             <a href="<?= $baseUrl ?>index" class="app-brand-link">
               <span class="app-brand-logo demo">
+                <?php if ($rPlayerBrand['custom']): ?>
+                <img src="<?= htmlspecialchars($rPlayerBrand['logo'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($rPlayerBrand['name'], ENT_QUOTES, 'UTF-8') ?>" width="32" height="32">
+                <?php else: ?>
                 <span class="text-primary">
                   <svg
                     width="25"
@@ -192,6 +201,7 @@ $assetsPath = $baseUrl . 'assets/';
                     </g>
                   </svg>
                 </span>
+                <?php endif; ?>
               </span>
               <span class="app-brand-text demo menu-text fw-bold ms-2"><?= htmlspecialchars($serverName) ?></span>
             </a>
