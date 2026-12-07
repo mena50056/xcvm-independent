@@ -280,7 +280,7 @@ class Executor:
                     fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError as error:
                     raise MaintenanceError('MAINTENANCE_BUSY') from error
-            pause = getattr(self.backend, 'pause_catalog', None)
+            pause = getattr(getattr(self, 'backend', None), 'pause_catalog', None)
             if self.role == 'main' and callable(pause):
                 stack.enter_context(pause())
             yield
