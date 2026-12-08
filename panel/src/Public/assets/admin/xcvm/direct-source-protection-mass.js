@@ -23,6 +23,9 @@
 
     function bind(config) {
         var form = config.form, messages = config.messages;
+        var tabs = Object.assign({servers: '#movie-servers', selection: '#movie-selection', details: '#movie-details'}, config.tabs || {});
+        var mainIntentInput = config.mainIntentField === 'direct_proxy_add_main_only'
+            ? form.querySelector('input[name="direct_proxy_add_main_only"]') : null;
         var source = form.querySelector('#direct_source');
         var sourceActive = form.querySelector('#c_direct_source');
         var proxy = form.querySelector('#direct_proxy');
@@ -91,7 +94,7 @@
             var instance = tree(), main = instance && instance.get_node(String(config.mainId));
             if (!main || (String(main.parent) !== 'source' && instance.move_node(main.id, 'source', 'last') === false)) {
                 notify(messages.massRequired);
-                openTab('#movie-servers');
+                openTab(tabs.servers);
                 return;
             }
             serversActive.checked = true;
@@ -99,22 +102,29 @@
             serverType.disabled = false;
             serverType.value = 'ADD';
             if (global.jQuery) global.jQuery(serverType).trigger('change.select2');
+            if (mainIntentInput) {
+                var intent = global.DirectSourceProtection.inspect(nodes(), config.serverIds);
+                var onlyMain = intent.valid && intent.ids.length === 1 && intent.ids[0] === String(config.mainId);
+                var preserve = onlyMain && (!config.canPreserveMainIntent || config.canPreserveMainIntent());
+                mainIntentInput.disabled = !preserve;
+                mainIntentInput.value = preserve ? '1' : '';
+            }
             if (mainStatus) {
                 mainStatus.hidden = false;
                 mainStatus.textContent = messages.massMainAdded;
             }
-            openTab('#movie-servers');
+            openTab(tabs.servers);
         }
         function validate() {
             refresh('init');
             if (!proxyActive.checked || !proxy.checked || !serversActive.checked || serverType.value === 'DEL') return true;
             var intent = global.DirectSourceProtection.inspect(nodes(), config.serverIds);
-            // ADD may keep existing assignments; the backend checks each movie's
+            // ADD may keep existing assignments; the backend checks each item's
             // final server set. Empty SET would remove all assignments outright.
             if (intent.error === 'direct_proxy_server_required' && serverType.value === 'ADD') return true;
             if (intent.valid) return true;
             notify(intent.error === 'direct_proxy_server_required' ? messages.massRequired : messages.invalid);
-            openTab('#movie-servers');
+            openTab(tabs.servers);
             return false;
         }
         function prepare(data) {
@@ -127,6 +137,16 @@
                     if (field[2].checked) data.set(field[0], '1');
                 }
             });
+            if (mainIntentInput) {
+                data.delete('direct_proxy_add_main_only');
+                var intent = global.DirectSourceProtection.inspect(nodes(), config.serverIds);
+                if (!mainIntentInput.disabled && mainIntentInput.value === '1'
+                    && serversActive.checked && serverType.value === 'ADD'
+                    && intent.valid && intent.ids.length === 1 && intent.ids[0] === String(config.mainId)
+                    && (!config.canPreserveMainIntent || config.canPreserveMainIntent())) {
+                    data.set('direct_proxy_add_main_only', '1');
+                }
+            }
             return data;
         }
         function handleResponse(response) {
@@ -135,18 +155,30 @@
                 direct_proxy_server_required: messages.massRequired,
                 direct_proxy_server_invalid: messages.invalid,
                 direct_proxy_movies_only: messages.massMoviesOnly,
+                direct_proxy_streams_only: messages.massStreamsOnly,
                 direct_proxy_save_failed: messages.massSaveFailed,
                 direct_proxy_cache_failed: messages.massCacheFailed,
-                direct_proxy_followup_failed: messages.massFollowupFailed
+                direct_proxy_followup_failed: messages.massFollowupFailed,
+                source_driver_no_direct: messages.massDriverDirect,
+                source_driver_no_llod2: messages.massDriverLlod,
+                source_driver_main_only: messages.massDriverMain
             }[code];
             if (!text) return false;
             notify(text);
-            if (code === 'direct_proxy_server_required' || code === 'direct_proxy_server_invalid') openTab('#movie-servers');
-            if (code === 'direct_proxy_movies_only') openTab('#movie-selection');
+            if (['direct_proxy_server_required', 'direct_proxy_server_invalid', 'source_driver_no_llod2', 'source_driver_main_only'].indexOf(code) !== -1) openTab(tabs.servers);
+            if (code === 'direct_proxy_movies_only' || code === 'direct_proxy_streams_only') openTab(tabs.selection);
+            if (code === 'source_driver_no_direct') openTab(tabs.details);
             return true;
         }
         function clearMainStatus() {
             if (mainStatus) mainStatus.hidden = true;
+            if (mainIntentInput) {
+                mainIntentInput.disabled = true;
+                mainIntentInput.value = '';
+            }
+        }
+        function manualServerFieldChanged() {
+            if (!config.serverFieldsUpdating || !config.serverFieldsUpdating()) clearMainStatus();
         }
 
         source.addEventListener('change', function () { sourceChanged('source'); });
@@ -155,6 +187,13 @@
         proxyActive.addEventListener('change', function () { refresh('proxyActive'); });
         serversActive.addEventListener('change', clearMainStatus);
         serverType.addEventListener('change', clearMainStatus);
+        (config.manualServerFields || []).forEach(function (selector) {
+            var field = form.querySelector(selector);
+            if (!field) return;
+            field.addEventListener('change', manualServerFieldChanged);
+            if (global.jQuery) global.jQuery(field).on('select2:select select2:unselect select2:clear', manualServerFieldChanged);
+        });
+        if (mainIntentInput && global.jQuery) global.jQuery(serverType).on('select2:select select2:clear', clearMainStatus);
         var treeElement = form.querySelector('#server_tree');
         if (treeElement && global.jQuery) global.jQuery(treeElement).on('move_node.jstree', clearMainStatus);
         if (mainButton) mainButton.addEventListener('click', addMain);

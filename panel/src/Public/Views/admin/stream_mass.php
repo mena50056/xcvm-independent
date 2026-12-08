@@ -18,6 +18,21 @@ use XcVm\Core\Util\LayoutRenderer;
 
 $selectedCategory = RequestManager::get('category') ?? null;
 $rAutoRestart = ['days' => [], 'at' => '06:00'];
+$rDirectProtection = require __DIR__ . '/partials/direct_source_protection.php';
+$rProtectionMessages = $rDirectProtection['messages'];
+foreach ([
+    'massApplyHelp' => 'massStreamApplyHelp',
+    'massEnableHelp' => 'massStreamEnableHelp',
+    'massDisableHelp' => 'massStreamDisableHelp',
+    'massMainAction' => 'massStreamMainAction',
+    'massMainAdded' => 'massStreamMainAdded',
+    'massRequired' => 'massStreamRequired',
+    'massCacheFailed' => 'massStreamCacheFailed',
+    'massSelected' => 'massStreamSelected',
+] as $rProtectionKey => $rStreamProtectionKey) {
+    $rProtectionMessages[$rProtectionKey] = $rProtectionMessages[$rStreamProtectionKey];
+}
+$rDirectProtection['messages'] = $rProtectionMessages;
 ?>
 
 <div class="d-flex align-items-center mb-4">
@@ -30,6 +45,7 @@ $rAutoRestart = ['days' => [], 'at' => '06:00'];
             <input type="hidden" name="server_tree_data" id="server_tree_data" value="">
             <input type="hidden" name="od_tree_data" id="od_tree_data" value="">
             <input type="hidden" name="streams" id="streams" value="">
+            <input type="hidden" name="direct_proxy_add_main_only" value="" disabled>
 
             <ul class="nav nav-pills flex-wrap mb-4" role="tablist">
                 <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#stream-selection" role="tab"><i class="icon-base ti tabler-player-play me-1"></i><?= $language::get('streams'); ?></button></li>
@@ -183,19 +199,32 @@ $rAutoRestart = ['days' => [], 'at' => '06:00'];
                     </div>
 
                     <div class="row mb-3 align-items-center">
-                        <div class="col-md-1 text-center"><input type="checkbox" class="form-check-input activate" data-name="direct_source" name="c_direct_source"></div>
-                        <label class="col-md-3 col-form-label" for="direct_source"><?= $language::get('direct_source'); ?></label>
+                        <div class="col-md-1 text-center"><input type="checkbox" class="form-check-input activate" data-name="direct_source" name="c_direct_source" id="c_direct_source" aria-label="<?= htmlspecialchars($rProtectionMessages['massChangeDirect'], ENT_QUOTES); ?>"></div>
+                        <label class="col-md-3 col-form-label" for="direct_source"><?= htmlspecialchars($rProtectionMessages['directLabel'], ENT_QUOTES); ?></label>
                         <div class="col-md-8">
                             <div class="form-check form-switch"><input disabled type="checkbox" value="1" class="form-check-input" name="direct_source" id="direct_source"></div>
                         </div>
                     </div>
 
-                    <div class="row mb-3 align-items-center">
-                        <div class="col-md-1 text-center"><input type="checkbox" class="form-check-input activate" data-name="direct_proxy" name="c_direct_proxy"></div>
-                        <label class="col-md-3 col-form-label" for="direct_proxy"><?= $language::get('direct_stream'); ?></label>
-                        <div class="col-md-8">
-                            <div class="form-check form-switch"><input disabled type="checkbox" value="1" class="form-check-input" name="direct_proxy" id="direct_proxy"></div>
+                    <div class="border rounded p-3 mb-4" id="mass-protection-panel" role="group" aria-labelledby="mass-protection-title">
+                        <h6 id="mass-protection-title" class="mb-3"><?= htmlspecialchars($rProtectionMessages['label'], ENT_QUOTES); ?></h6>
+                        <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+                            <div class="form-check mb-0">
+                                <input type="checkbox" class="form-check-input activate" data-name="direct_proxy" name="c_direct_proxy" id="c_direct_proxy" aria-describedby="mass-protection-apply-help">
+                                <label class="form-check-label" for="c_direct_proxy"><?= htmlspecialchars($rProtectionMessages['massChangeProtection'], ENT_QUOTES); ?></label>
+                            </div>
+                            <div class="form-check form-switch mb-0">
+                                <input disabled type="checkbox" value="1" class="form-check-input" name="direct_proxy" id="direct_proxy" aria-describedby="mass-protection-help mass-protection-summary">
+                                <label class="form-check-label" for="direct_proxy"><?= htmlspecialchars($rProtectionMessages['massEnableLabel'], ENT_QUOTES); ?></label>
+                            </div>
                         </div>
+                        <p class="small text-body-secondary mb-2" id="mass-protection-apply-help"><?= htmlspecialchars($rProtectionMessages['massApplyHelp'], ENT_QUOTES); ?></p>
+                        <p class="small text-body-secondary mb-2" id="mass-protection-help"><?= htmlspecialchars($rProtectionMessages['directHelp'] . ' ' . $rProtectionMessages['help'] . ' ' . $rProtectionMessages['liveHelp'], ENT_QUOTES); ?></p>
+                        <p class="small fw-medium mb-2" id="mass-protection-summary" role="status" aria-live="polite"><?= htmlspecialchars($rProtectionMessages['massUnchanged'], ENT_QUOTES); ?></p>
+                        <div class="d-flex flex-wrap gap-2 align-items-start">
+                            <button type="button" class="btn btn-sm btn-label-primary" id="mass-protection-main" hidden><?= htmlspecialchars($rProtectionMessages['massMainAction'], ENT_QUOTES); ?></button>
+                        </div>
+                        <p class="small text-body-secondary mt-2 mb-0" id="mass-protection-main-help" hidden><?= htmlspecialchars($rProtectionMessages['massMainHelp'], ENT_QUOTES); ?></p>
                     </div>
 
                     <div class="row mb-3 align-items-center">
@@ -299,6 +328,7 @@ $rAutoRestart = ['days' => [], 'at' => '06:00'];
 
                 <!-- LOAD BALANCING -->
                 <div class="tab-pane fade" id="load-balancing" role="tabpanel">
+                    <p class="alert alert-info" id="mass-server-change-summary" role="status" aria-live="polite" hidden></p>
                     <div class="row mb-3">
                         <div class="col-md-1 text-center"><input type="checkbox" data-name="server_tree" class="form-check-input activate" name="c_server_tree" id="c_server_tree"></div>
                         <label class="col-md-3 col-form-label" for="server_tree"><?= $language::get('server_tree'); ?></label>
@@ -393,6 +423,8 @@ $rAutoRestart = ['days' => [], 'at' => '06:00'];
 <?php
 LayoutRenderer::renderFooter('admin');
 ?>
+<script src="assets/xcvm/direct-source-protection.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/direct-source-protection.js'); ?>"></script>
+<script src="assets/xcvm/direct-source-protection-mass.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/direct-source-protection-mass.js'); ?>"></script>
 <script>
     (function() {
         var $ = window.jQuery;
@@ -402,9 +434,12 @@ LayoutRenderer::renderFooter('admin');
         var toast = window.xcToast || function() {};
         var errText = <?= json_encode($language::get('error_occured')); ?>;
         var selected = [];
+        var saving = false;
+        var updatingServerOptions = false;
+        var protectionMessages = <?= json_encode($rProtectionMessages, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
         function updateCount() {
-            document.getElementById('selected_count').textContent = selected.length ? '— ' + selected.length + ' selected' : '';
+            document.getElementById('selected_count').textContent = selected.length ? '— ' + protectionMessages.massSelected.replace('{count}', selected.length) : '';
         }
         window.getCategory = function() {
             return document.getElementById('category_search').value;
@@ -495,16 +530,21 @@ LayoutRenderer::renderFooter('admin');
         // jstree load-balancer tree: click a server to toggle Online/Offline; drag
         // also works. on_demand options mirror the Online servers.
         function evaluateServers() {
-            var cur = $('#on_demand').val();
-            $('#on_demand').empty();
-            $($('#server_tree').jstree(true).get_json('source', {
-                flat: true
-            })).each(function(i, v) {
-                if (v.parent !== '#') {
-                    $('#on_demand').append(new Option(v.text, v.id));
-                }
-            });
-            $('#on_demand').val(cur).trigger('change');
+            updatingServerOptions = true;
+            try {
+                var cur = $('#on_demand').val();
+                $('#on_demand').empty();
+                $($('#server_tree').jstree(true).get_json('source', {
+                    flat: true
+                })).each(function(i, v) {
+                    if (v.parent !== '#') {
+                        $('#on_demand').append(new Option(v.text, v.id));
+                    }
+                });
+                $('#on_demand').val(cur).trigger('change');
+            } finally {
+                updatingServerOptions = false;
+            }
         }
         $('#server_tree')
             .on('redraw.jstree', function() {
@@ -536,6 +576,16 @@ LayoutRenderer::renderFooter('admin');
                 },
                 plugins: ['dnd']
             });
+        var proxyProtection = window.DirectSourceProtectionMass.bind(Object.assign(<?= json_encode($rDirectProtection, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, {
+            form: document.getElementById('mass-form'),
+            tree: function() { return $('#server_tree').jstree(true); },
+            tabs: {servers: '#load-balancing', selection: '#stream-selection', details: '#stream-details'},
+            mainIntentField: 'direct_proxy_add_main_only',
+            manualServerFields: ['#on_demand'],
+            serverFieldsUpdating: function() { return updatingServerOptions; },
+            canPreserveMainIntent: function() { return !($('#on_demand').val() || []).length; },
+            notify: function(message) { toast(message, 'warning'); }
+        }));
 
         // Client-side render from raw stream_list rows (no server HTML).
         function esc(s) {
@@ -666,10 +716,12 @@ LayoutRenderer::renderFooter('admin');
 
         document.getElementById('mass-form').addEventListener('submit', function(e) {
             e.preventDefault();
+            if (saving) return;
             if (!selected.length) {
-                toast('Select at least one stream to edit.', 'warning');
+                toast(protectionMessages.massSelectStream, 'warning');
                 return;
             }
+            if (!proxyProtection.validate()) return;
             document.getElementById('server_tree_data').value = JSON.stringify($('#server_tree').jstree(true).get_json('source', {
                 flat: true
             }));
@@ -678,8 +730,9 @@ LayoutRenderer::renderFooter('admin');
             if (btn) {
                 btn.disabled = true;
             }
-            var fd = new FormData(this);
+            var fd = proxyProtection.prepare(new FormData(this));
             fd.append('submit_stream', '1');
+            saving = true;
             fetch('post.php?action=stream_mass', {
                     method: 'POST',
                     body: fd,
@@ -699,8 +752,8 @@ LayoutRenderer::renderFooter('admin');
                             result: false
                         };
                     }
-                    if (d && d.result !== false) {
-                        toast('Mass edit applied.', 'success');
+                    if (d && d.result === true) {
+                        toast(protectionMessages.massSuccess, 'success');
                         setTimeout(function() {
                             location.reload();
                         }, 800);
@@ -709,12 +762,16 @@ LayoutRenderer::renderFooter('admin');
                     if (btn) {
                         btn.disabled = false;
                     }
-                    toast((d && d.message) || errText, 'error');
+                    saving = false;
+                    if (!proxyProtection.handleResponse(d)) {
+                        toast((d && d.message) || errText, 'error');
+                    }
                 })
                 .catch(function() {
                     if (btn) {
                         btn.disabled = false;
                     }
+                    saving = false;
                     toast(errText, 'error');
                 });
         });

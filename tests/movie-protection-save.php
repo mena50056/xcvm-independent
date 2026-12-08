@@ -3,6 +3,14 @@ declare(strict_types=1);
 
 namespace XcVm\Core\Http {
     final class ApiClient {
+        public static array $restartRequests = [];
+        public static function request(array $data) {
+            if (($data['action'] ?? null) === 'stream' && ($data['sub'] ?? null) === 'start' && ($data['async'] ?? null) === true) {
+                self::$restartRequests[] = $data;
+                return [];
+            }
+            throw new \RuntimeException('MOVIE_SAVE_FIXTURE_FORBIDS_NETWORK');
+        }
         public static function __callStatic($name, $arguments) { throw new \RuntimeException('MOVIE_SAVE_FIXTURE_FORBIDS_NETWORK'); }
     }
 }
@@ -26,6 +34,7 @@ namespace {
     use XcVm\Core\Database\DatabaseHandler;
     use XcVm\Core\Logging\FileLogger;
     use XcVm\Domain\Vod\MovieService;
+    use XcVm\Domain\Stream\StreamService;
     use XcVm\Infrastructure\Database\DatabaseFactory;
     define('MAIN_HOME', dirname(__DIR__) . '/panel/src/');
     define('SERVER_ID', 1);
@@ -49,6 +58,7 @@ namespace {
     };
     DatabaseFactory::set($db);
     MovieService::setDb($db);
+    StreamService::setDb($db);
     $rSettings = ['enable_cache' => 1, 'download_images' => 0, 'live_streaming_pass' => 'FIXTURE_ONLY', 'use_https' => 0];
     SettingsManager::set($rSettings);
     $rUserInfo = ['id' => 1, 'member_group_id' => 1];
@@ -139,7 +149,7 @@ namespace {
     function bulkSnapshot(): array {
         global $pdo;
         $state = [];
-        foreach (['streams', 'streams_servers', 'bouquets', 'signals'] as $table) {
+        foreach (['streams', 'streams_servers', 'streams_options', 'bouquets', 'signals'] as $table) {
             $state[$table] = $pdo->query('SELECT * FROM `' . $table . '` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC);
         }
         foreach (glob(STREAMS_TMP_PATH . 'stream_*') ?: [] as $path) if (is_file($path)) $state['cache'][basename($path)] = hash_file('sha256', $path);
@@ -212,7 +222,135 @@ namespace {
     movieSaveCheck($answer['status'] === STATUS_SUCCESS && (int) movieCache(53)['info']['direct_proxy'] === 0
         && (int) $pdo->query('SELECT COUNT(*) FROM streams WHERE type=2')->fetchColumn() === 3,
         'Retrying a failed bulk cache update refreshes the same movies without creating duplicates');
+
+    // The same actual service/database boundary now covers live mass editing.
+    // Origin URLs are synthetic; neither protection nor server edits start a
+    // channel implicitly, and explicit restarts are recorded instead of sent.
+    $pdo->exec("INSERT INTO streams (id,type,stream_display_name,stream_source,target_container,direct_source,direct_proxy,category_id) VALUES (703,1,'Fixture live second','[\"https://fixture.invalid/live.ts\"]','ts',0,0,'[1]'),(704,1,'Fixture module source','[\"fixturelive://channel\"]','ts',0,0,'[1]'),(705,1,'Fixture live orphan','[\"https://fixture.invalid/orphan.ts\"]','ts',0,0,'[1]')");
+    $pdo->exec("UPDATE streams SET target_container='ts',stream_source='[\"https://fixture.invalid/live.ts\"]' WHERE id=700");
+    $pdo->exec('INSERT INTO streams_servers (stream_id,server_id,parent_id,on_demand) VALUES (700,1,NULL,0),(703,1,NULL,0),(704,1,NULL,0)');
+    function bulkStream(array $ids, array $options = []): array {
+        return StreamService::massEdit(['streams' => json_encode($ids)] + $options);
+    }
+    function rejectBulkStream(array $ids, array $options, string $error, string $message): void {
+        global $db;
+        $before = bulkSnapshot(); $writes = $db->writes;
+        $answer = bulkStream($ids, $options);
+        movieSaveCheck($answer['status'] === STATUS_INVALID_INPUT && ($answer['data']['error'] ?? '') === $error
+            && $db->writes === $writes && bulkSnapshot() === $before, $message);
+    }
+    function relayState(int $id): array {
+        global $pdo;
+        $q = $pdo->prepare('SELECT server_id,parent_id,on_demand FROM streams_servers WHERE stream_id=? ORDER BY server_id'); $q->execute([$id]);
+        return array_map(fn($row) => ['id' => (int) $row['server_id'], 'parent' => $row['parent_id'] === null ? null : (int) $row['parent_id'], 'on_demand' => (int) $row['on_demand']], $q->fetchAll(\PDO::FETCH_ASSOC));
+    }
+    $liveIDs = [700, 703];
+    $answer = bulkStream($liveIDs, ['c_direct_proxy' => '1', 'direct_proxy' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && array_reduce($liveIDs, fn($ok, $id) => $ok && (int) movieRow($id)['direct_proxy'] === 1 && (int) movieRow($id)['direct_source'] === 1
+        && (int) movieCache($id)['info']['direct_proxy'] === 1 && isset(movieCache($id)['servers'][1]), true), 'Live mass protection enable forces Direct Link and immediately publishes the assigned relay');
+    $answer = bulkStream($liveIDs, ['c_read_native' => '1', 'read_native' => '1', 'direct_proxy' => '0', 'server_tree_data' => 'not-json', 'on_demand' => ['2']]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && (int) movieRow(700)['direct_proxy'] === 1 && (int) movieRow(703)['direct_proxy'] === 1
+        && (int) movieRow(700)['read_native'] === 1 && relayState(700) === [['id' => 1, 'parent' => null, 'on_demand' => 0]], 'Live unrelated edits ignore unactivated protection, server tree and On Demand controls');
+    $answer = bulkStream($liveIDs, ['c_direct_proxy' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && array_reduce($liveIDs, fn($ok, $id) => $ok && (int) movieRow($id)['direct_proxy'] === 0
+        && (int) movieCache($id)['info']['direct_proxy'] === 0, true), 'Live mass protection disable immediately replaces every protected playback cache');
+    bulkStream($liveIDs, ['c_direct_proxy' => '1', 'direct_proxy' => '1']);
+    $answer = bulkStream($liveIDs, ['c_direct_source' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && array_reduce($liveIDs, fn($ok, $id) => $ok && (int) movieRow($id)['direct_source'] === 0 && (int) movieRow($id)['direct_proxy'] === 0
+        && (int) movieCache($id)['info']['direct_proxy'] === 0, true), 'Live Direct Link disable also clears protection and refreshes its cached policy');
+    bulkStream($liveIDs, ['c_direct_proxy' => '1', 'direct_proxy' => '1']);
+    $answer = bulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'ADD', 'server_tree_data' => $relay([2])]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayIDs(700) === [1, 2] && relayIDs(703) === [1, 2]
+        && isset(movieCache(700)['servers'][1], movieCache(700)['servers'][2]), 'Live protected ADD preserves existing relays and immediately caches the final assignments');
+    $answer = bulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'DEL', 'server_tree_data' => $relay([1])]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayIDs(700) === [2] && relayIDs(703) === [2]
+        && !isset(movieCache(700)['servers'][1]) && isset(movieCache(700)['servers'][2]), 'Live protected DEL keeps the remaining relay and removes stale cache assignments');
+    rejectBulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'DEL', 'server_tree_data' => $relay([2])], 'direct_proxy_server_required', 'Live DEL cannot remove the last protected relay and writes nothing');
+    rejectBulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $relay([])], 'direct_proxy_server_required', 'Live empty SET rejects the whole protected batch before writes');
+    rejectBulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $relay([3])], 'direct_proxy_server_invalid', 'Live protected SET rejects a disabled relay before writes');
+    rejectBulkStream([700, 705], ['c_direct_proxy' => '1', 'direct_proxy' => '1'], 'direct_proxy_server_required', 'One unassigned live channel prevents partial activation of the whole batch');
+    rejectBulkStream([700, 53], ['c_direct_proxy' => '1'], 'direct_proxy_streams_only', 'Live mass edits reject a mixed movie selection without changing any selected row');
+    rejectBulkStream([700, 701], ['c_direct_proxy' => '1'], 'direct_proxy_streams_only', 'Live mass edits reject a mixed episode selection before any SQL write');
+    $answer = bulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $relay([1])]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayIDs(700) === [1] && relayIDs(703) === [1]
+        && isset(movieCache(700)['servers'][1]) && !isset(movieCache(700)['servers'][2]), 'Live protected SET publishes the explicitly selected replacement relay');
+
+    $before = bulkSnapshot();
+    $pdo->exec("CREATE TRIGGER fixture_live_mass_failure BEFORE UPDATE ON streams FOR EACH ROW BEGIN IF NEW.id=703 AND NEW.direct_proxy=0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='FIXTURE_LIVE_ROLLBACK'; END IF; END");
+    try {
+        $answer = bulkStream($liveIDs, ['c_direct_proxy' => '1']);
+        movieSaveCheck($answer['status'] === STATUS_FAILURE && ($answer['data']['error'] ?? '') === 'direct_proxy_save_failed'
+            && bulkSnapshot() === $before && !$pdo->inTransaction(), 'A real second-channel SQL failure rolls back the whole live batch with no cache or queued signals');
+    } finally { $pdo->exec('DROP TRIGGER fixture_live_mass_failure'); }
+    unlink(STREAMS_TMP_PATH . 'stream_700'); mkdir(STREAMS_TMP_PATH . 'stream_700', 0700);
+    try {
+        $answer = bulkStream($liveIDs, ['c_direct_proxy' => '1']);
+        movieSaveCheck($answer['status'] === STATUS_FAILURE && ($answer['data']['error'] ?? '') === 'direct_proxy_cache_failed'
+            && array_map('intval', $answer['data']['stream_ids'] ?? []) === [700]
+            && (int) movieRow(700)['direct_proxy'] === 0 && (int) movieRow(703)['direct_proxy'] === 0
+            && !is_file(STREAMS_TMP_PATH . 'stream_700') && (int) movieCache(703)['info']['direct_proxy'] === 0,
+            'Live cache publication failure reports committed policy and only failed channel IDs without keeping stale playable entries');
+    } finally { rmdir(STREAMS_TMP_PATH . 'stream_700'); }
+    $answer = bulkStream($liveIDs, ['c_direct_proxy' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && (int) movieCache(700)['info']['direct_proxy'] === 0
+        && (int) $pdo->query('SELECT COUNT(*) FROM streams WHERE type=1')->fetchColumn() === 4, 'A repeated live disable repairs its cache without duplicating channels');
+
+    $nested = json_encode([['id' => 'source', 'parent' => '#'], ['id' => '1', 'parent' => 'source'], ['id' => '2', 'parent' => '1']]);
+    $answer = bulkStream($liveIDs, ['c_direct_source' => '1', 'c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $nested, 'on_demand' => ['2']]);
+    $nestedState = [['id' => 1, 'parent' => null, 'on_demand' => 0], ['id' => 2, 'parent' => 1, 'on_demand' => 1]];
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === $nestedState && relayState(703) === $nestedState
+        && (int) movieRow(700)['direct_proxy'] === 0, 'Ordinary unprotected live edits retain hierarchical relay parents and posted On Demand settings');
+    $answer = bulkStream($liveIDs, ['c_allow_record' => '1', 'allow_record' => '1', 'server_tree_data' => $relay([1]), 'on_demand' => []]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === $nestedState && (int) movieRow(700)['allow_record'] === 1,
+        'Unactivated live server and On Demand inputs cannot flatten an existing hierarchy');
+    $pdo->exec('UPDATE streams_servers SET on_demand=1 WHERE stream_id IN (700,703) AND server_id=1');
+    $answer = bulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'ADD', 'server_tree_data' => $relay([1]), 'on_demand' => [], 'direct_proxy_add_main_only' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === [['id' => 1, 'parent' => null, 'on_demand' => 1], ['id' => 2, 'parent' => 1, 'on_demand' => 1]],
+        'The explicit MAIN-only marker preserves an ordinary nested LB parent and existing On Demand settings without activating protection');
+    $answer = bulkStream($liveIDs, ['c_server_tree' => '1', 'server_type' => 'ADD', 'server_tree_data' => $relay([1]), 'on_demand' => []]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === $nestedState,
+        'Manual unprotected ADD still updates selected MAIN attributes while preserving the nested LB topology');
+    rejectBulkStream($liveIDs, ['c_direct_proxy' => '1', 'direct_proxy' => '1'], 'direct_proxy_server_invalid', 'Protected live activation rejects an unchanged nested topology before writes');
+    $answer = bulkStream($liveIDs, ['c_direct_proxy' => '1', 'direct_proxy' => '1', 'c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $relay([1, 2]), 'on_demand' => ['2']]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === [['id' => 1, 'parent' => null, 'on_demand' => 0], ['id' => 2, 'parent' => null, 'on_demand' => 1]]
+        && (int) movieCache(700)['info']['direct_proxy'] === 1, 'Explicit live SET may flatten final relays while enabling protection, retaining requested On Demand settings');
+
+    $pdo->exec('UPDATE streams_servers SET on_demand=1 WHERE stream_id IN (700,703) AND server_id=1');
+    $protectedAttrs = [['id' => 1, 'parent' => null, 'on_demand' => 1], ['id' => 2, 'parent' => null, 'on_demand' => 1]];
+    $mainIntent = ['c_server_tree' => '1', 'server_type' => 'ADD', 'server_tree_data' => $relay([1]), 'on_demand' => [], 'direct_proxy_add_main_only' => '1'];
+    $answer = bulkStream($liveIDs, $mainIntent);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === $protectedAttrs && relayState(703) === $protectedAttrs
+        && (int) movieCache(700)['servers'][1]['on_demand'] === 1,
+        'The explicit MAIN-only ADD marker preserves existing MAIN and LB attributes, including On Demand, in SQL and playback cache');
+    foreach ([['server_tree_data' => $relay([2])], ['server_type' => 'SET'], ['server_type' => 'DEL'], ['on_demand' => ['1']]] as $spoofed) {
+        rejectBulkStream($liveIDs, array_replace($mainIntent, $spoofed), 'direct_proxy_server_invalid', 'Malformed or spoofed activated MAIN-only marker combinations are rejected before any SQL write');
+    }
+    $answer = bulkStream($liveIDs, ['direct_proxy_add_main_only' => '1', 'c_allow_record' => '1', 'allow_record' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === $protectedAttrs, 'An inactive MAIN marker does not activate or rewrite server assignments');
+    $manualAdd = $mainIntent; unset($manualAdd['direct_proxy_add_main_only']);
+    $answer = bulkStream($liveIDs, $manualAdd);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayState(700) === [['id' => 1, 'parent' => null, 'on_demand' => 0], ['id' => 2, 'parent' => null, 'on_demand' => 1]]
+        && (int) movieCache(700)['servers'][1]['on_demand'] === 0,
+        'Ordinary manual ADD without the MAIN-only marker still applies posted attributes to selected existing nodes');
+
+    \XcVm\Core\Module\SourceDriverRegistry::register(new class implements \XcVm\Core\Module\SourceDriverInterface {
+        public function schemes(): array { return ['fixturelive']; }
+        public function binary(): string { return 'fixture-no-execution'; }
+        public function buildArgv(array $ctx): array { throw new \RuntimeException('FIXTURE_DRIVER_MUST_NOT_START'); }
+        public function available(int $streamId, string $url): bool { throw new \RuntimeException('FIXTURE_DRIVER_MUST_NOT_PROBE'); }
+    });
+    rejectBulkStream([700, 704], ['c_direct_proxy' => '1', 'direct_proxy' => '1'], 'source_driver_no_direct', 'Source-driver live channels still refuse direct/protected batch activation before any write');
+    rejectBulkStream([704], ['c_llod' => '1', 'llod' => '2'], 'source_driver_no_llod2', 'Source-driver live channels retain the LLOD v2 incompatibility guard');
+    rejectBulkStream([704], ['c_server_tree' => '1', 'server_type' => 'ADD', 'server_tree_data' => $relay([2])], 'source_driver_main_only', 'Source-driver live channels cannot feed an LB directly from the origin');
+    $answer = bulkStream([704], ['c_llod' => '1', 'llod' => '1', 'c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $nested, 'on_demand' => ['2']]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && (int) movieRow(704)['llod'] === 1 && relayState(704) === $nestedState,
+        'Source-driver channels still accept MAIN with an LB child and supported LLOD v1');
+    movieSaveCheck(\XcVm\Core\Http\ApiClient::$restartRequests === [], 'Policy and topology edits never restart live channels implicitly');
+    $answer = bulkStream($liveIDs, ['c_read_native' => '1', 'read_native' => '1', 'restart_on_edit' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && count(\XcVm\Core\Http\ApiClient::$restartRequests) === 1
+        && \XcVm\Core\Http\ApiClient::$restartRequests[0]['stream_ids'] === $liveIDs, 'Only an explicit restart control queues the selected live IDs; no network is contacted by the fixture');
     echo json_encode(['accepted' => true, 'checks' => $checks, 'actual_movie_service_and_sql' => true,
         'actual_mass_movie_service_and_sql' => true, 'transactional_bulk_failure' => true,
+        'actual_mass_stream_service_and_sql' => true, 'live_topology_and_driver_guards' => true,
         'strict_numeric_columns' => true, 'private_socket_only' => true, 'production_touched' => false]) . PHP_EOL;
 }

@@ -26,5 +26,18 @@
   "massCacheFailed": "Los cambios se han guardado, pero no se pudieron actualizar algunas cachés de reproducción. Repite la operación antes de probar la reproducción.",
   "massFollowupFailed": "Los cambios se han guardado, pero no se pudo programar el procesamiento posterior. Repite la operación para completarlo.",
   "massSuccess": "Edición masiva aplicada.",
-  "massSelected": "{count} seleccionadas"
+  "massSelected": "{count} seleccionadas",
+  "massStreamApplyHelp": "Solo se aplican los campos marcados para cambiar. Marca el cambio de protección y deja su interruptor apagado para desactivarla en los canales seleccionados.",
+  "massStreamEnableHelp": "Activa la protección y el enlace directo necesario para los canales seleccionados. Los servidores actuales no cambian salvo que modifiques Servidores.",
+  "massStreamDisableHelp": "Desactiva la protección para los canales seleccionados. Los demás campos solo cambian cuando se marcan para cambiar.",
+  "massStreamMainAction": "Añadir MAIN a los canales seleccionados",
+  "massStreamMainAdded": "MAIN está seleccionado en modo ADD. Se añadirá a cada canal seleccionado manteniendo las asignaciones actuales. Revisa los servidores y la reproducción bajo demanda antes de guardar. Todavía no se ha guardado nada.",
+  "massStreamRequired": "Un canal seleccionado no tiene servidor de retransmisión. Activa los cambios de servidores y elige MAIN u otro servidor con ADD o SET, y vuelve a guardar.",
+  "massStreamsOnly": "Selecciona solo canales en directo existentes. La selección contiene un elemento eliminado u otro tipo de contenido; vuelve a cargarla antes de guardar.",
+  "massStreamCacheFailed": "Los cambios se han guardado, pero no se pudieron actualizar algunas cachés de reproducción de los canales. Repite la operación antes de probar la reproducción.",
+  "massSelectStream": "Selecciona al menos un canal para editar.",
+  "massStreamSelected": "{count} seleccionados",
+  "massDriverDirect": "Este tipo de origen necesita su motor en MAIN. Desactiva el enlace directo y la protección por proxy para transmitirlo normalmente a través del servidor.",
+  "massDriverLlod": "Este tipo de origen no admite LLOD v2. Selecciona LLOD v1 o desactiva LLOD en Servidores.",
+  "massDriverMain": "Este tipo de origen debe leerse en MAIN. Coloca los balanceadores de carga debajo de MAIN en el árbol de servidores."
 }

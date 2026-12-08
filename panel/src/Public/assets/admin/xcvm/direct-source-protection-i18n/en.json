@@ -26,5 +26,18 @@
   "massCacheFailed": "The changes were saved, but some playback caches could not be refreshed. Retry the operation before testing playback.",
   "massFollowupFailed": "The changes were saved, but follow-up processing could not be queued. Retry the operation to complete processing.",
   "massSuccess": "Mass edit applied.",
-  "massSelected": "{count} selected"
+  "massSelected": "{count} selected",
+  "massStreamApplyHelp": "Only fields marked for change are applied. Mark protection and leave its switch off to disable it for the selected channels.",
+  "massStreamEnableHelp": "Enable protection for the selected channels and enable Direct Link as required. Existing relay assignments stay unchanged unless you edit Servers.",
+  "massStreamDisableHelp": "Disable protection for the selected channels. Other fields change only when marked for change.",
+  "massStreamMainAction": "Add MAIN to selected channels",
+  "massStreamMainAdded": "MAIN is selected in ADD mode. It will be added to every selected channel while keeping existing assignments. Review server and on-demand settings before saving. Nothing has been saved yet.",
+  "massStreamRequired": "At least one selected channel has no relay server. Enable server changes and choose MAIN or another streaming server using ADD or SET, then save again.",
+  "massStreamsOnly": "Select existing live channels only. The selection contains a missing item or another content type; reload the selection before saving.",
+  "massStreamCacheFailed": "The changes were saved, but some channel playback caches could not be refreshed. Retry the operation before testing playback.",
+  "massSelectStream": "Select at least one channel to edit.",
+  "massStreamSelected": "{count} selected",
+  "massDriverDirect": "This source type needs its engine on MAIN. Turn off Direct Link and Proxy Protection to stream it normally through the server.",
+  "massDriverLlod": "This source type cannot use LLOD v2. Select LLOD v1 or turn LLOD off in Servers.",
+  "massDriverMain": "This source type must be read on MAIN. Put load balancers below MAIN in the server tree."
 }

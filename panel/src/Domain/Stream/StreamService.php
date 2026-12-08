@@ -631,202 +631,268 @@ class StreamService {
 			$rArray['enable_transcode'] = (int) (0 < $rArray['transcode_profile_id']);
 		}
 
-		$rStreamIDs = AdminHelpers::confirmIDs(json_decode($rData['streams'], true));
-
-		$rConflict = self::massEditDriverConflict((array) $rStreamIDs, $rArray, self::postedServerTree($rData, true), self::mainServerIDs(...));
-		if ($rConflict !== null) {
-			return ['status' => STATUS_INVALID_INPUT, 'data' => ['error' => $rConflict]];
+		$rSelected = is_string($rData['streams'] ?? null) ? json_decode($rData['streams'], true) : null;
+		$rStreamIDs = is_array($rSelected) ? array_values(array_unique(AdminHelpers::confirmIDs($rSelected))) : [];
+		if ($rStreamIDs === []) {
+			return ['status' => STATUS_INVALID_INPUT, 'data' => ['error' => 'direct_proxy_streams_only', 'saved' => false]];
 		}
-
-		if (count($rStreamIDs) > 0) {
-			$rCategoryMap = [];
-
-			if (isset($rData['c_category_id']) && in_array($rData['category_id_type'], ['ADD', 'DEL'])) {
-				$db->query('SELECT `id`, `category_id` FROM `streams` WHERE `id` IN (' . implode(',', array_map('intval', $rStreamIDs)) . ');');
-
-				foreach ($db->get_rows() as $rRow) {
-					$rCategoryMap[$rRow['id']] = (json_decode($rRow['category_id'], true) ?: []);
+		$rWrite = static function (string $sql, mixed ...$args) use ($db): void {
+			if (!$db->query($sql, ...$args)) {
+				throw new \RuntimeException('direct_proxy_save_failed');
+			}
+		};
+		$rTransaction = false;
+		$rLockedBouquets = $rPlans = $rCacheIDs = [];
+		$rPolicyEdit = array_intersect_key($rArray, array_flip(['direct_source', 'direct_proxy'])) !== [];
+		$rServerEdit = isset($rData['c_server_tree']);
+		try {
+			if (!$db->beginTransaction()) {
+				throw new \RuntimeException('direct_proxy_save_failed');
+			}
+			$rTransaction = true;
+			$rIDList = implode(',', $rStreamIDs);
+			$rWrite('SELECT `id`, `direct_source`, `direct_proxy`, `category_id`, `stream_source`, `llod` FROM `streams` WHERE `type` = 1 AND `id` IN (' . $rIDList . ') ORDER BY `id` FOR UPDATE;');
+			$rStreams = $db->get_raw_rows();
+			if (count($rStreams) !== count($rStreamIDs)) {
+				throw new \InvalidArgumentException('direct_proxy_streams_only');
+			}
+			$rWrite('SELECT `stream_id`, `server_id`, `parent_id`, `on_demand` FROM `streams_servers` WHERE `stream_id` IN (' . $rIDList . ') ORDER BY `server_stream_id` FOR UPDATE;');
+			$rExisting = [];
+			foreach ($db->get_raw_rows() as $rNode) {
+				$rExisting[(int) $rNode['stream_id']][(int) $rNode['server_id']] = $rNode;
+			}
+			$rMode = $rServerEdit ? ($rData['server_type'] ?? '') : null;
+			$rTree = $rServerEdit && is_string($rData['server_tree_data'] ?? null) ? json_decode($rData['server_tree_data'], true) : null;
+			if ($rServerEdit && (!is_array($rTree) || !in_array($rMode, ['ADD', 'SET', 'DEL'], true))) {
+				throw new \InvalidArgumentException('direct_proxy_server_invalid');
+			}
+			$rPostedNodes = [];
+			$rOD = AdminHelpers::confirmIDs((array) ($rData['on_demand'] ?? []));
+			foreach ($rTree ?? [] as $rNode) {
+				if (!is_array($rNode)) {
+					throw new \InvalidArgumentException('direct_proxy_server_invalid');
+				}
+				if (($rNode['id'] ?? null) === 'source' && ($rNode['parent'] ?? null) === '#') {
+					continue;
+				}
+				$rRawID = $rNode['id'] ?? null;
+				$rRawParent = $rNode['parent'] ?? null;
+				$rValidID = static fn($value): bool => (is_int($value) || is_string($value))
+					&& preg_match('/^[1-9][0-9]*$/D', (string) $value)
+					&& strlen((string) $value) <= 10 && (int) $value <= 2147483647;
+				if (!$rValidID($rRawID) || ($rRawParent !== 'source' && !$rValidID($rRawParent)) || isset($rPostedNodes[(int) $rRawID])) {
+					throw new \InvalidArgumentException('direct_proxy_server_invalid');
+				}
+				$rNodeID = (int) $rRawID;
+				$rPostedNodes[$rNodeID] = ['parent_id' => $rRawParent === 'source' ? null : (int) $rRawParent,
+					'on_demand' => (int) in_array($rNodeID, $rOD, true)];
+			}
+			$rServers = null;
+			$rMainAddOnly = $rServerEdit && in_array($rData['direct_proxy_add_main_only'] ?? null, [1, '1', true], true);
+			if ($rMainAddOnly) {
+				$rServers = ServerRepository::getAll(true);
+				$rMainID = count($rPostedNodes) === 1 ? (int) array_key_first($rPostedNodes) : 0;
+				if ($rMode !== 'ADD' || $rOD !== [] || $rMainID < 1 || empty($rServers[$rMainID]['is_main'])
+					|| DirectProxyConfig::validate(['direct_proxy' => 1], [['id' => $rMainID, 'parent' => ($rPostedNodes[$rMainID]['parent_id'] ?? null) === null ? 'source' : (string) $rPostedNodes[$rMainID]['parent_id']]], $rServers) !== null) {
+					throw new \InvalidArgumentException('direct_proxy_server_invalid');
 				}
 			}
-
-			$rDeleteServers = $rStreamExists = [];
-			$db->query('SELECT `stream_id`, `server_stream_id`, `server_id` FROM `streams_servers` WHERE `stream_id` IN (' . implode(',', array_map('intval', $rStreamIDs)) . ');');
-
-			foreach ($db->get_rows() as $rRow) {
-				$rStreamExists[intval($rRow['stream_id'])][intval($rRow['server_id'])] = intval($rRow['server_stream_id']);
-			}
-			$rBouquets = BouquetService::getAllSimple();
-			$rDelOptions = $rAddBouquet = $rDelBouquet = [];
-			$rOptQuery = $rAddQuery = '';
-
-			foreach ($rStreamIDs as $rStreamID) {
+			$rDriverCheck = $rServerEdit || self::massEditTouchesDriverRules($rArray, null);
+			$rMainIDs = null;
+			$rReadMainIDs = static function () use (&$rMainIDs): array {
+				return $rMainIDs ??= self::mainServerIDs();
+			};
+			// Resolve every final topology and source-driver restriction before DML.
+			foreach ($rStreams as $rStream) {
+				$rID = (int) $rStream['id'];
+				$rValues = $rArray;
+				$rFinal = array_replace($rStream, $rValues);
+				$rOldNodes = $rExisting[$rID] ?? [];
+				$rFinalNodes = $rOldNodes;
+				if ($rServerEdit) {
+					if ($rMode === 'SET') {
+						$rFinalNodes = $rPostedNodes;
+					} elseif ($rMode === 'ADD') {
+						foreach ($rPostedNodes as $rNodeID => $rNode) {
+							if (!$rMainAddOnly || !isset($rOldNodes[$rNodeID])) {
+								$rFinalNodes[$rNodeID] = $rNode;
+							}
+						}
+					} else {
+						foreach (array_keys($rPostedNodes) as $rNodeID) {
+							unset($rFinalNodes[$rNodeID]);
+						}
+					}
+				}
+				$rRemoved = array_values(array_diff(array_keys($rOldNodes), array_keys($rFinalNodes)));
+				$rFinalTree = [];
+				foreach ($rFinalNodes as $rNodeID => &$rNode) {
+					$rParent = (int) ($rNode['parent_id'] ?? 0);
+					if (in_array($rParent, $rRemoved, true)) {
+						$rNode['parent_id'] = null;
+						$rParent = 0;
+					}
+					if ($rServerEdit && $rParent > 0) {
+						$rSeen = [$rNodeID => true];
+						$rAncestor = $rParent;
+						while ($rAncestor > 0) {
+							if (isset($rSeen[$rAncestor]) || !isset($rFinalNodes[$rAncestor])) {
+								throw new \InvalidArgumentException('direct_proxy_server_invalid');
+							}
+							$rSeen[$rAncestor] = true;
+							$rAncestor = (int) ($rFinalNodes[$rAncestor]['parent_id'] ?? 0);
+							if (in_array($rAncestor, $rRemoved, true)) {
+								$rAncestor = 0;
+							}
+						}
+					}
+					$rFinalTree[] = ['id' => $rNodeID, 'parent' => $rParent > 0 ? (string) $rParent : 'source'];
+				}
+				unset($rNode);
+				if (!empty($rFinal['direct_proxy'])) {
+					$rServers ??= ServerRepository::getAll(true);
+					$rError = DirectProxyConfig::validate($rFinal, $rFinalTree, $rServers);
+					if ($rError !== null) {
+						throw new \InvalidArgumentException($rError);
+					}
+				}
+				if ($rDriverCheck) {
+					$rSources = json_decode((string) $rStream['stream_source'], true);
+					$rConflict = self::driverSourceConflict(is_array($rSources) ? $rSources : [], $rFinal, $rFinalTree, $rReadMainIDs);
+					if ($rConflict !== null) {
+						throw new \InvalidArgumentException($rConflict);
+					}
+				}
 				if (isset($rData['c_category_id'])) {
-					$rCategories = array_map('intval', $rData['category_id']);
-
-					if ($rData['category_id_type'] == 'ADD') {
-						foreach (($rCategoryMap[$rStreamID] ?: []) as $rCategoryID) {
-							if (!in_array($rCategoryID, $rCategories)) {
-								$rCategories[] = $rCategoryID;
-							}
+					$rCategories = array_values(array_unique(AdminHelpers::confirmIDs((array) ($rData['category_id'] ?? []))));
+					$rOldCategories = json_decode((string) $rStream['category_id'], true);
+					$rOldCategories = is_array($rOldCategories) ? AdminHelpers::confirmIDs($rOldCategories) : [];
+					if (($rData['category_id_type'] ?? '') === 'ADD') {
+						$rCategories = array_values(array_unique(array_merge($rCategories, $rOldCategories)));
+					} elseif (($rData['category_id_type'] ?? '') === 'DEL') {
+						$rCategories = array_values(array_diff($rOldCategories, $rCategories));
+					}
+					$rValues['category_id'] = '[' . implode(',', $rCategories) . ']';
+				}
+				$rPlans[$rID] = ['values' => $rValues, 'old_nodes' => $rOldNodes, 'nodes' => $rFinalNodes, 'remove' => $rRemoved];
+				if ($rPolicyEdit || ($rServerEdit && (!empty($rStream['direct_proxy']) || !empty($rFinal['direct_proxy'])))) {
+					$rCacheIDs[] = $rID;
+				}
+			}
+			$rOptions = [];
+			foreach (['user_agent' => 1, 'http_proxy' => 2, 'cookie' => 17, 'headers' => 19] as $rField => $rOptionID) {
+				if (isset($rData['c_' . $rField], $rData[$rField]) && is_scalar($rData[$rField]) && (string) $rData[$rField] !== '') {
+					$rOptions[$rOptionID] = (string) $rData[$rField];
+				}
+			}
+			$rBouquetChanges = [];
+			if (isset($rData['c_bouquets'])) {
+				$rRequested = array_values(array_unique(AdminHelpers::confirmIDs((array) ($rData['bouquets'] ?? []))));
+				$rWrite('SELECT `id` FROM `bouquets` ORDER BY `id`;');
+				$rBouquetIDs = array_map('intval', array_column($db->get_raw_rows(), 'id'));
+				foreach ($rBouquetIDs as $rBouquetID) {
+					$rWrite("SELECT GET_LOCK(CONCAT(DATABASE(), '.bouquet_', ?), 10) AS `locked`;", $rBouquetID);
+					if ((int) ($db->get_raw_row()['locked'] ?? 0) !== 1) {
+						throw new \RuntimeException('direct_proxy_save_failed');
+					}
+					$rLockedBouquets[] = $rBouquetID;
+				}
+				if ($rBouquetIDs) {
+					$rWrite('SELECT `id`, `bouquet_channels` FROM `bouquets` WHERE `id` IN (' . implode(',', $rBouquetIDs) . ') ORDER BY `id` FOR UPDATE;');
+					foreach ($db->get_raw_rows() as $rBouquet) {
+						$rBouquetID = (int) $rBouquet['id'];
+						$rPrevious = json_decode((string) $rBouquet['bouquet_channels'], true);
+						$rPrevious = is_array($rPrevious) ? AdminHelpers::confirmIDs($rPrevious) : [];
+						$rNext = $rPrevious;
+						$rChosen = in_array($rBouquetID, $rRequested, true);
+						if ((($rData['bouquets_type'] ?? '') === 'SET' || ($rData['bouquets_type'] ?? '') === 'ADD') && $rChosen) {
+							$rNext = array_values(array_unique(array_merge($rPrevious, $rStreamIDs)));
+						} elseif ((($rData['bouquets_type'] ?? '') === 'SET' && !$rChosen)
+							|| (($rData['bouquets_type'] ?? '') === 'DEL' && $rChosen)) {
+							$rNext = array_values(array_diff($rPrevious, $rStreamIDs));
 						}
-					} else {
-						if ($rData['category_id_type'] == 'DEL') {
-							$rNewCategories = $rCategoryMap[$rStreamID];
-
-							foreach ($rCategories as $rCategoryID) {
-								if (($rKey = array_search($rCategoryID, $rNewCategories)) !== false) {
-									unset($rNewCategories[$rKey]);
-								}
-							}
-							$rCategories = $rNewCategories;
-						}
-					}
-
-					$rArray['category_id'] = '[' . implode(',', $rCategories) . ']';
-				}
-
-				$rPrepare = QueryHelper::prepareArray($rArray);
-
-				if (count($rPrepare['data']) > 0) {
-					$rPrepare['data'][] = $rStreamID;
-					$rQuery = 'UPDATE `streams` SET ' . $rPrepare['update'] . ' WHERE `id` = ?;';
-					$db->query($rQuery, ...$rPrepare['data']);
-				}
-
-				if (isset($rData['c_server_tree'])) {
-					$rStreamsAdded = [];
-					$rServerTree = json_decode($rData['server_tree_data'], true);
-
-					foreach ($rServerTree as $rServer) {
-						if ($rServer['parent'] != '#') {
-							$rServerID = intval($rServer['id']);
-
-							if (in_array($rData['server_type'] ?? null, ['ADD', 'SET'])) {
-								$rOD = intval(in_array($rServerID, ($rData['on_demand'] ?? [])));
-								if ($rServer['parent'] == 'source') {
-									$rParent = null;
-								} else {
-									$rParent = intval($rServer['parent']);
-								}
-
-								$rStreamsAdded[] = $rServerID;
-
-								if (isset($rStreamExists[$rStreamID][$rServerID])) {
-									$db->query('UPDATE `streams_servers` SET `parent_id` = ?, `on_demand` = ? WHERE `server_stream_id` = ?;', $rParent, $rOD, $rStreamExists[$rStreamID][$rServerID]);
-								} else {
-									$rAddQuery .= '(' . intval($rStreamID) . ', ' . intval($rServerID) . ', ' . (($rParent ?: 'NULL')) . ', ' . $rOD . '),';
-								}
-							} else {
-								if (isset($rStreamExists[$rStreamID][$rServerID])) {
-									$rDeleteServers[$rServerID][] = $rStreamID;
-								}
-							}
-						}
-					}
-
-					if (($rData['server_type'] ?? null) == 'SET') {
-						// A stream with no existing streams_servers rows is absent from
-						// the map; ?? [] avoids the undefined-key + foreach-on-null warnings.
-						foreach (($rStreamExists[$rStreamID] ?? []) as $rServerID => $rDBID) {
-							if (!in_array($rServerID, $rStreamsAdded)) {
-								$rDeleteServers[$rServerID][] = $rStreamID;
-							}
-						}
-					}
-				}
-
-				if (isset($rData['c_user_agent'])) {
-					if (isset($rData['user_agent']) && (string) $rData['user_agent'] !== '') {
-						$rDelOptions[1][] = $rStreamID;
-						$rOptQuery .= '(' . intval($rStreamID) . ', 1, ' . $db->escape($rData['user_agent']) . '),';
-					}
-				}
-
-				if (isset($rData['c_http_proxy'])) {
-					if (isset($rData['http_proxy']) && (string) $rData['http_proxy'] !== '') {
-						$rDelOptions[2][] = $rStreamID;
-						$rOptQuery .= '(' . intval($rStreamID) . ', 2, ' . $db->escape($rData['http_proxy']) . '),';
-					}
-				}
-
-				if (isset($rData['c_cookie'])) {
-					if (isset($rData['cookie']) && (string) $rData['cookie'] !== '') {
-						$rDelOptions[17][] = $rStreamID;
-						$rOptQuery .= '(' . intval($rStreamID) . ', 17, ' . $db->escape($rData['cookie']) . '),';
-					}
-				}
-
-				if (isset($rData['c_headers'])) {
-					if (isset($rData['headers']) && (string) $rData['headers'] !== '') {
-						$rDelOptions[19][] = $rStreamID;
-						$rOptQuery .= '(' . intval($rStreamID) . ', 19, ' . $db->escape($rData['headers']) . '),';
-					}
-				}
-
-				if (isset($rData['c_bouquets'])) {
-					if ($rData['bouquets_type'] == 'SET') {
-						foreach ($rData['bouquets'] as $rBouquet) {
-							$rAddBouquet[$rBouquet][] = $rStreamID;
-						}
-
-						foreach ($rBouquets as $rBouquet) {
-							if (!in_array($rBouquet['id'], $rData['bouquets'])) {
-								$rDelBouquet[$rBouquet['id']][] = $rStreamID;
-							}
-						}
-					} else {
-						if ($rData['bouquets_type'] == 'ADD') {
-							foreach ($rData['bouquets'] as $rBouquet) {
-								$rAddBouquet[$rBouquet][] = $rStreamID;
-							}
-						} else {
-							if ($rData['bouquets_type'] == 'DEL') {
-								foreach ($rData['bouquets'] as $rBouquet) {
-									$rDelBouquet[$rBouquet][] = $rStreamID;
-								}
-							}
+						if ($rNext !== $rPrevious) {
+							$rBouquetChanges[$rBouquetID] = '[' . implode(',', $rNext) . ']';
 						}
 					}
 				}
 			}
-
-			foreach ($rDeleteServers as $rServerID => $rDeleteIDs) {
-				StreamRepository::deleteStreamsByServer($rDeleteIDs, $rServerID, false);
-			}
-
-			foreach ($rDelOptions as $rOptionID => $rDelIDs) {
-				$rDelIDs = array_unique(array_map('intval', $rDelIDs));
-				if (count($rDelIDs) > 0) {
-					$db->query('DELETE FROM `streams_options` WHERE `stream_id` IN (' . implode(',', $rDelIDs) . ') AND `argument_id` = ?;', intval($rOptionID));
+			foreach ($rPlans as $rID => $rPlan) {
+				$rPrepare = QueryHelper::prepareArray($rPlan['values']);
+				if ($rPrepare['data']) {
+					$rWrite('UPDATE `streams` SET ' . $rPrepare['update'] . ' WHERE `id` = ? AND `type` = 1;', ...[...$rPrepare['data'], $rID]);
+				}
+				foreach ($rPlan['remove'] as $rNodeID) {
+					$rWrite('DELETE FROM `streams_servers` WHERE `stream_id` = ? AND `server_id` = ?;', $rID, $rNodeID);
+				}
+				foreach ($rPlan['nodes'] as $rNodeID => $rNode) {
+					$rParent = (int) ($rNode['parent_id'] ?? 0);
+					$rParent = $rParent > 0 ? $rParent : null;
+					$rOnDemand = (int) ($rNode['on_demand'] ?? 0);
+					$rOldNode = $rPlan['old_nodes'][$rNodeID] ?? null;
+					if ($rOldNode === null) {
+						$rWrite('INSERT INTO `streams_servers`(`stream_id`, `server_id`, `parent_id`, `on_demand`) VALUES(?, ?, ?, ?);', $rID, $rNodeID, $rParent, $rOnDemand);
+					} elseif ((int) ($rOldNode['parent_id'] ?? 0) !== (int) ($rParent ?? 0) || (int) ($rOldNode['on_demand'] ?? 0) !== $rOnDemand) {
+						$rWrite('UPDATE `streams_servers` SET `parent_id` = ?, `on_demand` = ? WHERE `stream_id` = ? AND `server_id` = ?;', $rParent, $rOnDemand, $rID, $rNodeID);
+					}
 				}
 			}
-
-			if (!empty($rOptQuery)) {
-				$rOptQuery = rtrim($rOptQuery, ',');
-				$db->query('INSERT INTO `streams_options`(`stream_id`, `argument_id`, `value`) VALUES ' . $rOptQuery . ';');
+			foreach ($rOptions as $rOptionID => $rValue) {
+				$rWrite('DELETE FROM `streams_options` WHERE `stream_id` IN (' . $rIDList . ') AND `argument_id` = ?;', $rOptionID);
+				foreach (array_chunk($rStreamIDs, 500) as $rChunk) {
+					$rParameters = [];
+					foreach ($rChunk as $rID) {
+						array_push($rParameters, $rID, $rOptionID, $rValue);
+					}
+					$rWrite('INSERT INTO `streams_options`(`stream_id`, `argument_id`, `value`) VALUES ' . implode(',', array_fill(0, count($rChunk), '(?, ?, ?)')) . ';', ...$rParameters);
+				}
 			}
-
-			foreach ($rAddBouquet as $rBouquetID => $rAddIDs) {
-				BouquetService::addItems('stream', $rBouquetID, $rAddIDs);
+			foreach ($rBouquetChanges as $rBouquetID => $rChannelsJSON) {
+				$rWrite('UPDATE `bouquets` SET `bouquet_channels` = ? WHERE `id` = ?;', $rChannelsJSON, $rBouquetID);
 			}
-
-			foreach ($rDelBouquet as $rBouquetID => $rRemIDs) {
-				BouquetService::removeItems('stream', $rBouquetID, $rRemIDs);
+			if (!$db->commit()) {
+				throw new \RuntimeException('direct_proxy_save_failed');
 			}
-
-			if (!empty($rAddQuery)) {
-				$rAddQuery = rtrim($rAddQuery, ',');
-				$db->query('INSERT INTO `streams_servers`(`stream_id`, `server_id`, `parent_id`, `on_demand`) VALUES ' . $rAddQuery . ';');
+			$rTransaction = false;
+		} catch (\InvalidArgumentException $rError) {
+			if ($rTransaction) {
+				$db->rollback();
 			}
-
-			StreamProcess::updateStreams($rStreamIDs);
-			EventDispatcher::dispatch(new StreamsChangedEvent(array_values(array_map('intval', $rStreamIDs))));
-
-			if (isset($rData['restart_on_edit'])) {
-				ApiClient::request(['action' => 'stream', 'sub' => 'start', 'stream_ids' => array_values($rStreamIDs), 'async' => true]);
+			return ['status' => STATUS_INVALID_INPUT, 'data' => ['error' => $rError->getMessage(), 'saved' => false]];
+		} catch (\Throwable) {
+			if ($rTransaction) {
+				$db->rollback();
+			}
+			return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_save_failed', 'saved' => false]];
+		} finally {
+			foreach (array_reverse($rLockedBouquets) as $rBouquetID) {
+				$db->query("SELECT RELEASE_LOCK(CONCAT(DATABASE(), '.bouquet_', ?));", $rBouquetID);
 			}
 		}
-
+		$rFollowupFailed = false;
+		try {
+			StreamProcess::updateStreams($rStreamIDs);
+			EventDispatcher::dispatch(new StreamsChangedEvent($rStreamIDs));
+			if (isset($rData['restart_on_edit'])) {
+				if (ApiClient::request(['action' => 'stream', 'sub' => 'start', 'stream_ids' => $rStreamIDs, 'async' => true]) === false) {
+					$rFollowupFailed = true;
+				}
+			}
+		} catch (\Throwable) {
+			$rFollowupFailed = true;
+		}
+		$rFailedCache = [];
+		foreach ($rCacheIDs as $rID) {
+			if (!DirectProxyConfig::refresh($db, $rID)) {
+				$rFailedCache[] = $rID;
+			}
+		}
+		if ($rFailedCache) {
+			return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_cache_failed', 'saved' => true, 'stream_ids' => $rFailedCache]];
+		}
+		if ($rFollowupFailed) {
+			return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_followup_failed', 'saved' => true, 'stream_ids' => $rStreamIDs]];
+		}
 		return ['status' => STATUS_SUCCESS];
 	}
 

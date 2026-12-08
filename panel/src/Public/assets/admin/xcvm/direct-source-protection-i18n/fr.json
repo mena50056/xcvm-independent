@@ -26,5 +26,18 @@
   "massCacheFailed": "Les modifications ont été enregistrées, mais certains caches de lecture n’ont pas pu être actualisés. Réessayez avant de tester la lecture.",
   "massFollowupFailed": "Les modifications ont été enregistrées, mais le traitement complémentaire n’a pas pu être planifié. Réessayez pour terminer le traitement.",
   "massSuccess": "Modification groupée appliquée.",
-  "massSelected": "{count} sélectionnés"
+  "massSelected": "{count} sélectionnés",
+  "massStreamApplyHelp": "Seuls les champs cochés pour modification sont appliqués. Cochez la modification de la protection et laissez son interrupteur désactivé pour la désactiver sur les chaînes sélectionnées.",
+  "massStreamEnableHelp": "Activer la protection et le lien direct nécessaire pour les chaînes sélectionnées. Les serveurs relais actuels restent inchangés sauf si vous modifiez Serveurs.",
+  "massStreamDisableHelp": "Désactiver la protection pour les chaînes sélectionnées. Les autres champs ne changent que s’ils sont cochés pour modification.",
+  "massStreamMainAction": "Ajouter MAIN aux chaînes sélectionnées",
+  "massStreamMainAdded": "MAIN est sélectionné en mode ADD. Il sera ajouté à chaque chaîne sélectionnée en conservant les affectations existantes. Vérifiez les serveurs et la lecture à la demande avant d’enregistrer. Rien n’a encore été enregistré.",
+  "massStreamRequired": "Une chaîne sélectionnée n’a pas de serveur relais. Activez la modification des serveurs et choisissez MAIN ou un autre serveur en mode ADD ou SET, puis réenregistrez.",
+  "massStreamsOnly": "Sélectionnez uniquement des chaînes en direct existantes. La sélection contient un élément supprimé ou un autre type de contenu ; rechargez la sélection avant d’enregistrer.",
+  "massStreamCacheFailed": "Les modifications ont été enregistrées, mais certains caches de lecture des chaînes n’ont pas pu être actualisés. Réessayez avant de tester la lecture.",
+  "massSelectStream": "Sélectionnez au moins une chaîne à modifier.",
+  "massStreamSelected": "{count} sélectionnées",
+  "massDriverDirect": "Ce type de source nécessite son moteur sur MAIN. Désactivez le lien direct et la protection par proxy pour le diffuser normalement via le serveur.",
+  "massDriverLlod": "Ce type de source ne prend pas en charge LLOD v2. Sélectionnez LLOD v1 ou désactivez LLOD dans Serveurs.",
+  "massDriverMain": "Ce type de source doit être lu sur MAIN. Placez les équilibreurs de charge sous MAIN dans l’arborescence des serveurs."
 }
