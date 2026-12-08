@@ -166,7 +166,11 @@ final class Store {
     public function fail(array $job,string $error): void {$this->change($job['id'],['state'=>'failed','error'=>$error]);$q=$this->db->prepare('UPDATE sources SET next_attempt=? WHERE id=?');$q->execute([time()+900,$job['source_id']]);$this->prune((int)$job['source_id']);}
     public function next(): ?array {
         $row=$this->db->query('SELECT * FROM jobs WHERE state IN ("queued","running") ORDER BY created,id LIMIT 1')->fetch(\PDO::FETCH_ASSOC);if($row)return $row;
-        $q=$this->db->prepare('SELECT * FROM sources WHERE enabled=1 AND refresh_minutes>0 AND last_synced IS NOT NULL AND last_synced+refresh_minutes*60<=? AND next_attempt<=? AND NOT EXISTS(SELECT 1 FROM jobs WHERE jobs.id=sources.active_job AND jobs.state IN ("queued","running","awaiting_approval")) ORDER BY last_synced,id LIMIT 1');$q->execute([time(),time()]);$source=$q->fetch(\PDO::FETCH_ASSOC);if(!$source)return null;$job=$this->queue((int)$source['id'],'sync');return $this->rawJob($job['id']);
+        $q=$this->db->prepare('SELECT * FROM sources WHERE enabled=1 AND refresh_minutes>0 AND last_synced IS NOT NULL AND last_synced+refresh_minutes*60<=? AND next_attempt<=? AND NOT EXISTS(SELECT 1 FROM jobs WHERE jobs.id=sources.active_job AND jobs.state IN ("queued","running","awaiting_approval")) ORDER BY last_synced,id LIMIT 1');
+        // Arithmetic expressions have no column affinity in SQLite. A default
+        // string-bound timestamp makes INTEGER <= TEXT true before it is due.
+        $now=time();$q->bindValue(1,$now,\PDO::PARAM_INT);$q->bindValue(2,$now,\PDO::PARAM_INT);$q->execute();
+        $source=$q->fetch(\PDO::FETCH_ASSOC);if(!$source)return null;$job=$this->queue((int)$source['id'],'sync');return $this->rawJob($job['id']);
     }
     public function exportRecovery(): string {
         $lockPath=$this->directory.'/recovery.lock';if(is_link($lockPath))throw new \RuntimeException('MIRROR_STATE');$lock=fopen($lockPath,'c');if(!$lock||!flock($lock,LOCK_EX))throw new \RuntimeException('MIRROR_STATE');chmod($lockPath,0600);
