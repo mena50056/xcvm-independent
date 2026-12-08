@@ -73,6 +73,23 @@ namespace {
         proxyCheck(DirectProxyConfig::validate($flags, [$one], $changed) === 'direct_proxy_server_invalid', 'Disabled, proxy-only or archive-only servers cannot relay this content');
     }
 
+    proxyCheck(DirectProxyConfig::finalServers([2, 1]) === [2, 1], 'An inactive bulk server field preserves saved relay order');
+    proxyCheck(DirectProxyConfig::finalServers([2, 1], [$root, $one], 'ADD') === [2, 1], 'ADD does not duplicate or replace an existing relay');
+    proxyCheck(DirectProxyConfig::finalServers([2], [$one], 'ADD') === [2, 1], 'ADD retains saved LBs before explicitly added relays');
+    proxyCheck(DirectProxyConfig::finalServers([2, 1], [$root, $one], 'SET') === [1], 'SET uses only the explicitly selected final relays');
+    proxyCheck(DirectProxyConfig::finalServers([2, 1], [$one], 'DEL') === [2], 'DEL removes only selected relays');
+    proxyCheck(DirectProxyConfig::finalServers([1], [$one], 'DEL') === [], 'Removing the last relay produces an empty final assignment for eligibility validation');
+    foreach ([['BAD', [$one]], ['SET', null], ['ADD', [$one, $one]],
+              ['SET', [['id' => '2', 'parent' => '1']]], ['DEL', [['id' => true, 'parent' => 'source']]],
+              ['SET', [['id' => '01', 'parent' => 'source']]], ['ADD', ['not a node']]] as [$mode, $tree]) {
+        try {
+            DirectProxyConfig::finalServers([1], $tree, $mode);
+            throw new RuntimeException('MALFORMED_BULK_ASSIGNMENT_ACCEPTED');
+        } catch (\InvalidArgumentException $error) {
+            proxyCheck($error->getMessage() === 'direct_proxy_server_invalid', 'Malformed bulk operations fail closed before changing assignments');
+        }
+    }
+
     define('STATUS_INVALID_INPUT', 428);
     final class DirectProxySpyDb extends \XcVm\Core\Database\DatabaseHandler {
         public array $queries = [];
@@ -101,5 +118,5 @@ namespace {
             proxyCheck(count($db->queries) === 1 && $GLOBALS['proxy_fixture_row'] === $before, $service . ' rejects invalid protection before any SQL write or other content change');
         }
     }
-    echo 'PASS: ' . $checks . " per-content proxy normalization, server eligibility and actual-service prewrite checks\n";
+    echo 'PASS: ' . $checks . " per-content proxy normalization, bulk final assignments, server eligibility and actual-service prewrite checks\n";
 }

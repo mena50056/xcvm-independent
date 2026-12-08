@@ -9,5 +9,22 @@
   "required": "Sélectionnez au moins un serveur relais dans Serveurs avant d’enregistrer le contenu protégé.",
   "invalid": "Choisissez des serveurs de diffusion activés directement dans le groupe Actif. Les serveurs imbriqués, désactivés ou réservés aux archives ne peuvent pas relayer le contenu protégé.",
   "servers": "Choisir les serveurs",
-  "cacheFailed": "Ce contenu a été enregistré, mais le cache de lecture n’a pas pu être actualisé. Enregistrez à nouveau pour mettre à jour le même contenu avant de tester la lecture."
+  "cacheFailed": "Ce contenu a été enregistré, mais le cache de lecture n’a pas pu être actualisé. Enregistrez à nouveau pour mettre à jour le même contenu avant de tester la lecture.",
+  "massChangeProtection": "Modifier la protection par proxy",
+  "massChangeDirect": "Modifier le lien direct",
+  "massEnableLabel": "Activer la protection",
+  "massApplyHelp": "Seuls les champs cochés pour modification sont appliqués. Cochez la modification de la protection et laissez son interrupteur désactivé pour la désactiver sur les films sélectionnés.",
+  "massUnchanged": "La protection par proxy restera inchangée.",
+  "massEnableHelp": "Activer la protection et le lien direct nécessaire pour les films sélectionnés. Les serveurs relais actuels restent inchangés sauf si vous modifiez Serveurs.",
+  "massDisableHelp": "Désactiver la protection pour les films sélectionnés. Les autres champs ne changent que s’ils sont cochés pour modification.",
+  "massMainAction": "Ajouter MAIN aux films sélectionnés",
+  "massMainHelp": "Ce bouton active la modification des serveurs en mode ADD, sélectionne MAIN et conserve les affectations existantes. Vérifiez Serveurs avant d’enregistrer.",
+  "massMainAdded": "MAIN est sélectionné en mode ADD. Il sera ajouté à chaque film sélectionné en conservant les affectations existantes. Rien n’a encore été enregistré.",
+  "massRequired": "Un film sélectionné n’a pas de serveur relais. Activez la modification des serveurs et choisissez MAIN ou un autre serveur en mode ADD ou SET, puis réenregistrez.",
+  "massMoviesOnly": "Sélectionnez uniquement des films existants. La sélection contient un élément supprimé ou un autre type de contenu ; rechargez la sélection avant d’enregistrer.",
+  "massSaveFailed": "Aucune modification n’a été enregistrée. L’opération a été annulée ; réessayez après avoir vérifié l’état du serveur.",
+  "massCacheFailed": "Les modifications ont été enregistrées, mais certains caches de lecture n’ont pas pu être actualisés. Réessayez avant de tester la lecture.",
+  "massFollowupFailed": "Les modifications ont été enregistrées, mais le traitement complémentaire n’a pas pu être planifié. Réessayez pour terminer le traitement.",
+  "massSuccess": "Modification groupée appliquée.",
+  "massSelected": "{count} sélectionnés"
 }

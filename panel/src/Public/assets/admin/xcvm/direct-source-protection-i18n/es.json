@@ -9,5 +9,22 @@
   "required": "Selecciona al menos un servidor de retransmisión en Servidores antes de guardar contenido protegido.",
   "invalid": "Elige servidores de transmisión habilitados directamente en el grupo Activo. Los servidores anidados, deshabilitados o dedicados a archivos no pueden retransmitir contenido protegido.",
   "servers": "Elegir servidores",
-  "cacheFailed": "Este contenido se ha guardado, pero no se pudo actualizar la caché de reproducción. Vuelve a guardar para actualizar el mismo contenido antes de probar la reproducción."
+  "cacheFailed": "Este contenido se ha guardado, pero no se pudo actualizar la caché de reproducción. Vuelve a guardar para actualizar el mismo contenido antes de probar la reproducción.",
+  "massChangeProtection": "Cambiar la protección por proxy",
+  "massChangeDirect": "Cambiar el enlace directo",
+  "massEnableLabel": "Activar protección",
+  "massApplyHelp": "Solo se aplican los campos marcados para cambiar. Marca el cambio de protección y deja su interruptor apagado para desactivarla en las películas seleccionadas.",
+  "massUnchanged": "La protección por proxy no cambiará.",
+  "massEnableHelp": "Activa la protección y el enlace directo necesario para las películas seleccionadas. Los servidores actuales no cambian salvo que modifiques Servidores.",
+  "massDisableHelp": "Desactiva la protección para las películas seleccionadas. Los demás campos solo cambian cuando se marcan para cambiar.",
+  "massMainAction": "Añadir MAIN a las películas seleccionadas",
+  "massMainHelp": "Este botón activa los cambios de servidores en modo ADD, selecciona MAIN y conserva las asignaciones actuales. Revisa Servidores antes de guardar.",
+  "massMainAdded": "MAIN está seleccionado en modo ADD. Se añadirá a cada película seleccionada manteniendo las asignaciones actuales. Todavía no se ha guardado nada.",
+  "massRequired": "Una película seleccionada no tiene servidor de retransmisión. Activa los cambios de servidores y elige MAIN u otro servidor con ADD o SET, y vuelve a guardar.",
+  "massMoviesOnly": "Selecciona solo películas existentes. La selección contiene un elemento eliminado u otro tipo de contenido; vuelve a cargarla antes de guardar.",
+  "massSaveFailed": "No se ha guardado ningún cambio. La operación se ha revertido; inténtalo de nuevo tras comprobar el estado del servidor.",
+  "massCacheFailed": "Los cambios se han guardado, pero no se pudieron actualizar algunas cachés de reproducción. Repite la operación antes de probar la reproducción.",
+  "massFollowupFailed": "Los cambios se han guardado, pero no se pudo programar el procesamiento posterior. Repite la operación para completarlo.",
+  "massSuccess": "Edición masiva aplicada.",
+  "massSelected": "{count} seleccionadas"
 }

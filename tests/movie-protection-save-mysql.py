@@ -1,4 +1,4 @@
-"""Actual single-movie saves on a disposable MariaDB with no TCP or live state."""
+"""Actual single and bulk movie saves on disposable MariaDB, no TCP or live state."""
 import os
 import pathlib
 import pwd

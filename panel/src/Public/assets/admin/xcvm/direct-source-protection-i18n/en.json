@@ -9,5 +9,22 @@
   "required": "Select at least one relay server in Servers before saving protected content.",
   "invalid": "Choose enabled streaming servers directly under Active. Nested, disabled and archive-only servers cannot relay protected content.",
   "servers": "Choose servers",
-  "cacheFailed": "This item was saved, but the playback cache could not be refreshed. Save again to update the same item before testing playback."
+  "cacheFailed": "This item was saved, but the playback cache could not be refreshed. Save again to update the same item before testing playback.",
+  "massChangeProtection": "Change Proxy Protection",
+  "massChangeDirect": "Change Direct Link",
+  "massEnableLabel": "Enable protection",
+  "massApplyHelp": "Only fields marked for change are applied. Mark protection and leave its switch off to disable it for the selected movies.",
+  "massUnchanged": "Proxy Protection will remain unchanged.",
+  "massEnableHelp": "Enable protection for the selected movies and enable Direct Link as required. Existing relay assignments stay unchanged unless you edit Servers.",
+  "massDisableHelp": "Disable protection for the selected movies. Other fields change only when marked for change.",
+  "massMainAction": "Add MAIN to selected movies",
+  "massMainHelp": "This button enables server changes in ADD mode, includes MAIN and keeps existing server assignments. Review Servers before saving.",
+  "massMainAdded": "MAIN is selected in ADD mode. It will be added to every selected movie while keeping existing assignments. Nothing has been saved yet.",
+  "massRequired": "At least one selected movie has no relay server. Enable server changes and choose MAIN or another streaming server using ADD or SET, then save again.",
+  "massMoviesOnly": "Select existing movies only. The selection contains a missing item or another content type; reload the selection before saving.",
+  "massSaveFailed": "No changes were saved. The operation was rolled back; retry after checking the server status.",
+  "massCacheFailed": "The changes were saved, but some playback caches could not be refreshed. Retry the operation before testing playback.",
+  "massFollowupFailed": "The changes were saved, but follow-up processing could not be queued. Retry the operation to complete processing.",
+  "massSuccess": "Mass edit applied.",
+  "massSelected": "{count} selected"
 }

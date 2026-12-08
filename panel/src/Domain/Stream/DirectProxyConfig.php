@@ -55,6 +55,39 @@ final class DirectProxyConfig {
         return $selected ? null : 'direct_proxy_server_required';
     }
 
+    /** Resolve a batch editor's server operation without dropping existing LBs. */
+    public static function finalServers(array $existing, ?array $tree = null, ?string $mode = null): array {
+        $existing = array_values(array_unique(array_map('intval', $existing)));
+        if ($mode === null) {
+            return $existing;
+        }
+        if (!in_array($mode, ['ADD', 'SET', 'DEL'], true) || $tree === null) {
+            throw new \InvalidArgumentException('direct_proxy_server_invalid');
+        }
+        $selected = [];
+        foreach ($tree as $node) {
+            if (!is_array($node)) {
+                throw new \InvalidArgumentException('direct_proxy_server_invalid');
+            }
+            if (($node['id'] ?? null) === 'source' && ($node['parent'] ?? null) === '#') {
+                continue;
+            }
+            $id = $node['id'] ?? null;
+            if ((!is_int($id) && !is_string($id)) || !preg_match('/^[1-9][0-9]*$/D', (string) $id)
+                || strlen((string) $id) > 10 || (int) $id > 2147483647
+                || ($node['parent'] ?? null) !== 'source' || isset($selected[(int) $id])) {
+                throw new \InvalidArgumentException('direct_proxy_server_invalid');
+            }
+            $selected[(int) $id] = true;
+        }
+        $ids = array_keys($selected);
+        return match ($mode) {
+            'SET' => $ids,
+            'ADD' => array_values(array_unique(array_merge($existing, $ids))),
+            'DEL' => array_values(array_diff($existing, $ids)),
+        };
+    }
+
     /** Publish only the saved item, so a successful policy change takes effect now. */
     public static function refresh(object $db, int $id): bool {
         if ($id < 1) {

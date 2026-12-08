@@ -39,7 +39,12 @@ namespace {
     $pdo = new \PDO('mysql:unix_socket=' . $socket . ';dbname=' . $database . ';charset=utf8mb4', 'root', '', [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
     $pdo->exec("SET SESSION sql_mode='STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'");
     $db = new class($pdo) extends DatabaseHandler {
+        public int $writes = 0;
         public function __construct(\PDO $pdo) { $this->dbh = $pdo; $this->connected = true; }
+        public function query(string $query, mixed $buffered = false) {
+            if (preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i', $query)) $this->writes++;
+            return parent::query(...func_get_args());
+        }
         public function reconnect() { throw new \RuntimeException('FIXTURE_MUST_NOT_RECONNECT_OUTSIDE_PRIVATE_SOCKET'); }
     };
     DatabaseFactory::set($db);
@@ -111,6 +116,103 @@ namespace {
     $cache = igbinary_unserialize(file_get_contents(STREAMS_TMP_PATH . 'stream_' . $next));
     movieSaveCheck((int) $cache['info']['direct_proxy'] === 1 && isset($cache['servers'][1]) && (float) movieRow($next)['rating'] === 5.5, 'Retry restores real protected playback cache while preserving the stored rating');
     movieSaveCheck((int) $pdo->query('SELECT COUNT(*) FROM streams_servers')->fetchColumn() === 2, 'Repeated saves never duplicate relay assignments');
+
+    // Use the same real service, SQL schema and actual cache builder for mass
+    // edits. The fixture has no agent and forbids network calls throughout.
+    $pdo->exec("INSERT INTO servers (id,server_name,server_ip,server_type,is_main,enabled,timeshift_only,status) VALUES (2,'Fixture LB','127.0.0.2',0,0,1,0,1),(3,'Fixture disabled','127.0.0.3',0,0,0,0,1)");
+    $rServers = \XcVm\Domain\Server\ServerRepository::getAll(true);
+    foreach ([700 => 1, 701 => 5, 702 => 2] as $id => $type) {
+        $pdo->prepare('INSERT INTO streams (id,type,stream_display_name,stream_source,target_container,direct_source,direct_proxy,category_id) VALUES (?,?,?,?,?,0,0,?)')
+            ->execute([$id, $type, 'Fixture content ' . $id, '["https://fixture.invalid/content.mp4"]', 'mp4', '[1]']);
+    }
+    function bulkMovie(array $ids, array $options = []): array {
+        return MovieService::massEdit(['streams' => json_encode($ids)] + $options);
+    }
+    function relayIDs(int $id): array {
+        global $pdo;
+        $q = $pdo->prepare('SELECT server_id FROM streams_servers WHERE stream_id=? ORDER BY server_id'); $q->execute([$id]);
+        return array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN));
+    }
+    function movieCache(int $id): array {
+        return igbinary_unserialize((string) file_get_contents(STREAMS_TMP_PATH . 'stream_' . $id));
+    }
+    function bulkSnapshot(): array {
+        global $pdo;
+        $state = [];
+        foreach (['streams', 'streams_servers', 'bouquets', 'signals'] as $table) {
+            $state[$table] = $pdo->query('SELECT * FROM `' . $table . '` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC);
+        }
+        foreach (glob(STREAMS_TMP_PATH . 'stream_*') ?: [] as $path) if (is_file($path)) $state['cache'][basename($path)] = hash_file('sha256', $path);
+        return $state;
+    }
+    function rejectBulk(array $ids, array $options, string $error, string $message): void {
+        global $db;
+        $before = bulkSnapshot(); $writes = $db->writes;
+        $answer = bulkMovie($ids, $options);
+        movieSaveCheck($answer['status'] === STATUS_INVALID_INPUT && ($answer['data']['error'] ?? '') === $error
+            && $db->writes === $writes && bulkSnapshot() === $before, $message);
+    }
+    $ids = [53, $next];
+    $answer = bulkMovie($ids, ['c_direct_proxy' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && array_reduce($ids, fn($ok, $id) => $ok && (int) movieRow($id)['direct_proxy'] === 0 && (int) movieCache($id)['info']['direct_proxy'] === 0, true), 'Mass disable updates every selected movie and immediately removes protection from its playback cache');
+    $beforeFlags = array_map(fn($id) => [(int) movieRow($id)['direct_source'], (int) movieRow($id)['direct_proxy']], $ids);
+    $answer = bulkMovie($ids, ['c_read_native' => '1', 'read_native' => '1', 'direct_proxy' => '1', 'direct_source' => '1', 'server_tree_data' => 'not-json']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && array_map(fn($id) => [(int) movieRow($id)['direct_source'], (int) movieRow($id)['direct_proxy']], $ids) === $beforeFlags
+        && (int) movieRow(53)['read_native'] === 1 && relayIDs(53) === [1], 'Unactivated policy and server fields are ignored while an unrelated activated field is changed');
+    $answer = bulkMovie($ids, ['c_direct_source' => '1', 'c_direct_proxy' => '1', 'direct_proxy' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && array_reduce($ids, fn($ok, $id) => $ok && (int) movieRow($id)['direct_proxy'] === 1 && (int) movieRow($id)['direct_source'] === 1
+        && (int) movieCache($id)['info']['direct_proxy'] === 1 && isset(movieCache($id)['servers'][1]), true), 'Mass protection enable forces Direct Link on and publishes the selected relay immediately');
+    $answer = bulkMovie($ids, ['c_direct_source' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && array_reduce($ids, fn($ok, $id) => $ok && (int) movieRow($id)['direct_source'] === 0 && (int) movieRow($id)['direct_proxy'] === 0
+        && (int) movieCache($id)['info']['direct_proxy'] === 0, true), 'Mass Direct Link disable also clears protection and refreshes stale protected caches');
+    bulkMovie($ids, ['c_direct_proxy' => '1', 'direct_proxy' => '1']);
+    $relay = fn(array $ids): string => json_encode(array_merge([['id' => 'source', 'parent' => '#']], array_map(fn($id) => ['id' => (string) $id, 'parent' => 'source'], $ids)));
+    $answer = bulkMovie($ids, ['c_server_tree' => '1', 'server_type' => 'ADD', 'server_tree_data' => $relay([2])]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayIDs(53) === [1, 2] && relayIDs($next) === [1, 2]
+        && isset(movieCache(53)['servers'][1], movieCache(53)['servers'][2]), 'Mass ADD preserves existing relays and publishes both selected relay assignments');
+    $answer = bulkMovie($ids, ['c_server_tree' => '1', 'server_type' => 'DEL', 'server_tree_data' => $relay([1])]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayIDs(53) === [2] && relayIDs($next) === [2]
+        && !isset(movieCache(53)['servers'][1]) && isset(movieCache(53)['servers'][2]), 'Mass DEL validates the final remaining relay and immediately removes deleted cache assignments');
+    rejectBulk($ids, ['c_server_tree' => '1', 'server_type' => 'DEL', 'server_tree_data' => $relay([2])], 'direct_proxy_server_required', 'Deleting the last relay is rejected for the whole protected batch before any SQL write');
+    rejectBulk($ids, ['c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $relay([])], 'direct_proxy_server_required', 'An empty SET cannot orphan protected movies or change existing data');
+    rejectBulk($ids, ['c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $relay([3])], 'direct_proxy_server_invalid', 'A disabled final relay is rejected atomically before any SQL write');
+    rejectBulk([53, 702], ['c_direct_proxy' => '1', 'direct_proxy' => '1'], 'direct_proxy_server_required', 'One movie without a relay prevents partial protection activation across the batch');
+    foreach ([700, 701] as $notMovie) {
+        $before = bulkSnapshot(); $writes = $db->writes;
+        $answer = bulkMovie([53, $notMovie], ['c_direct_proxy' => '1']);
+        movieSaveCheck($answer['status'] === STATUS_INVALID_INPUT && $db->writes === $writes && bulkSnapshot() === $before, 'Mass movies cannot modify a mixed selection containing another content type ' . $notMovie);
+    }
+    $answer = bulkMovie($ids, ['c_server_tree' => '1', 'server_type' => 'SET', 'server_tree_data' => $relay([1])]);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && relayIDs(53) === [1] && relayIDs($next) === [1]
+        && isset(movieCache(53)['servers'][1]) && !isset(movieCache(53)['servers'][2]), 'Mass SET replaces final relays and immediately publishes the new relay cache');
+
+    // Fail the second actual SQL UPDATE after the first has succeeded. A real
+    // MariaDB trigger proves the first movie and deferred cache/signals roll back.
+    $before = bulkSnapshot();
+    $pdo->exec('CREATE TRIGGER fixture_mass_failure BEFORE UPDATE ON streams FOR EACH ROW BEGIN IF NEW.id=' . $next . " AND NEW.direct_proxy=0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='FIXTURE_MASS_ROLLBACK'; END IF; END");
+    try {
+        $answer = bulkMovie($ids, ['c_direct_proxy' => '1']);
+        movieSaveCheck($answer['status'] === STATUS_FAILURE && bulkSnapshot() === $before && !$pdo->inTransaction(), 'A real second-movie SQL failure rolls back the entire batch and emits no changed cache or signals');
+    } finally {
+        $pdo->exec('DROP TRIGGER fixture_mass_failure');
+    }
+    unlink(STREAMS_TMP_PATH . 'stream_53');
+    mkdir(STREAMS_TMP_PATH . 'stream_53', 0700);
+    try {
+        $answer = bulkMovie($ids, ['c_direct_proxy' => '1']);
+        movieSaveCheck($answer['status'] === STATUS_FAILURE && ($answer['data']['error'] ?? '') === 'direct_proxy_cache_failed'
+            && array_map('intval', $answer['data']['stream_ids'] ?? []) === [53]
+            && (int) movieRow(53)['direct_proxy'] === 0 && (int) movieRow($next)['direct_proxy'] === 0
+            && !is_file(STREAMS_TMP_PATH . 'stream_53') && (int) movieCache($next)['info']['direct_proxy'] === 0,
+            'A mass cache publication failure reports only failed IDs, keeps committed policy and never leaves an old playable protected cache');
+    } finally {
+        rmdir(STREAMS_TMP_PATH . 'stream_53');
+    }
+    $answer = bulkMovie($ids, ['c_direct_proxy' => '1']);
+    movieSaveCheck($answer['status'] === STATUS_SUCCESS && (int) movieCache(53)['info']['direct_proxy'] === 0
+        && (int) $pdo->query('SELECT COUNT(*) FROM streams WHERE type=2')->fetchColumn() === 3,
+        'Retrying a failed bulk cache update refreshes the same movies without creating duplicates');
     echo json_encode(['accepted' => true, 'checks' => $checks, 'actual_movie_service_and_sql' => true,
+        'actual_mass_movie_service_and_sql' => true, 'transactional_bulk_failure' => true,
         'strict_numeric_columns' => true, 'private_socket_only' => true, 'production_touched' => false]) . PHP_EOL;
 }

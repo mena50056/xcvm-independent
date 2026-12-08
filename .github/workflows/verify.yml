@@ -136,6 +136,7 @@ jobs:
       - run: php panel/tests/Support/stream-view-navigation.php
       - run: php tests/direct-proxy-config.php
       - run: node panel/tests/Support/direct-source-protection.mjs
+      - run: node panel/tests/Support/direct-source-protection-mass.mjs
       - run: php panel/tests/Support/console-overview-smoke.php
       - run: find panel/src/Public/Views/admin panel/src/Public/Views/layouts panel/src/Public/Views/reseller -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
   verify:
