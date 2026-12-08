@@ -1,6 +1,6 @@
 {
   "deployment/bootstrap-main-ip.sh": "bb372182140d1028833e32c894cf5fe1016f372bdbe291428b102ac3b588cb0b",
-  "deployment/configure.py": "25c5d38e6ef01a9e87511a19ea3b2854e412227c1a2c74cfa3b26f8ec242e514",
+  "deployment/configure.py": "8e0b8b5f65701dfc4892e120fe98851167b7d4aa6cb6fe8c19fbc8f647a9821c",
   "deployment/fetch_release.py": "c9f52e0201cf051f55be8ee7b3bebe1834a604f1f4c6297f45f3bebbf1bac9e3",
   "deployment/install.py": "fa39116f6b616d62f6dd2a67a6ca4ab816f226d94c0c39b5e979088a949a5255",
   "deployment/migration_runtime.py": "1eb4f8eff9e3d0a9bfed0969ba6e634cf1c85b74b2117c9db878520c338c29ef",
