@@ -9,5 +9,5 @@
   "required": "Select at least one relay server in Servers before saving protected content.",
   "invalid": "Choose enabled streaming servers directly under Active. Nested, disabled and archive-only servers cannot relay protected content.",
   "servers": "Choose servers",
-  "cacheFailed": "The setting was saved, but the playback cache could not be refreshed. Save again before testing playback."
+  "cacheFailed": "This item was saved, but the playback cache could not be refreshed. Save again to update the same item before testing playback."
 }

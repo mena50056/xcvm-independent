@@ -29,6 +29,13 @@
         };
     }
 
+    function savedItemId(value) {
+        if (typeof value !== 'string' && typeof value !== 'number') return null;
+        var text = String(value);
+        if (!/^[1-9][0-9]{0,9}$/.test(text) || Number(text) > 2147483647) return null;
+        return text;
+    }
+
     function bind(config) {
         var form = config.form;
         var source = form.querySelector('#direct_source');
@@ -103,6 +110,19 @@
         function handleResponse(response) {
             var code = response && response.data && response.data.error;
             if (code === 'direct_proxy_cache_failed') {
+                var savedId = savedItemId(response.data.insert_id);
+                var edit = form.querySelector('input[name="edit"]');
+                // A failed cache refresh follows a successful database write.
+                // Retrying a new form must edit that row instead of adding it again.
+                if (savedId && (!edit || !savedItemId(edit.value))) {
+                    if (!edit) {
+                        edit = (form.ownerDocument || global.document).createElement('input');
+                        edit.type = 'hidden';
+                        edit.name = 'edit';
+                        form.appendChild(edit);
+                    }
+                    edit.value = savedId;
+                }
                 if (config.notify) config.notify(messages.cacheFailed);
                 if (status) {
                     status.hidden = false;

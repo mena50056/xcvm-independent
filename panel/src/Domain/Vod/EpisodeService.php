@@ -279,7 +279,7 @@ class EpisodeService {
 				if (!isset($rData['multi'])
 					&& ($rPreviousDirectProxy || !empty($rArray['direct_proxy']))
 					&& !DirectProxyConfig::refresh($db, (int) $rInsertID)) {
-					return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_cache_failed']];
+					return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_cache_failed', 'insert_id' => (int) $rInsertID]];
 				}
 			} else {
 				return ['status' => STATUS_FAILURE];

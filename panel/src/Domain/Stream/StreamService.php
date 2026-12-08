@@ -489,7 +489,7 @@ class StreamService {
 						if (!isset($rData['review']) && !isset($_FILES['m3u_file'])
 							&& ($rPreviousDirectProxy || !empty($rImportArray['direct_proxy']))
 							&& !DirectProxyConfig::refresh($db, (int) $rInsertID)) {
-							return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_cache_failed']];
+							return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_cache_failed', 'insert_id' => (int) $rInsertID]];
 						}
 						$rSavedIDs[] = (int) $rInsertID;
 					} else {

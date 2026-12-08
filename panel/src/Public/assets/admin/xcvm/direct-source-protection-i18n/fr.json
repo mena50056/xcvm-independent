@@ -9,5 +9,5 @@
   "required": "Sélectionnez au moins un serveur relais dans Serveurs avant d’enregistrer le contenu protégé.",
   "invalid": "Choisissez des serveurs de diffusion activés directement dans le groupe Actif. Les serveurs imbriqués, désactivés ou réservés aux archives ne peuvent pas relayer le contenu protégé.",
   "servers": "Choisir les serveurs",
-  "cacheFailed": "Le réglage a été enregistré, mais le cache de lecture n’a pas pu être actualisé. Enregistrez à nouveau avant de tester la lecture."
+  "cacheFailed": "Ce contenu a été enregistré, mais le cache de lecture n’a pas pu être actualisé. Enregistrez à nouveau pour mettre à jour le même contenu avant de tester la lecture."
 }
