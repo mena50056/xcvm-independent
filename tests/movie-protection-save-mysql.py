@@ -56,8 +56,11 @@ with tempfile.TemporaryDirectory(prefix='movie-protection-mysql-') as directory:
                     '-d', 'auto_prepend_file=', '-d', 'auto_append_file=', '-d', 'opcache.enable_cli=0',
                     str(ROOT / 'tests/movie-protection-save.php')]
         env = dict(os.environ, HORUS_MOVIE_SAVE_SOCKET=str(socket), HORUS_MOVIE_SAVE_DATABASE=database,
-                   HORUS_MOVIE_SAVE_WORK=str(work), XCVM_LAB_STATE=str(work / 'runtime-state'),
-                   PHP_INI_SCAN_DIR='')
+                   HORUS_MOVIE_SAVE_WORK=str(work), XCVM_LAB_STATE=str(work / 'runtime-state'))
+        # A bundled runtime's explicit INI already names its own extensions.
+        # System PHP loads PDO/MySQL from conf.d and must retain its scan path.
+        if os.environ.get('HORUS_MOVIE_SAVE_PHP_INI'):
+            env['PHP_INI_SCAN_DIR'] = ''
         result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=120)
         print(result.stdout, end='', flush=True)
         if result.returncode:
