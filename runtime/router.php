@@ -63,6 +63,14 @@ if(preg_match('~^/play/([^/]+)$~',$path,$m)) {
 if(preg_match('~^/auth/([^/]+)$~',$path,$m)) {
     $_GET['token']=rawurldecode($m[1]);$_SERVER['XC_STREAM']='live';require MAIN_HOME.'Public/stream/index.php';return;
 }
+if(preg_match('~^/vauth/([^/]+)$~',$path,$m)) {
+    // CDN links name the media in the path and carry the sealed token in
+    // the query. For ordinary links the path token remains authoritative.
+    if(!preg_match('~^[1-9][0-9]*\.[A-Za-z0-9]+$~D',$m[1]) || !isset($_GET['token'])) {
+        $_GET['token']=rawurldecode($m[1]);
+    }
+    $_SERVER['XC_STREAM']='vod';require MAIN_HOME.'Public/stream/index.php';return;
+}
 if(preg_match('~^/(hls|key)/([^/]+)$~',$path,$m)) {
     $_GET['token']=rawurldecode($m[2]);$_SERVER['XC_STREAM']=$m[1]==='hls'?'segment':'key';require MAIN_HOME.'Public/stream/index.php';return;
 }

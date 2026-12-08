@@ -182,6 +182,18 @@ ssl_certificate {ROOT}/tls/server.crt;
 ssl_certificate_key {ROOT}/tls/server.key;
 location /xc_fanout/ {{ internal; proxy_pass http://unix:{fan}/sockets/http.sock:/live/; proxy_buffering off; proxy_read_timeout 60s; }}
 location ^~ /xc_fanout_hls/ {{ internal; rewrite ^/xc_fanout_hls/(\\d+)_(\\d+)$ /hls/$1/$2.ts break; proxy_pass http://unix:{fan}/sockets/http.sock; proxy_http_version 1.1; proxy_set_header Connection ""; }}
+location ^~ /xc_fanout_file/ {{
+    internal;
+    add_header Access-Control-Allow-Origin * always;
+    rewrite ^/xc_fanout_file/(\\d+)$ /file/$1 break;
+    proxy_pass http://unix:{fan}/sockets/http.sock;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Range $http_range;
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}}
 {nginx_static_location()}location / {{ proxy_pass http://127.0.0.1:18080; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Real-IP $remote_addr; proxy_read_timeout 75s; }}
 }}
 ''')

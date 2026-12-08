@@ -28,7 +28,7 @@ namespace XcVm\Core\Cache {class FileCache{public static function getCache($key)
   except urllib.error.HTTPError as error:response=error
   with response:return response.status,response.read().decode()
  def test_encrypted_entries_dispatch_to_admission_instead_of_direct_media(self):
-  for suffix in ['', '.ts','.m3u8','.mp4']:
+  for suffix in ['', '.ts','.m3u8','.mp4','.mkv']:
    status,body=self.request('/play/opaque-signed'+suffix)
    self.assertEqual(status,200);self.assertEqual(json.loads(body),{'handler':'auth','token':'opaque-signed'+suffix})
  def test_path_token_cannot_be_replaced_by_query_and_remains_encoded_until_extracted(self):
@@ -38,4 +38,27 @@ namespace XcVm\Core\Cache {class FileCache{public static function getCache($key)
    status,body=self.request('/play/opaque-signed'+suffix,proxy=False);self.assertEqual(status,403);self.assertIn('Proxy access required',body)
  def test_other_token_routes_keep_existing_handlers(self):
   for route,handler in [('auth','live'),('hls','segment'),('key','key')]:self.assertEqual(json.loads(self.request('/'+route+'/opaque')[1])['handler'],handler)
+ def test_vod_admission_redirect_reaches_vod_without_a_management_session(self):
+  for suffix in ['', '.mp4', '.mkv']:
+   with self.subTest(suffix=suffix):
+    status,body=self.request('/vauth/opaque-signed'+suffix)
+    self.assertEqual(status,200)
+    self.assertEqual(json.loads(body),{'handler':'vod','token':'opaque-signed'+suffix})
+ def test_vod_path_token_is_authoritative_and_decoded_once(self):
+  status,body=self.request('/vauth/opaque%2Dsigned.mkv?token=other')
+  self.assertEqual(status,200)
+  self.assertEqual(json.loads(body),{'handler':'vod','token':'opaque-signed.mkv'})
+  self.assertEqual(json.loads(self.request('/vauth/opaque%252Dsigned.mkv')[1])['token'],'opaque%2Dsigned.mkv')
+ def test_cdn_style_vod_route_keeps_its_separate_signed_query_token(self):
+  for extension in ['mp4','mkv']:
+   with self.subTest(extension=extension):
+    status,body=self.request('/vauth/53.'+extension+'?token=opaque%2Bsigned%2Ftoken')
+    self.assertEqual(status,200)
+    self.assertEqual(json.loads(body),{'handler':'vod','token':'opaque+signed/token'})
+ def test_vod_tokens_cannot_bypass_the_required_proxy(self):
+  for path in ['/vauth/opaque-signed.mkv','/vauth/53.mkv?token=opaque']:
+   with self.subTest(path=path):
+    status,body=self.request(path,proxy=False)
+    self.assertEqual(status,403)
+    self.assertIn('Proxy access required',body)
 if __name__=='__main__':unittest.main()
