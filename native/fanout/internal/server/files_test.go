@@ -235,6 +235,26 @@ func TestADirectProxyMovieIsRelayedFromItsSourceWithTheViewersRange(t *testing.T
 	if gotRange != "bytes=10-19" || gotUA != fileSourceUA {
 		t.Fatalf("the source was asked with %q, %q", gotRange, gotUA)
 	}
+	if res.Header.Get("Location") != "" {
+		t.Fatal("a protected viewer received the origin location")
+	}
+	res, body = f.get("/file/8?c=u8&m="+f.manifest(fileManifest{Type: "video/mp4", Parts: []filePart{{URL: src.URL + "/m.mp4"}}}), nil)
+	if res.StatusCode != http.StatusOK || body != movie || gotRange != "" || res.Header.Get("Location") != "" {
+		t.Fatalf("whole direct-proxy movie: status=%d bytes=%d range=%q location=%q", res.StatusCode, len(body), gotRange, res.Header.Get("Location"))
+	}
+	res, _ = f.get("/file/8?c=u8&m="+f.manifest(fileManifest{Type: "video/mp4", Parts: []filePart{{URL: src.URL + "/m.mp4"}}}), map[string]string{"Range": "bytes=10001-"})
+	if res.StatusCode != http.StatusRequestedRangeNotSatisfiable || res.Header.Get("Content-Range") != "bytes */10000" || res.Header.Get("Location") != "" {
+		t.Fatalf("unsatisfied protected range: status=%d headers=%v", res.StatusCode, res.Header)
+	}
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Origin-Secret", "fixture-only-origin-token")
+		http.Redirect(w, r, src.URL+"/m.mp4?origin_token=fixture-only-origin-token", http.StatusFound)
+	}))
+	defer redirect.Close()
+	res, body = f.get("/file/8?c=u8&m="+f.manifest(fileManifest{Type: "video/mp4", Parts: []filePart{{URL: redirect.URL}}}), map[string]string{"Range": "bytes=10-19"})
+	if res.StatusCode != http.StatusPartialContent || body != movie[10:20] || res.Header.Get("Location") != "" || res.Header.Get("X-Origin-Secret") != "" {
+		t.Fatalf("source redirect must stay internal: status=%d body=%q headers=%v", res.StatusCode, body, res.Header)
+	}
 
 	// A source that fails is the viewer's 502; a manifest naming anything but
 	// one http(s) source is refused.

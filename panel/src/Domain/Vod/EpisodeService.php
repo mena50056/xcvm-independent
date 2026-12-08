@@ -12,6 +12,8 @@ use XcVm\Core\Util\ImageUtils;
 use XcVm\Core\Validation\InputValidator;
 use XcVm\Domain\Stream\StreamProcess;
 use XcVm\Domain\Stream\StreamRepository;
+use XcVm\Domain\Stream\DirectProxyConfig;
+use XcVm\Domain\Server\ServerRepository;
 use XcVm\Infrastructure\Database\DatabaseAware;
 
 /**
@@ -87,11 +89,20 @@ class EpisodeService {
 			$rArray['enable_transcode'] = 1;
 		}
 
+		$rPreviousDirectProxy = !empty($rArray['direct_proxy']);
 		foreach (['read_native', 'movie_symlink', 'direct_source', 'direct_proxy', 'remove_subtitles'] as $rKey) {
 			if (isset($rData[$rKey])) {
 				$rArray[$rKey] = 1;
 			} else {
 				$rArray[$rKey] = 0;
+			}
+		}
+		$rArray = DirectProxyConfig::normalize($rArray);
+		if (!isset($rData['multi']) && !empty($rArray['direct_proxy'])) {
+			$rRelayTree = json_decode((string) ($rData['server_tree_data'] ?? ''), true);
+			$rRelayError = DirectProxyConfig::validate($rArray, is_array($rRelayTree) ? $rRelayTree : null, ServerRepository::getAll(true));
+			if ($rRelayError !== null) {
+				return ['status' => STATUS_INVALID_INPUT, 'data' => ['error' => $rRelayError]];
 			}
 		}
 
@@ -265,6 +276,11 @@ class EpisodeService {
 				}
 				StreamProcess::updateStream($rInsertID);
 				EventDispatcher::dispatch(new StreamsChangedEvent([(int) $rInsertID]));
+				if (!isset($rData['multi'])
+					&& ($rPreviousDirectProxy || !empty($rArray['direct_proxy']))
+					&& !DirectProxyConfig::refresh($db, (int) $rInsertID)) {
+					return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_cache_failed']];
+				}
 			} else {
 				return ['status' => STATUS_FAILURE];
 			}

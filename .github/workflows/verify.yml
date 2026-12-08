@@ -62,6 +62,7 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
           HORUS_MIGRATION_BROWSER_DRIVER: '["node","tests/migration-browser.cjs"]'
       - run: python3 tests/catalog-mirror-mysql.py
+      - run: php tests/direct-proxy-cache.php
       - run: python3 tests/lifecycle-remote.py
       - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/maintenance hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php
@@ -132,6 +133,8 @@ jobs:
       - run: node panel/tests/Support/horus-series.mjs
       - run: php panel/tests/Support/horus-series.php
       - run: php panel/tests/Support/stream-view-navigation.php
+      - run: php tests/direct-proxy-config.php
+      - run: node panel/tests/Support/direct-source-protection.mjs
       - run: php panel/tests/Support/console-overview-smoke.php
       - run: find panel/src/Public/Views/admin panel/src/Public/Views/layouts panel/src/Public/Views/reseller -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
   verify:
@@ -239,6 +242,8 @@ jobs:
         with:
           go-version: '1.26.4'
       - run: go test -race ./internal/gateway ./internal/front
+        working-directory: native/fanout
+      - run: go test ./internal/server -run '^(TestADirectProxyMovieIsRelayedFromItsSourceWithTheViewersRange|TestHandOverFile)$' -count=1
         working-directory: native/fanout
       - run: go test ./internal/clusteragent -run '^(TestAdmin|TestSupervisionReceipt|TestNativeStream|TestNativeProbe|TestSeedFanoutRecord|TestAgentChecksEveryCommand|TestARefusedCommandLeavesTheHighWater|TestAKillDoesNotWaitBehindASlowCommand)' -count=1
         working-directory: native/fanout

@@ -88,6 +88,10 @@ final class Importer {
             elseif($kind==='series'){$table='streams_series';$values=['title'=>$display,'category_id'=>$this->categories($item,$filter,$id),'year'=>$item['year'],'rating'=>(int)$item['rating'],'last_modified'=>time()];if($reset)$values+=['tmdb_id'=>$item['tmdb_id'],'cover'=>'','cover_big'=>'','backdrop_path'=>'[]'];}
             elseif(in_array($kind,['live','movie','episode'],true)){
                 $table='streams';$values=['type'=>match($kind){'live'=>1,'movie'=>2,'episode'=>5},'category_id'=>$this->categories($item,$filter,$id),'stream_display_name'=>$display,'stream_source'=>Store::json([$client->media($kind,$item['id'],$item['extension'])]),'target_container'=>$item['extension'],'direct_source'=>1,'direct_proxy'=>0,'enable_transcode'=>0,'transcode_profile_id'=>0,'read_native'=>1,'stream_all'=>0,'allow_record'=>0,'tv_archive_duration'=>0,'tv_archive_server_id'=>0,'tv_archive_pid'=>0,'vframes_server_id'=>0,'vframes_pid'=>0,'order'=>$item['position'],'auto_restart'=>'[]','rtmp_output'=>0,'external_push'=>'[]','custom_ffmpeg'=>'','force_ffmpeg'=>0,'year'=>$item['year'],'rating'=>$item['rating'],'tmdb_id'=>$kind==='live'?null:$item['tmdb_id'],'series_no'=>$kind==='episode'?$this->lookup('series',$item['parent']):0];
+                // The source owns its catalogue data, not the administrator's
+                // local relay policy or streams_servers assignments. Keep that
+                // policy even when an upstream URL/title changes on a later sync.
+                if($id!==null)unset($values['direct_proxy']);
                 if(!$mapping||$recreated)$values['added']=time();
                 if(!$reset&&$kind!=='live')unset($values['tmdb_id']);
                 if($kind==='live'){$values['stream_icon']='';$values['channel_id']=$item['epg_id'];$values['movie_properties']='{}';}

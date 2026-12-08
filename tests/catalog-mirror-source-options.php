@@ -100,8 +100,24 @@ $watch=json_decode(optionRow($pdo,'streams',$id('live:101'))['stream_source'],tr
 optionCheck($watch==='https://fixture.example/live/OPTIONS_ALL/OPTIONS_PRIVATE/101.ts','Title changes never alter upstream credentials, source stream ID or playback URL');
 $bouquetBefore=optionRow($pdo,'bouquets',$id('bouquet:1'));
 $stableIds=array_map(static fn(array $row):int=>(int)$row['target_id'],$map);
+$protectedTargets=[$id('live:101'),$id('movie:201'),$id('episode:401')];
+foreach ($protectedTargets as $target) {
+    $pdo->prepare('UPDATE streams SET direct_source=1,direct_proxy=1 WHERE id=?')->execute([$target]);
+    $pdo->prepare('INSERT INTO streams_servers (stream_id,server_id,parent_id,pid,stream_status,on_demand,bitrate) VALUES (?,17,NULL,0,0,1,777)')->execute([$target]);
+}
+$protectedNodes=$pdo->query('SELECT * FROM streams_servers ORDER BY server_stream_id')->fetchAll(PDO::FETCH_ASSOC);
+// These three node rows are deliberate fixture input, not importer output.
+$protected['streams_servers']=optionProtected($pdo)['streams_servers'];
 $again=$drain($store->queue($sourceId,'sync')['id']);
 optionCheck($again['state']==='succeeded'&&array_map(static fn(array $row):int=>(int)$row['target_id'],optionMap($pdo,$uuid))===$stableIds&&optionRow($pdo,'streams',$id('live:101'))['stream_display_name']==='AZ News','Repeated synchronization reuses every target and never compounds rewritten titles');
+optionCheck(count(array_filter($protectedTargets,static fn(int $target):bool=>(int)optionRow($pdo,'streams',$target)['direct_proxy']===1))===3
+    &&$pdo->query('SELECT * FROM streams_servers ORDER BY server_stream_id')->fetchAll(PDO::FETCH_ASSOC)===$protectedNodes,'An unchanged sync preserves per-content proxy protection and the administrator-selected node rows');
+$store->save(array_merge($base,['id'=>$sourceId,'url'=>'https://relay-source.fixture.example']));
+$drain($store->queue($sourceId,'sync')['id']);
+optionCheck(count(array_filter($protectedTargets,static function(int $target)use($pdo):bool{$row=optionRow($pdo,'streams',$target);return (int)$row['direct_proxy']===1&&(int)$row['direct_source']===1&&str_starts_with(json_decode($row['stream_source'],true)[0],'https://relay-source.fixture.example/');}))===3,'Changing an upstream source updates live, movie and episode links without disabling their local protection');
+optionCheck(array_map(static fn(array $row):int=>(int)$row['target_id'],optionMap($pdo,$uuid))===$stableIds
+    &&$pdo->query('SELECT * FROM streams_servers ORDER BY server_stream_id')->fetchAll(PDO::FETCH_ASSOC)===$protectedNodes,'Source changes preserve every target ID and relay node without creating duplicate assignments');
+$store->save(array_merge($base,['id'=>$sourceId]));
 
 $caseSources=[];
 foreach ([['live'],['movie'],['series'],['live','movie']] as $types) {
@@ -116,12 +132,19 @@ foreach ([['live'],['movie'],['series'],['live','movie']] as $types) {
     $reviewKinds=array_values(array_unique(array_column($reviews[$jobId]['items'],'kind')));sort($reviewKinds);$expectedKinds=$types;sort($expectedKinds);
     optionCheck($reviewKinds===$expectedKinds,'Category approval includes only selected '.implode('+',$types).' types');
     optionCheck(count(array_filter($actions,static fn(string $action):bool=>$action==='get_series_info'))===(in_array('series',$types,true)?2:0),'Episodes are fetched only when their series type is selected');
+    $freshMap=optionMap($pdo,$store->source($source['id'])['uuid']);$freshContent=array_filter($freshMap,static fn(array $row):bool=>in_array($row['kind'],['live','movie','episode'],true));
+    optionCheck(!array_filter($freshContent,static fn(array $row):bool=>(int)optionRow($pdo,'streams',(int)$row['target_id'])['direct_proxy']!==0),'New '.implode('+',$types).' content remains an unprotected redirect until the administrator explicitly changes it');
 }
 $movieSource=$caseSources['movie'];$movieUuid=$store->source($movieSource['id'])['uuid'];$movieMapBefore=optionMap($pdo,$movieUuid);$movieId=(int)$movieMapBefore['movie:201']['target_id'];$movieBefore=optionRow($pdo,'streams',$movieId);$artBefore=count($artCalls);
 $store->save(['id'=>$movieSource['id'],'name'=>$movieSource['name'],'url'=>'https://fixture.example','username'=>'','password'=>'','refresh_minutes'=>0,'name_rules'=>[['find'=>'Source ','replace'=>'Customer ','scope'=>'all']]]);
 $drain($store->queue($movieSource['id'],'sync')['id']);$movieAfter=optionRow($pdo,'streams',$movieId);$movieMapAfter=optionMap($pdo,$movieUuid);
 optionCheck($movieAfter['stream_display_name']==='Customer Movie'&&json_decode($movieAfter['movie_properties'],true)['name']==='Customer Movie','Editing replacement rules updates already enriched movie metadata and display names together');
 optionCheck($movieAfter['stream_icon']===$movieBefore['stream_icon']&&$movieMapAfter['movie:201']['content_hash']===$movieMapBefore['movie:201']['content_hash']&&$movieMapAfter['movie:201']['artwork_hash']===$movieMapBefore['movie:201']['artwork_hash']&&count($artCalls)===$artBefore,'Rule-only edits retain original identity hashes and matched TMDB artwork without refetching or clearing images');
+$pdo->prepare('UPDATE streams SET direct_proxy=1 WHERE id=?')->execute([$movieId]);
+$pdo->prepare('DELETE FROM streams WHERE id=?')->execute([$movieId]);
+$drain($store->queue($movieSource['id'],'sync')['id']);$recreatedMap=optionMap($pdo,$movieUuid);$recreatedMovie=optionRow($pdo,'streams',(int)$recreatedMap['movie:201']['target_id']);
+optionCheck((int)$recreatedMovie['id']!==$movieId&&(int)$recreatedMovie['direct_source']===1&&(int)$recreatedMovie['direct_proxy']===0
+    &&count($recreatedMap)===count($movieMapBefore),'A deleted target recreated from ownership metadata uses fresh unprotected defaults without duplicate mappings');
 
 // Narrow the original imported source. Existing excluded targets and bouquet
 // membership must survive; only the selected category can receive new names.

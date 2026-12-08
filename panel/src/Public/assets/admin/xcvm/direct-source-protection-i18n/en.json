@@ -1,0 +1,13 @@
+{
+  "directLabel": "Direct Link",
+  "directHelp": "Without protection, Direct Link redirects viewers to the source URL.",
+  "label": "Proxy Protection",
+  "help": "The selected server relays this item to viewers and hides the source URL. This uses bandwidth on the relay server.",
+  "liveHelp": "Protected live playback uses MPEG-TS output. HLS output is unavailable in this mode.",
+  "mainSelected": "MAIN was selected automatically. You can change the relay server in Servers.",
+  "selected": "Relay servers selected: {count}.",
+  "required": "Select at least one relay server in Servers before saving protected content.",
+  "invalid": "Choose enabled streaming servers directly under Active. Nested, disabled and archive-only servers cannot relay protected content.",
+  "servers": "Choose servers",
+  "cacheFailed": "The setting was saved, but the playback cache could not be refreshed. Save again before testing playback."
+}

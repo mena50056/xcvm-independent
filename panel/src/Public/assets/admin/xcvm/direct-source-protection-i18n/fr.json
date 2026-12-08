@@ -1,0 +1,13 @@
+{
+  "directLabel": "Lien direct",
+  "directHelp": "Sans protection, le lien direct redirige le spectateur vers l’URL de la source.",
+  "label": "Protection par proxy",
+  "help": "Le serveur sélectionné transmet ce contenu aux spectateurs et masque l’URL de la source. Cela consomme la bande passante du serveur relais.",
+  "liveHelp": "La lecture en direct protégée utilise une sortie MPEG-TS. La sortie HLS est indisponible dans ce mode.",
+  "mainSelected": "MAIN a été sélectionné automatiquement. Vous pouvez changer de serveur relais dans Serveurs.",
+  "selected": "Serveurs relais sélectionnés : {count}.",
+  "required": "Sélectionnez au moins un serveur relais dans Serveurs avant d’enregistrer le contenu protégé.",
+  "invalid": "Choisissez des serveurs de diffusion activés directement dans le groupe Actif. Les serveurs imbriqués, désactivés ou réservés aux archives ne peuvent pas relayer le contenu protégé.",
+  "servers": "Choisir les serveurs",
+  "cacheFailed": "Le réglage a été enregistré, mais le cache de lecture n’a pas pu être actualisé. Enregistrez à nouveau avant de tester la lecture."
+}

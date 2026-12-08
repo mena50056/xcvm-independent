@@ -31,6 +31,7 @@ $rMovieCat = $rIsEdit ? (json_decode((string) $rMovie['category_id'], true) ?: [
 $rHasTmdb  = strlen((string) SettingsManager::get('tmdb_api_key')) > 0;
 $rTmdbLang = !empty($rMovie['tmdb_language']) ? $rMovie['tmdb_language'] : ($rSettings['tmdb_language'] ?? 'en');
 $rContainers = ['mp4', 'mkv', 'avi', 'mpg', 'flv', '3gp', 'm4v', 'wmv', 'mov', 'ts'];
+$rDirectProtection = require __DIR__ . '/partials/direct_source_protection.php';
 
 $rSubFile = '';
 if ($rIsEdit) {
@@ -250,15 +251,24 @@ $rTitle = $rIsEdit ? $rMovie['stream_display_name'] : ($rIsImport ? $language::g
                         <div class="col-md-6">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="direct_source" name="direct_source" value="1" <?= ($rIsEdit && $rMovie['direct_source'] == 1) ? 'checked' : ''; ?>>
-                                <label class="form-check-label" for="direct_source"><?= $language::get('direct_source'); ?></label>
+                                <label class="form-check-label" for="direct_source"><?= htmlspecialchars($rIsImport ? $language::get('direct_source') : $rDirectProtection['messages']['directLabel'], ENT_QUOTES); ?></label>
                             </div>
                         </div>
                         <div class="col-md-6">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="direct_proxy" name="direct_proxy" value="1" <?= ($rIsEdit && $rMovie['direct_proxy'] == 1) ? 'checked' : ''; ?>>
-                                <label class="form-check-label" for="direct_proxy">Direct Stream</label>
+                                <label class="form-check-label" for="direct_proxy"><?= htmlspecialchars($rIsImport ? 'Direct Stream' : $rDirectProtection['messages']['label'], ENT_QUOTES); ?></label>
                             </div>
                         </div>
+                        <?php if (!$rIsImport): ?>
+                            <div class="col-12">
+                                <p class="small text-body-secondary mb-2" id="direct-protection-help"><?= htmlspecialchars($rDirectProtection['messages']['directHelp'] . ' ' . $rDirectProtection['messages']['help'], ENT_QUOTES); ?></p>
+                                <div id="direct-protection-status" class="small" role="status" aria-live="polite" hidden>
+                                    <span data-protection-status></span>
+                                    <button type="button" class="btn btn-sm btn-label-secondary ms-2" data-protection-servers><?= htmlspecialchars($rDirectProtection['messages']['servers'], ENT_QUOTES); ?></button>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                         <div class="col-md-6">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="read_native" name="read_native" value="1" <?= ($rIsEdit && $rMovie['read_native'] == 1) ? 'checked' : ''; ?>>
@@ -425,6 +435,7 @@ $rTitle = $rIsEdit ? $rMovie['stream_display_name'] : ($rIsImport ? $language::g
 <?php
 LayoutRenderer::renderFooter('admin');
 ?>
+<script src="assets/xcvm/direct-source-protection.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/direct-source-protection.js'); ?>"></script>
 <script>
     (function() {
         var $ = window.jQuery;
@@ -445,6 +456,7 @@ LayoutRenderer::renderFooter('admin');
             none: <?= json_encode($language::get('no_results_found')); ?>
         };
         var isImport = <?= $rIsImport ? 'true' : 'false'; ?>;
+        var proxyProtection = null;
         var yearAppend = <?= (int) ($rSettings['movie_year_append'] ?? 0); ?>;
         var changeTitle = false;
 
@@ -701,7 +713,7 @@ LayoutRenderer::renderFooter('admin');
         function evaluateDirectSource() {
             var ds = document.getElementById('direct_source').checked;
             toggle(dsFields, ds);
-            document.getElementById('direct_proxy').disabled = !ds;
+            document.getElementById('direct_proxy').disabled = false;
         }
 
         function checkSymlink() {
@@ -719,15 +731,14 @@ LayoutRenderer::renderFooter('admin');
             toggle(slFields, document.getElementById('movie_symlink').checked);
         }
         if (!isImport) {
-            document.getElementById('direct_source').addEventListener('change', function() {
-                evaluateDirectSource();
-                evaluateSymlink();
-            });
-            document.getElementById('direct_proxy').addEventListener('change', evaluateDirectSource);
+            proxyProtection = window.DirectSourceProtection.bind(Object.assign(<?= json_encode($rDirectProtection, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, {
+                form: document.getElementById('movie-form'),
+                tree: function() { return $('#server_tree').jstree(true); },
+                update: function() { evaluateDirectSource(); evaluateSymlink(); },
+                notify: function(message) { xcToast(message, 'warning'); }
+            }));
             document.getElementById('movie_symlink').addEventListener('change', evaluateSymlink);
             document.getElementById('stream_source').addEventListener('change', checkSymlink);
-            evaluateDirectSource();
-            evaluateSymlink();
         }
 
         // ---- import M3U/folder toggle ----
@@ -845,6 +856,9 @@ LayoutRenderer::renderFooter('admin');
             if (!ok) {
                 return;
             }
+            if (proxyProtection && !proxyProtection.validate()) {
+                return;
+            }
             document.getElementById('server_tree_data').value = JSON.stringify($('#server_tree').jstree(true).get_json('source', {
                 flat: true
             }));
@@ -890,7 +904,9 @@ LayoutRenderer::renderFooter('admin');
                         evaluateDirectSource();
                         evaluateSymlink();
                     }
-                    xcToast(isImport && Number(dt.status) === <?= (int) STATUS_NO_SOURCES; ?> ? lang.noImportSources : lang.errText, 'error');
+                    if (!proxyProtection || !proxyProtection.handleResponse(dt)) {
+                        xcToast(isImport && Number(dt.status) === <?= (int) STATUS_NO_SOURCES; ?> ? lang.noImportSources : lang.errText, 'error');
+                    }
                 })
                 .catch(function() {
                     btn.disabled = false;

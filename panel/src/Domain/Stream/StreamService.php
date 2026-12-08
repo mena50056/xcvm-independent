@@ -79,8 +79,17 @@ class StreamService {
 			$rArray['auto_restart'] = '';
 		}
 
+		$rPreviousDirectProxy = !empty($rArray['direct_proxy']);
 		foreach (['fps_restart', 'gen_timestamps', 'allow_record', 'rtmp_output', 'stream_all', 'direct_source', 'direct_proxy', 'read_native', 'force_ffmpeg'] as $rKey) {
 			$rArray[$rKey] = (int) isset($rData[$rKey]);
+		}
+		$rArray = DirectProxyConfig::normalize($rArray);
+		if (!isset($rData['review']) && !isset($_FILES['m3u_file']) && !empty($rArray['direct_proxy'])) {
+			$rRelayTree = json_decode((string) ($rData['server_tree_data'] ?? ''), true);
+			$rRelayError = DirectProxyConfig::validate($rArray, is_array($rRelayTree) ? $rRelayTree : null, ServerRepository::getAll(true));
+			if ($rRelayError !== null) {
+				return ['status' => STATUS_INVALID_INPUT, 'data' => ['error' => $rRelayError]];
+			}
 		}
 
 		if (!$rArray['transcode_profile_id']) {
@@ -477,6 +486,11 @@ class StreamService {
 
 						StreamProcess::updateStream($rInsertID);
 						EventDispatcher::dispatch(new StreamsChangedEvent([(int) $rInsertID]));
+						if (!isset($rData['review']) && !isset($_FILES['m3u_file'])
+							&& ($rPreviousDirectProxy || !empty($rImportArray['direct_proxy']))
+							&& !DirectProxyConfig::refresh($db, (int) $rInsertID)) {
+							return ['status' => STATUS_FAILURE, 'data' => ['error' => 'direct_proxy_cache_failed']];
+						}
 						$rSavedIDs[] = (int) $rInsertID;
 					} else {
 						foreach ($rBouquetCreate as $rID) {

@@ -1,0 +1,13 @@
+{
+  "directLabel": "Enlace directo",
+  "directHelp": "Sin protección, el enlace directo redirige al espectador a la URL de origen.",
+  "label": "Protección por proxy",
+  "help": "El servidor seleccionado transmite este contenido a los espectadores y oculta la URL de origen. Esto consume ancho de banda en el servidor de retransmisión.",
+  "liveHelp": "La reproducción en directo protegida usa salida MPEG-TS. La salida HLS no está disponible en este modo.",
+  "mainSelected": "MAIN se ha seleccionado automáticamente. Puedes cambiar el servidor de retransmisión en Servidores.",
+  "selected": "Servidores de retransmisión seleccionados: {count}.",
+  "required": "Selecciona al menos un servidor de retransmisión en Servidores antes de guardar contenido protegido.",
+  "invalid": "Elige servidores de transmisión habilitados directamente en el grupo Activo. Los servidores anidados, deshabilitados o dedicados a archivos no pueden retransmitir contenido protegido.",
+  "servers": "Elegir servidores",
+  "cacheFailed": "El ajuste se ha guardado, pero no se pudo actualizar la caché de reproducción. Vuelve a guardar antes de probar la reproducción."
+}

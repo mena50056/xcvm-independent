@@ -26,6 +26,7 @@ global $db;
 
 $rIsEdit   = isset($rStream['id']);
 $rIsImport = RequestManager::has('import');
+$rDirectProtection = require __DIR__ . '/partials/direct_source_protection.php';
 $rStreamArabic = str_starts_with(strtolower((string) ($rUserInfo['lang'] ?? 'en')), 'ar');
 $rStreamCat = $rIsEdit ? (json_decode((string) $rStream['category_id'], true) ?: []) : [];
 $rSources  = $rIsEdit ? (json_decode((string) $rStream['stream_source'], true) ?: ['']) : (RequestManager::has('url') ? [RequestManager::get('url')] : ['']);
@@ -188,11 +189,20 @@ $rTitle = $rIsEdit ? $rStream['stream_display_name'] : ($rIsImport ? 'Import Str
                             <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="allow_record" name="allow_record" value="1" <?= (!$rIsEdit || ($rStream['allow_record'] ?? 0) == 1) ? 'checked' : ''; ?>><label class="form-check-label" for="allow_record"><?= $language::get('allow_recording'); ?></label></div>
                         </div>
                         <div class="col-md-6">
-                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="direct_source" name="direct_source" value="1" <?= ($rIsEdit && ($rStream['direct_source'] ?? 0) == 1) ? 'checked' : ''; ?>><label class="form-check-label" for="direct_source">Direct Source</label></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="direct_source" name="direct_source" value="1" <?= ($rIsEdit && ($rStream['direct_source'] ?? 0) == 1) ? 'checked' : ''; ?>><label class="form-check-label" for="direct_source"><?= htmlspecialchars($rIsImport ? 'Direct Source' : $rDirectProtection['messages']['directLabel'], ENT_QUOTES); ?></label></div>
                         </div>
                         <div class="col-md-6">
-                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="direct_proxy" name="direct_proxy" value="1" <?= ($rIsEdit && ($rStream['direct_proxy'] ?? 0) == 1) ? 'checked' : ''; ?>><label class="form-check-label" for="direct_proxy">Direct Stream</label></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="direct_proxy" name="direct_proxy" value="1" <?= ($rIsEdit && ($rStream['direct_proxy'] ?? 0) == 1) ? 'checked' : ''; ?>><label class="form-check-label" for="direct_proxy"><?= htmlspecialchars($rIsImport ? 'Direct Stream' : $rDirectProtection['messages']['label'], ENT_QUOTES); ?></label></div>
                         </div>
+                        <?php if (!$rIsImport): ?>
+                            <div class="col-12">
+                                <p class="small text-body-secondary mb-2" id="direct-protection-help"><?= htmlspecialchars($rDirectProtection['messages']['directHelp'] . ' ' . $rDirectProtection['messages']['help'] . ' ' . $rDirectProtection['messages']['liveHelp'], ENT_QUOTES); ?></p>
+                                <div id="direct-protection-status" class="small" role="status" aria-live="polite" hidden>
+                                    <span data-protection-status></span>
+                                    <button type="button" class="btn btn-sm btn-label-secondary ms-2" data-protection-servers><?= htmlspecialchars($rDirectProtection['messages']['servers'], ENT_QUOTES); ?></button>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                         <?php if ($rIsImport): ?>
                             <div class="col-md-6">
                                 <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="add_source_as_backup" name="add_source_as_backup" value="1"><label class="form-check-label" for="add_source_as_backup"><?= $language::get('add_source_as_backup'); ?> <i class="icon-base ti tabler-help-circle text-muted" title="<?= $language::get('if_an_identical_stream_name_tooltip'); ?>"></i></label></div>
@@ -513,6 +523,7 @@ $rTitle = $rIsEdit ? $rStream['stream_display_name'] : ($rIsImport ? 'Import Str
 <?php
 LayoutRenderer::renderFooter('admin');
 ?>
+<script src="assets/xcvm/direct-source-protection.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/direct-source-protection.js'); ?>"></script>
 <script>
     (function() {
         var $ = window.jQuery;
@@ -521,6 +532,7 @@ LayoutRenderer::renderFooter('admin');
         }
         var errText = <?= json_encode($language::get('error_occured')); ?>;
         var isImport = <?= $rIsImport ? 'true' : 'false'; ?>;
+        var proxyProtection = null;
 
         function esc(s) {
             return $('<div>').text(s == null ? '' : s).html().replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -1129,14 +1141,23 @@ LayoutRenderer::renderFooter('admin');
             dsFields.forEach(function(id) {
                 setDis(id, ds);
             });
-            setDis('direct_proxy', !ds);
+            setDis('direct_proxy', isImport && !ds);
             ['user_agent', 'http_proxy', 'cookie', 'headers'].forEach(function(id) {
                 setDis(id, !(dp || !ds));
             });
         }
-        document.getElementById('direct_source').addEventListener('change', evaluateDirectSource);
-        document.getElementById('direct_proxy').addEventListener('change', evaluateDirectSource);
-        evaluateDirectSource();
+        if (!isImport) {
+            proxyProtection = window.DirectSourceProtection.bind(Object.assign(<?= json_encode($rDirectProtection, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, {
+                form: document.getElementById('stream-form'),
+                tree: function() { return $('#server_tree').jstree(true); },
+                update: evaluateDirectSource,
+                notify: function(message) { xcToast(message, 'warning'); }
+            }));
+        } else {
+            document.getElementById('direct_source').addEventListener('change', evaluateDirectSource);
+            document.getElementById('direct_proxy').addEventListener('change', evaluateDirectSource);
+            evaluateDirectSource();
+        }
 
         // ---- submit ----
         document.getElementById('stream-form').addEventListener('submit', function(e) {
@@ -1147,6 +1168,9 @@ LayoutRenderer::renderFooter('admin');
             }
             if (isImport && !document.getElementById('m3u_file').value) {
                 xcToast(errText, 'error');
+                return;
+            }
+            if (proxyProtection && !proxyProtection.validate()) {
                 return;
             }
             document.getElementById('server_tree_data').value = JSON.stringify($('#server_tree').jstree(true).get_json('source', {
@@ -1204,7 +1228,9 @@ LayoutRenderer::renderFooter('admin');
                     }
                     btn.disabled = false;
                     evaluateDirectSource();
-                    xcToast((dt && dt.message) || errText, 'error');
+                    if (!proxyProtection || !proxyProtection.handleResponse(dt)) {
+                        xcToast((dt && dt.message) || errText, 'error');
+                    }
                 })
                 .catch(function() {
                     btn.disabled = false;
