@@ -19,10 +19,8 @@ use XcVm\Core\Module\TopbarRegistry;
  * - items() returns an ordered, permission-filtered, structured list ready to
  *   render (JSON-serialisable) — the shape the Bootstrap 5 partial consumes.
  *
- * Note: the per-EDIT-page `switch` unset adjustments and the stream_view /
- * server_view overrides from topbar.php are intentionally NOT reproduced here —
- * they only apply to edit pages (stream, movie, serie, server, …), none of which
- * are Bootstrap 5-migrated table pages. When an edit page migrates, port its adjustment.
+ * Shared stream detail pages select their editor and list from the stored
+ * content type; that navigation map is also used by the sidebar.
  *
  * @package XC_VM_Core_Util
  * @author  Divarion_D <https://github.com/Divarion-D>
@@ -63,10 +61,35 @@ class Topbar {
 	];
 
 	/**
+	 * Navigation for the shared detail page, based on its stored content type.
+	 * The sidebar and toolbar must select the same content section and editor.
+	 * An omitted type retains the historical live-stream context; an unknown
+	 * explicit type must never offer the live-stream editor by accident.
+	 *
+	 * @return array{page:string,edit_page:string,edit_label:string,edit_permission:string,manage_label:string,manage_permission:string}|array{}
+	 */
+	public static function streamViewNavigation(int $type = 1): array {
+		$rNavigation = [
+			1 => ['streams', 'stream', 'Edit Stream', 'edit_stream', 'Manage Streams', 'streams'],
+			2 => ['movies', 'movie', 'Edit Movie', 'edit_movie', 'Manage Movies', 'movies'],
+			3 => ['created_channels', 'created_channel', 'Edit Channel', 'edit_cchannel', 'Manage Channels', 'streams'],
+			4 => ['radios', 'radio', 'Edit Station', 'edit_radio', 'Manage Stations', 'radio'],
+			5 => ['episodes', 'episode', 'Edit Episode', 'edit_episode', 'View Episodes', 'episodes'],
+		][$type] ?? null;
+		if ($rNavigation === null) {
+			return [];
+		}
+		return array_combine(
+			['page', 'edit_page', 'edit_label', 'edit_permission', 'manage_label', 'manage_permission'],
+			$rNavigation,
+		);
+	}
+
+	/**
 	 * Per-page dropdown configuration: `page => [label => [url, permission, attr]]`.
 	 * Verbatim copy of the legacy topbar.php literal; runtime bits come from $ctx.
 	 *
-	 * @param array{rID?:int|null,rSID?:int|null,rMobile?:bool,rImport?:bool} $ctx
+	 * @param array{rID?:int|null,rSID?:int|null,rStreamType?:int|null,rMobile?:bool,rImport?:bool} $ctx
 	 * @return array<string,array<string,array>>
 	 */
 	public static function config(array $ctx = []): array {
@@ -75,14 +98,30 @@ class Topbar {
 		$rMobile = (bool) ($ctx['rMobile'] ?? false);
 		$rImport = (bool) ($ctx['rImport'] ?? false);
 		$rMulti = (bool) ($ctx['rMulti'] ?? false);
+		$rStreamType = (int) ($ctx['rStreamType'] ?? 1);
+		$rStreamNavigation = self::streamViewNavigation($rStreamType);
+		$rStreamActions = [];
+		if ($rStreamNavigation !== []) {
+			$rEditURL = $rStreamNavigation['edit_page'] . '?id=' . $rID;
+			$rManageURL = $rStreamNavigation['page'];
+			if ($rStreamType === 5) {
+				$rEditURL .= '&sid=' . $rSID;
+				$rManageURL .= '?series=' . $rSID;
+			}
+			$rStreamActions = [
+				$rStreamNavigation['edit_label'] => [$rEditURL, $rStreamNavigation['edit_permission']],
+				$rStreamNavigation['manage_label'] => [$rManageURL, $rStreamNavigation['manage_permission']],
+			];
+			if ($rStreamType === 5) {
+				$rStreamActions['Manage Series'] = ['series', 'series'];
+			}
+		}
 
 		$rDropdown = [
 			'ondemand' => ['Manage Streams' => ['streams', 'streams'], 'Mass Delete' => ['mass_delete', 'mass_delete'], 'Mass Edit' => ['stream_mass', 'mass_edit_streams'], 'Stream Tools' => ['stream_tools', 'stream_tools'], 'Stream Error Logs' => ['stream_errors', 'stream_errors'], 'Export as CSV' => [null, null, 'id="btn-export-csv"'], 'Export as JSON' => [null, null, 'id="btn-export-json"']],
 			'streams' => ['Add Stream' => ['stream', 'add_stream'], 'Import & Review' => ($rMobile ? [] : ['review?type=1', 'import_streams']), 'Categories' => ['stream_categories', 'categories'], 'Channel Order' => ($rMobile ? [] : ['channel_order', 'channel_order']), "EPG's" => ['epgs', 'epg'], 'Fingerprint' => ['fingerprint', 'fingerprint'], 'On-Demand Scanner' => ['ondemand', 'streams'], 'Mass Delete' => ['mass_delete', 'mass_delete'], 'Mass Edit' => ['stream_mass', 'mass_edit_streams'], 'Mass Edit (Review)' => ['stream_review', 'mass_edit_streams'], 'Quick Tools' => ['quick_tools', 'quick_tools'], 'Stream Tools' => ['stream_tools', 'stream_tools'], 'Stream Error Logs' => ['stream_errors', 'stream_errors'], 'Export as CSV' => [null, null, 'id="btn-export-csv"'], 'Export as JSON' => [null, null, 'id="btn-export-json"']],
 			'created_channels' => ['Create Channel' => ['created_channel', 'create_channel'], 'Categories' => ['stream_categories', 'categories'], 'Channel Order' => ($rMobile ? [] : ['channel_order', 'channel_order']), 'Mass Delete' => ['mass_delete', 'mass_delete'], 'Mass Edit' => ['created_channel_mass', null], 'Export as CSV' => [null, null, 'id="btn-export-csv"'], 'Export as JSON' => [null, null, 'id="btn-export-json"']],
-			'stream_view' => (int) ($ctx['rStreamType'] ?? 0) === 5
-				? ['Edit Episode' => ['episode?id=' . $rID . '&sid=' . $rSID, 'edit_episode'], 'View Episodes' => ['episodes?series=' . $rSID, 'episodes'], 'Manage Series' => ['series', 'series']]
-				: ['Edit Stream' => ['stream?id=' . $rID, 'edit_stream'], 'Manage Streams' => ['streams', 'streams']],
+			'stream_view' => $rStreamActions,
 			'stream_review' => [($rImport ? 'Save Changes' : 'Review Streams') => [null, null, 'id="btn-submit"']],
 			'panel_logs' => ['Download log' => [null, null, 'id="btn-download-log"'], 'Clear Logs' => [null, null, 'id="btn-clear-logs"']],
 			'movies' => ['Add Movie' => ['movie', 'add_movie'], 'Import & Review' => ($rMobile ? [] : ['review?type=2', 'import_movies']), 'Categories' => ['stream_categories', 'categories'], 'Channel Order' => ($rMobile ? [] : ['channel_order', 'channel_order']), 'Mass Delete' => ['mass_delete', 'mass_delete'], 'Mass Edit' => ['movie_mass', 'mass_sedits_vod'], 'Export as CSV' => [null, null, 'id="btn-export-csv"'], 'Export as JSON' => [null, null, 'id="btn-export-json"']],
@@ -193,7 +232,7 @@ class Topbar {
 	/**
 	 * Ordered, permission-filtered items for one page, ready to render.
 	 *
-	 * @param array{rID?:int|null,rSID?:int|null,rMobile?:bool,rImport?:bool} $ctx
+	 * @param array{rID?:int|null,rSID?:int|null,rStreamType?:int|null,rMobile?:bool,rImport?:bool} $ctx
 	 * @return list<array{label:string,url:?string,attr:?string,id:?string,logType:?string,primary:bool}>
 	 */
 	public static function items(string $page, array $ctx = []): array {

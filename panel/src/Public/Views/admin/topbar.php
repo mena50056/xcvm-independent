@@ -16,12 +16,14 @@ use XcVm\Core\Util\AdminHelpers;
 use XcVm\Core\Util\Topbar;
 
 $xmTopbarPage = AdminHelpers::getPageName();
-$xmTopbarStream = $xmTopbarPage === 'stream_view' ? \XcVm\Domain\Stream\StreamRepository::getById((int) RequestManager::get('id')) : null;
+$xmTopbarStream = $xmTopbarPage === 'stream_view'
+    ? ($xmStreamViewRecord ?? \XcVm\Domain\Stream\StreamRepository::getById((int) RequestManager::get('id')))
+    : null;
 $xmTopbarItems = Topbar::items($xmTopbarPage, [
     'rMobile' => $rMobile ?? false,
     'rID' => RequestManager::get('id'),
     'rSID' => $xmTopbarStream['series_no'] ?? RequestManager::get('sid'),
-    'rStreamType' => $xmTopbarStream['type'] ?? null,
+    'rStreamType' => $xmTopbarPage === 'stream_view' ? (int) ($xmTopbarStream['type'] ?? 0) : null,
     'rMulti' => RequestManager::has('multi'),
 ]);
 

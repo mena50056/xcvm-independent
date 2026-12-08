@@ -19,7 +19,10 @@ $rPanelBrand = \Horus\Ui\Branding::publicData();
 
 use XcVm\Core\Module\NavbarItem;
 use XcVm\Core\Module\NavbarRegistry;
+use XcVm\Core\Http\RequestManager;
 use XcVm\Core\Util\AdminHelpers;
+use XcVm\Core\Util\Topbar;
+use XcVm\Domain\Stream\StreamRepository;
 
 if (count(get_included_files()) == 1) {
     exit();
@@ -96,7 +99,6 @@ if (!class_exists('XcNewuiMenuBuilder')) {
             'group'           => 'groups',
             'server'          => 'servers',
             'server_view'     => 'servers',
-            'stream_view'     => 'streams',
             'stream_review'   => 'streams',
             'stream_category' => 'stream_categories',
             'episode'         => 'episodes',
@@ -116,10 +118,13 @@ if (!class_exists('XcNewuiMenuBuilder')) {
             private array $settings,
             private string $language,
             private string $page,
+            ?int $streamType = null,
         ) {
             // Resolve an edit/detail page to its list page so the sidebar keeps
             // the correct item highlighted (and its group expanded).
-            $this->page = self::PAGE_ALIASES[$this->page] ?? $this->page;
+            $this->page = $this->page === 'stream_view'
+                ? (Topbar::streamViewNavigation($streamType ?? 1)['page'] ?? $this->page)
+                : (self::PAGE_ALIASES[$this->page] ?? $this->page);
         }
 
         /**
@@ -249,7 +254,18 @@ if (!class_exists('XcNewuiMenuBuilder')) {
     }
 }
 
-$_menu = new XcNewuiMenuBuilder($rMobile, $rSettings, (string) $language, AdminHelpers::getPageName());
+$_menuPage = AdminHelpers::getPageName();
+// Share the trusted row with topbar.php, which is rendered after the sidebar.
+$xmStreamViewRecord = $_menuPage === 'stream_view'
+    ? StreamRepository::getById((int) RequestManager::get('id'))
+    : null;
+$_menu = new XcNewuiMenuBuilder(
+    $rMobile,
+    $rSettings,
+    (string) $language,
+    $_menuPage,
+    $_menuPage === 'stream_view' ? (int) ($xmStreamViewRecord['type'] ?? 0) : null,
+);
 
 /**
  * Sidebar sections (view-level presentation, Bootstrap 5 `menu-header` captions).
