@@ -27,6 +27,10 @@ $rIsEdit   = isset($rMovie['id']);
 $rHorusRtl = \XcVm\Core\Localization\Translator::isRtl(\XcVm\Core\Localization\Translator::current());
 $rIsImport = RequestManager::has('import');
 $rProps    = $rMovie['properties'] ?? [];
+$rRating = $rProps['rating'] ?? '';
+if ($rIsEdit && trim((string) $rRating) === '') {
+    $rRating = $rMovie['rating'] ?? '';
+}
 $rMovieCat = $rIsEdit ? (json_decode((string) $rMovie['category_id'], true) ?: []) : [];
 $rHasTmdb  = strlen((string) SettingsManager::get('tmdb_api_key')) > 0;
 $rTmdbLang = !empty($rMovie['tmdb_language']) ? $rMovie['tmdb_language'] : ($rSettings['tmdb_language'] ?? 'en');
@@ -235,7 +239,7 @@ $rTitle = $rIsEdit ? $rMovie['stream_display_name'] : ($rIsImport ? $language::g
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label" for="rating"><?= $language::get('rating'); ?></label>
-                                <input type="text" class="form-control" id="rating" name="rating" value="<?= $rIsEdit ? htmlspecialchars((string) ($rProps['rating'] ?? ''), ENT_QUOTES) : ''; ?>">
+                                <input type="text" class="form-control" id="rating" name="rating" value="<?= $rIsEdit ? htmlspecialchars((string) $rRating, ENT_QUOTES) : ''; ?>">
                             </div>
                         </div>
                         <div>

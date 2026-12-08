@@ -63,6 +63,7 @@ jobs:
           HORUS_MIGRATION_BROWSER_DRIVER: '["node","tests/migration-browser.cjs"]'
       - run: python3 tests/catalog-mirror-mysql.py
       - run: php tests/direct-proxy-cache.php
+      - run: python3 tests/movie-protection-save-mysql.py
       - run: python3 tests/lifecycle-remote.py
       - run: find hosted-ui/full hosted-ui/lifecycle hosted-ui/maintenance hosted-ui/control hosted-ui/manager runtime/ui-main runtime/ui-shared -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php -l deployment/manage_ui_runtime.php

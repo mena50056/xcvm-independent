@@ -47,7 +47,11 @@ class EpisodeService {
 				// The edit starts from the stream as stored: the row cleaner's
 				// escaping would be written back into every field not sent.
 				$db->query('SELECT * FROM `streams` WHERE `id` = ?;', intval($rData['edit']));
-				$rArray = AdminHelpers::overwriteData($db->get_raw_row(), $rData);
+				$rStored = $db->get_raw_row();
+				if (!isset($rData['rating']) || (is_string($rData['rating']) && trim($rData['rating']) === '')) {
+					$rData['rating'] = is_numeric($rStored['rating'] ?? null) ? $rStored['rating'] : 0;
+				}
+				$rArray = AdminHelpers::overwriteData($rStored, $rData);
 			} else {
 				exit();
 			}
@@ -228,6 +232,11 @@ class EpisodeService {
 				$rArray['target_container'] = $rData['target_container'];
 			}
 
+			if (isset($rData['edit'])) {
+				// Keep stored fields and structured metadata; normalize empty
+				// numeric form values against the real table before binding them.
+				$rArray = QueryHelper::verifyPostTable('streams', $rArray, true);
+			}
 			$rPrepare = QueryHelper::prepareArray($rArray);
 			$rQuery = 'REPLACE INTO `streams`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
 

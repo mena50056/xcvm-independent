@@ -54,7 +54,13 @@ class MovieService {
 					// The edit starts from the stream as stored: the row cleaner's
 					// escaping would be written back into every field not sent.
 					$db->query('SELECT * FROM `streams` WHERE `id` = ?;', intval($rData['edit']));
-					$rArray = AdminHelpers::overwriteData($db->get_raw_row(), $rData);
+					$rStored = $db->get_raw_row();
+					// Imported metadata can omit its rating, so the optional form
+					// field is blank even though streams.rating already has a value.
+					if (!isset($rData['rating']) || (is_string($rData['rating']) && trim($rData['rating']) === '')) {
+						$rData['rating'] = is_numeric($rStored['rating'] ?? null) ? $rStored['rating'] : 0;
+					}
+					$rArray = AdminHelpers::overwriteData($rStored, $rData);
 				} else {
 					exit();
 				}
@@ -384,6 +390,11 @@ class MovieService {
 					$rImportArray['tmdb_id'] = ($rImportStream['movie_properties']['tmdb_id'] ?: null);
 					$rSync = $rImportArray['async'];
 					unset($rImportArray['async']);
+					if (isset($rData['edit'])) {
+						// Edits retain raw stored values while applying the same
+						// numeric-empty coercion as inserts, after metadata is merged.
+						$rImportArray = QueryHelper::verifyPostTable('streams', $rImportArray, true);
+					}
 					$rPrepare = QueryHelper::prepareArray($rImportArray);
 					$rQuery = 'REPLACE INTO `streams`(' . $rPrepare['columns'] . ') VALUES(' . $rPrepare['placeholder'] . ');';
 

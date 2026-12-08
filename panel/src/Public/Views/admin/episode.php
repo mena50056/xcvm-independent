@@ -46,6 +46,10 @@ if ($rIsEdit) {
 }
 
 $rProps = $rIsEdit ? ($rEpisode['properties'] ?? []) : [];
+$rRating = $rProps['rating'] ?? '';
+if ($rIsEdit && trim((string) $rRating) === '') {
+    $rRating = $rEpisode['rating'] ?? '';
+}
 $rTitle = $rIsEdit ? $rEpisode['stream_display_name'] : ($rMulti ? $language::get('add_multiple') : $language::get('add_single'));
 ?>
 
@@ -196,7 +200,7 @@ $rTitle = $rIsEdit ? $rEpisode['stream_display_name'] : ($rMulti ? $language::ge
                         </div>
                         <div>
                             <label class="form-label" for="rating"><?= $language::get('rating'); ?></label>
-                            <input type="text" class="form-control text-center" id="rating" name="rating" value="<?= $rIsEdit ? htmlspecialchars((string) ($rProps['rating'] ?? ''), ENT_QUOTES) : ''; ?>">
+                            <input type="text" class="form-control text-center" id="rating" name="rating" value="<?= $rIsEdit ? htmlspecialchars((string) $rRating, ENT_QUOTES) : ''; ?>">
                         </div>
                     </div>
                 <?php endif; ?>
