@@ -6,6 +6,14 @@ namespace XcVm\Domain\External\Mirror;
 final class Store {
     public readonly \PDO $db;
     private string $key;
+    private ?AdditionStore $additionStore = null;
+    public function addition(): AdditionStore {if(!class_exists(AdditionStore::class))require_once __DIR__.'/AdditionStore.php';return $this->additionStore??=new AdditionStore($this);}
+    public function additionOptions(array $job,string $kind,string $id): array {return $this->addition()->options($job,$kind,$id);}
+    public function additionConfigured(array $job): bool {return $this->addition()->configured($job);}
+    public function additionPreflight(array $job,\PDO $target): void {$this->addition()->preflight($job,$target);}
+    public function additionAssertProxy(array $job): void {$this->addition()->assertProxy($job);}
+    public function additionSelection(array $job): array {return $this->addition()->summary($job);}
+    public function additionCategoryRequired(array $job,array $category,?\PDO $target=null): bool {return $this->addition()->categoryRequired($job,$category,$target);}
     public function __construct(public readonly string $directory) {
         if(is_link($directory))throw new \RuntimeException('MIRROR_STATE');
         if(!is_dir($directory)&&!mkdir($directory,0700,true))throw new \RuntimeException('MIRROR_STATE');chmod($directory,0700);
@@ -60,15 +68,24 @@ final class Store {
         return $this->publicSource($this->source($id));
     }
     public function active(array $source): ?array {if(empty($source['active_job']))return null;$job=$this->rawJob($source['active_job']);return in_array($job['state'],['queued','running','awaiting_approval'],true)?$job:null;}
-    public function queue(int $sourceId,string $operation,string $token=''): array {
+    public function queue(int $sourceId,string $operation,string $token='',?array $addition=null): array {
         if(!in_array($operation,['preview','import','sync'],true))throw new \RuntimeException('MIRROR_OPERATION');
         $this->db->exec('BEGIN IMMEDIATE');try{
-            $source=$this->source($sourceId);$active=$this->active($source);if($active){$this->db->exec('COMMIT');return $this->publicJob($active);}
+            $context=null;
+            if($addition!==null){
+                if($operation!=='import'||!is_string($addition['draft']??null)||!is_int($addition['version']??null))throw new \RuntimeException('MIRROR_ADDITION_INVALID');
+                $context=$this->addition()->prepareApply($addition['draft'],$addition['version']);
+                if((int)$context['source']['id']!==$sourceId)throw new \RuntimeException('MIRROR_ADDITION_STALE');
+                if($context['draft']['applied_job']){$previous=$this->rawJob($context['draft']['applied_job']);$this->db->exec('COMMIT');$this->exportRecovery();return $this->publicJob($previous);}
+                $token=$context['preview']['token'];
+            }
+            $source=$this->source($sourceId);$active=$this->active($source);if($active){if($context!==null)throw new \RuntimeException('MIRROR_JOB_BUSY');$this->db->exec('COMMIT');return $this->publicJob($active);}
             $id=bin2hex(random_bytes(16));$snapshot=$id;$phase='discover';$counts=[];
             if($operation==='import'){$preview=$source['latest_plan']?$this->rawJob($source['latest_plan']):null;if(!$preview||$token===''||!hash_equals((string)$preview['token'],$token)||$preview['state']!=='succeeded'||(int)$preview['revision']!==(int)$source['revision'])throw new \RuntimeException('MIRROR_PLAN_STALE');$snapshot=$preview['snapshot'];$phase='content';$counts=json_decode($preview['counts'],true,16,JSON_THROW_ON_ERROR);}
             $options=array_map([self::class,'json'],self::options($operation==='import'?$preview:$source));
             $q=$this->db->prepare('INSERT INTO jobs(id,source_id,operation,state,phase,revision,snapshot,counts,source_meta,name_rules,content_types,category_filter,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');$q->execute([$id,$sourceId,$operation,'queued',$phase,$source['revision'],$snapshot,self::json($counts),$operation==='import'?$preview['source_meta']:'{}',$options['name_rules'],$options['content_types'],$options['category_filter'],time(),time()]);
-            $q=$this->db->prepare('UPDATE sources SET active_job=?,updated=? WHERE id=?');$q->execute([$id,time(),$sourceId]);$this->db->exec('COMMIT');return $this->publicJob($this->rawJob($id));
+            if($context!==null)$this->addition()->publishAndFreeze($context,$id);else $this->addition()->freezePublished($sourceId,$id);
+            $q=$this->db->prepare('UPDATE sources SET active_job=?,updated=? WHERE id=?');$q->execute([$id,time(),$sourceId]);$this->db->exec('COMMIT');if($context!==null)$this->exportRecovery();return $this->publicJob($this->rawJob($id));
         }catch(\Throwable $e){if($this->db->inTransaction())$this->db->rollBack();else try{$this->db->exec('ROLLBACK');}catch(\Throwable){}throw $e;}
     }
     public function rawJob(string $id): array {if(!preg_match('/^[a-f0-9]{32}$/D',$id))throw new \RuntimeException('MIRROR_JOB_NOT_FOUND');$q=$this->db->prepare('SELECT * FROM jobs WHERE id=?');$q->execute([$id]);$row=$q->fetch(\PDO::FETCH_ASSOC);if(!$row)throw new \RuntimeException('MIRROR_JOB_NOT_FOUND');return $row;}
@@ -98,7 +115,7 @@ final class Store {
             $ledger=$this->db->prepare('INSERT INTO category_approvals(source_uuid,kind,external_id,source_name,name,source_hash,approved_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_uuid,kind,external_id) DO UPDATE SET source_name=excluded.source_name,name=excluded.name,source_hash=excluded.source_hash,approved_at=excluded.approved_at');
             foreach(['live','movie','series'] as $kind){$offset=0;do{
                 $rows=$this->records($job['snapshot'],'category_'.$kind,$offset,1000);
-                foreach($rows as $item){$key=$kind.'/'.$item['id'];$old=$approved[$key]??null;$mapped=$existing[$key]??null;$hash=Normalizer::hash($item);
+                foreach($rows as $item){if(!$this->additionCategoryRequired($job,$item,$target))continue;$key=$kind.'/'.$item['id'];$old=$approved[$key]??null;$mapped=$existing[$key]??null;$hash=Normalizer::hash($item);
                     $same=$old!==null&&$old['source_name']===$item['name'];
                     $legacy=$mapped!==null&&hash_equals($mapped['content_hash'],$hash);
                     $status=$same||$legacy?'approved':'pending';
@@ -158,7 +175,7 @@ final class Store {
         $item['approved_name']=$row['name'];return $item;
     }
     public function overview(): array {return array_map(fn($s)=>$this->publicSource($s),$this->db->query('SELECT * FROM sources ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC));}
-    public function publicSource(array $s): array {$secret=$this->secret($s);$username=$secret['username'];return ['id'=>(int)$s['id'],'name'=>$s['name'],'url'=>$s['url'],'username_masked'=>mb_substr($username,0,1).'••••','has_password'=>$secret['password']!=='','revision'=>(int)$s['revision'],'enabled'=>(bool)$s['enabled'],'refresh_minutes'=>(int)$s['refresh_minutes'],'last_synced'=>$s['last_synced']===null?null:(int)$s['last_synced'],'counts'=>json_decode($s['counts'],true)?:[],'job'=>$s['active_job']?$this->publicJob($this->rawJob($s['active_job'])):null,'plan'=>$s['latest_plan']?$this->plan($this->rawJob($s['latest_plan'])):null]+self::options($s);}
+    public function publicSource(array $s): array {$secret=$this->secret($s);$username=$secret['username'];$addition=$this->addition()->published((int)$s['id']);return ['addition_defaults'=>$addition['defaults'],'addition_default_secret_fields'=>$addition['default_secret_fields'],'addition_revision'=>$addition['revision'],'id'=>(int)$s['id'],'name'=>$s['name'],'url'=>$s['url'],'username_masked'=>mb_substr($username,0,1).'••••','has_password'=>$secret['password']!=='','revision'=>(int)$s['revision'],'enabled'=>(bool)$s['enabled'],'refresh_minutes'=>(int)$s['refresh_minutes'],'last_synced'=>$s['last_synced']===null?null:(int)$s['last_synced'],'counts'=>json_decode($s['counts'],true)?:[],'job'=>$s['active_job']?$this->publicJob($this->rawJob($s['active_job'])):null,'plan'=>$s['latest_plan']?$this->plan($this->rawJob($s['latest_plan'])):null]+self::options($s);}
     public function publicJob(array $j): array {$out=['id'=>$j['id'],'source_id'=>(int)$j['source_id'],'operation'=>$j['operation'],'state'=>$j['state'],'phase'=>$j['phase'],'progress'=>['done'=>(int)$j['done'],'total'=>(int)$j['total']],'counts'=>json_decode($j['counts'],true)?:[],'source_meta'=>json_decode($j['source_meta'],true)?:[],'error'=>$j['error'],'created'=>(int)$j['created'],'updated'=>(int)$j['updated']];if($j['token'])$out['plan']=$this->plan($j);if($this->reviewMeta($j['id']))$out['category_review']=$this->reviewSummary($j['id']);return $out+self::options($j);}
     private function plan(array $job): array {$categories=[];foreach(['live','movie','series'] as $kind)foreach($this->records($job['snapshot'],'category_'.$kind,0,5000) as $row)$categories[]=['kind'=>$kind,'name'=>$row['name'],'position'=>$row['position']];return ['token'=>$job['token'],'counts'=>json_decode($job['counts'],true)?:[],'categories'=>$categories,'order'=>'source','artwork'=>'tmdb_only','created'=>(int)$job['created']]+self::options($job);}
     public function planReady(array $job,array $counts): string {$token=bin2hex(random_bytes(24));$this->change($job['id'],['counts'=>$counts,'token'=>$token]);if($job['operation']==='preview'){$this->change($job['id'],['state'=>'succeeded','phase'=>'completed']);$q=$this->db->prepare('UPDATE sources SET latest_plan=? WHERE id=?');$q->execute([$job['id'],$job['source_id']]);$this->prune((int)$job['source_id']);}return $token;}
@@ -175,18 +192,18 @@ final class Store {
     public function exportRecovery(): string {
         $lockPath=$this->directory.'/recovery.lock';if(is_link($lockPath))throw new \RuntimeException('MIRROR_STATE');$lock=fopen($lockPath,'c');if(!$lock||!flock($lock,LOCK_EX))throw new \RuntimeException('MIRROR_STATE');chmod($lockPath,0600);
         try{
-        $rows=$this->db->query('SELECT id,uuid,name,url,sealed,revision,refresh_minutes,enabled,name_rules,content_types,category_filter FROM sources ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC);$raw=self::json(['schema'=>2,'sources'=>$rows]);if(strlen($raw)>8*1024*1024)throw new \RuntimeException('MIRROR_RECOVERY_SIZE');
+        $rows=$this->db->query('SELECT id,uuid,name,url,sealed,revision,refresh_minutes,enabled,name_rules,content_types,category_filter FROM sources ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC);foreach($rows as &$source)$source['addition']=$this->addition()->exportSource((int)$source['id']);unset($source);$raw=self::json(['schema'=>3,'sources'=>$rows]);if(strlen($raw)>64*1024*1024)throw new \RuntimeException('MIRROR_RECOVERY_SIZE');
         $target=$this->directory.'/sources.recovery.json';if(is_link($target))throw new \RuntimeException('MIRROR_STATE');$temp=$target.'.'.bin2hex(random_bytes(6));$stream=fopen($temp,'x');if(!$stream)throw new \RuntimeException('MIRROR_STATE');chmod($temp,0600);try{if(fwrite($stream,$raw)!==strlen($raw)||!fflush($stream))throw new \RuntimeException('MIRROR_STATE');if(function_exists('fsync'))fsync($stream);}finally{fclose($stream);}if(!rename($temp,$target))throw new \RuntimeException('MIRROR_STATE');return $raw;
         }finally{flock($lock,LOCK_UN);fclose($lock);}
     }
     private function restoreRecovery(): void {
-        $file=$this->directory.'/sources.recovery.json';if(!is_file($file))return;if(is_link($file)||filesize($file)>8*1024*1024)throw new \RuntimeException('MIRROR_RECOVERY');
-        try{$data=json_decode((string)file_get_contents($file),true,16,JSON_THROW_ON_ERROR);}catch(\Throwable){throw new \RuntimeException('MIRROR_RECOVERY');}
-        if(!is_array($data)||!in_array($data['schema']??null,[1,2],true)||!is_array($data['sources']??null)||!array_is_list($data['sources'])||count($data['sources'])>1000)throw new \RuntimeException('MIRROR_RECOVERY');
-        $rows=[];try{foreach($data['sources'] as $row){if(!is_array($row)||count($row)!==($data['schema']===1?8:11)||!is_int($row['id']??null)||$row['id']<1||!preg_match('/^[a-f0-9]{32}$/D',(string)($row['uuid']??''))||!is_string($row['name']??null)||!is_string($row['url']??null)||!is_string($row['sealed']??null)||strlen($row['sealed'])>4096||!is_int($row['revision']??null)||$row['revision']<1||!in_array($row['refresh_minutes']??null,[0,15,60,360,1440],true)||!in_array($row['enabled']??null,[0,1],true))throw new \RuntimeException('MIRROR_RECOVERY');Normalizer::text($row['name'],120);if(Client::url($row['url'])!==$row['url'])throw new \RuntimeException('MIRROR_RECOVERY');$this->secret($row);
-            if($data['schema']===2&&array_diff(['name_rules','content_types','category_filter'],array_keys($row)))throw new \RuntimeException('MIRROR_RECOVERY');$row=array_merge($row,array_map([self::class,'json'],self::options($row)));$rows[]=$row;
+        $file=$this->directory.'/sources.recovery.json';if(!is_file($file))return;if(is_link($file)||filesize($file)>64*1024*1024)throw new \RuntimeException('MIRROR_RECOVERY');
+        try{$data=json_decode((string)file_get_contents($file),true,32,JSON_THROW_ON_ERROR);}catch(\Throwable){throw new \RuntimeException('MIRROR_RECOVERY');}
+        if(!is_array($data)||!in_array($data['schema']??null,[1,2,3],true)||!is_array($data['sources']??null)||!array_is_list($data['sources'])||count($data['sources'])>1000)throw new \RuntimeException('MIRROR_RECOVERY');
+        $rows=[];try{foreach($data['sources'] as $row){if(!is_array($row)||count($row)!==($data['schema']===1?8:($data['schema']===2?11:12))||!is_int($row['id']??null)||$row['id']<1||!preg_match('/^[a-f0-9]{32}$/D',(string)($row['uuid']??''))||!is_string($row['name']??null)||!is_string($row['url']??null)||!is_string($row['sealed']??null)||strlen($row['sealed'])>4096||!is_int($row['revision']??null)||$row['revision']<1||!in_array($row['refresh_minutes']??null,[0,15,60,360,1440],true)||!in_array($row['enabled']??null,[0,1],true))throw new \RuntimeException('MIRROR_RECOVERY');Normalizer::text($row['name'],120);if(Client::url($row['url'])!==$row['url'])throw new \RuntimeException('MIRROR_RECOVERY');$this->secret($row);
+            if($data['schema']>=2&&array_diff(['name_rules','content_types','category_filter'],array_keys($row)))throw new \RuntimeException('MIRROR_RECOVERY');$row=array_merge($row,array_map([self::class,'json'],self::options($row)));$rows[]=$row;
         }}catch(\Throwable){throw new \RuntimeException('MIRROR_RECOVERY');}
-        $this->db->beginTransaction();try{$q=$this->db->prepare('INSERT INTO sources(id,uuid,name,url,sealed,revision,refresh_minutes,enabled,name_rules,content_types,category_filter,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');foreach($rows as $row)$q->execute([$row['id'],$row['uuid'],$row['name'],$row['url'],$row['sealed'],$row['revision'],$row['refresh_minutes'],$row['enabled'],$row['name_rules'],$row['content_types'],$row['category_filter'],time()]);$this->db->commit();}catch(\Throwable){if($this->db->inTransaction())$this->db->rollBack();throw new \RuntimeException('MIRROR_RECOVERY');}
+        $this->db->beginTransaction();try{$q=$this->db->prepare('INSERT INTO sources(id,uuid,name,url,sealed,revision,refresh_minutes,enabled,name_rules,content_types,category_filter,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');foreach($rows as $row){$q->execute([$row['id'],$row['uuid'],$row['name'],$row['url'],$row['sealed'],$row['revision'],$row['refresh_minutes'],$row['enabled'],$row['name_rules'],$row['content_types'],$row['category_filter'],time()]);if($data['schema']===3){if(!is_array($row['addition']??null))throw new \RuntimeException('MIRROR_RECOVERY');$this->addition()->restoreSource($row['id'],$row['addition']);}}$this->db->commit();}catch(\Throwable){if($this->db->inTransaction())$this->db->rollBack();throw new \RuntimeException('MIRROR_RECOVERY');}
     }
     public static function json(mixed $value): string {return json_encode($value,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);}
     private function prune(int $sourceId): void {

@@ -12,6 +12,7 @@ $cmText = static fn(string $key): string => $cmEscape($cmWords[$key] ?? $key);
 $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . substr(hash_file('sha256', MAIN_HOME . 'Public/assets/admin/xcvm/' . $file), 0, 12);
 ?>
 <link rel="stylesheet" href="<?= $cmEscape($cmAsset('catalog-mirror.css')) ?>">
+<script defer src="<?= $cmEscape($cmAsset('catalog-addition.js')) ?>"></script>
 <script defer src="<?= $cmEscape($cmAsset('catalog-mirror.js')) ?>"></script>
 <section class="cm" id="catalog-mirror" aria-labelledby="cm-title">
     <header class="cm-hero">
@@ -61,7 +62,15 @@ $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . s
                         <p id="cm-category-reset" class="cm-meta" hidden><?= $cmText('categoriesReset') ?></p>
                         <div id="cm-category-picker" class="cm-category-picker" hidden><div class="cm-category-load"><p><?= $cmText('categoriesLoadHelp') ?></p><button id="cm-load-categories" class="btn btn-outline-primary" type="button"><i class="icon-base ti tabler-list-search" aria-hidden="true"></i><?= $cmText('categoriesLoad') ?></button></div><div id="cm-category-groups"></div></div>
                     </section>
-                    <details id="cm-rules-panel" class="cm-source-step cm-rules-panel"><summary class="cm-step-heading"><span class="cm-step-number" aria-hidden="true">3</span><span><span class="cm-step-title"><?= $cmText('stepNames') ?></span><span class="cm-step-description"><?= $cmText('stepNamesHelp') ?></span></span><span id="cm-rules-count" class="cm-tag cm-tag-muted"></span></summary>
+                    <section id="cm-defaults-panel" class="cm-source-step" aria-labelledby="cm-defaults-title">
+                        <div class="cm-step-heading"><span class="cm-step-number" aria-hidden="true">3</span><div><h3 id="cm-defaults-title"><?= $cmText('additionDefaultsTitle') ?></h3><p><?= $cmText('additionDefaultsIntro') ?></p></div></div>
+                        <div class="cm-selection-policy"><label class="cm-field"><span><?= $cmText('additionSelectionMode') ?></span><select class="form-select" id="cm-selection-mode"><option value="all"><?= $cmText('additionSelectionAll') ?></option><option value="only"><?= $cmText('additionSelectionOnly') ?></option><option value="mixed" disabled><?= $cmText('additionSelectionMixed') ?></option></select></label><p class="cm-meta"><?= $cmText('additionSelectionModeHelp') ?></p></div>
+                        <div id="cm-defaults-tabs" class="cm-option-tabs" aria-label="<?= $cmText('contentType') ?>"></div>
+                        <p id="cm-defaults-kind-note" class="cm-meta"></p><p id="cm-defaults-loading" class="cm-meta"><?= $cmText('additionLoadingChoices') ?></p>
+                        <div id="cm-defaults-fields"></div>
+                        <div class="cm-defaults-actions"><p id="cm-defaults-dirty" class="cm-meta" hidden><?= $cmText('additionUnsavedDefaults') ?></p><button id="cm-defaults-save" class="btn btn-outline-secondary" type="button"><?= $cmText('additionSaveDefaults') ?></button></div>
+                    </section>
+                    <details id="cm-rules-panel" class="cm-source-step cm-rules-panel"><summary class="cm-step-heading"><span class="cm-step-number" aria-hidden="true">4</span><span><span class="cm-step-title"><?= $cmText('stepNames') ?></span><span class="cm-step-description"><?= $cmText('stepNamesHelp') ?></span></span><span id="cm-rules-count" class="cm-tag cm-tag-muted"></span></summary>
                         <p class="cm-meta"><?= $cmText('rulesHow') ?></p><p class="cm-meta"><?= $cmText('rulesPreserveHelp') ?></p>
                         <div id="cm-name-rules" class="cm-name-rules"></div><p id="cm-rules-empty" class="cm-rules-empty"><?= $cmText('rulesEmpty') ?></p>
                         <button id="cm-rule-add" class="btn btn-outline-primary" type="button"><i class="icon-base ti tabler-plus" aria-hidden="true"></i><?= $cmText('rulesAdd') ?></button>
@@ -76,7 +85,7 @@ $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . s
                 <p class="cm-meta" id="cm-counts-caption"><?= $cmText('lastCopyResults') ?></p>
                 <div id="cm-counts" class="cm-metrics" aria-labelledby="cm-counts-caption"></div>
                 <div class="cm-source-scope"><span id="cm-source-types"></span><span id="cm-source-filter"></span><span id="cm-source-rules"></span></div>
-                <div class="cm-source-bottom"><span id="cm-last-sync" class="cm-meta"></span><div class="cm-inline-actions"><button id="cm-sync" class="btn btn-primary" type="button"><i class="icon-base ti tabler-refresh" aria-hidden="true"></i><?= $cmText('syncNow') ?></button><button id="cm-analyze" class="btn btn-outline-secondary" type="button"><?= $cmText('analyzeOnly') ?></button><button id="cm-edit" class="cm-link" type="button"><?= $cmText('editConnection') ?></button></div></div>
+                <div class="cm-source-bottom"><span id="cm-last-sync" class="cm-meta"></span><div class="cm-inline-actions"><button id="cm-sync" class="btn btn-primary" type="button"><i class="icon-base ti tabler-refresh" aria-hidden="true"></i><?= $cmText('syncNow') ?></button><button id="cm-analyze" class="btn btn-outline-secondary" type="button"><?= $cmText('additionConfigure') ?></button><button id="cm-edit" class="cm-link" type="button"><?= $cmText('editConnection') ?></button></div></div>
             </section>
             <section id="cm-job" class="cm-card cm-job" aria-labelledby="cm-job-title" hidden>
                 <div class="cm-card-heading"><div><span class="cm-overline"><?= $cmText('automaticTask') ?></span><h2 id="cm-job-title"></h2></div><span id="cm-job-state" class="cm-tag"></span></div>
@@ -100,7 +109,22 @@ $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . s
                 <div class="cm-card-heading"><div><span class="cm-overline"><?= $cmText('libraryPreview') ?></span><h2 id="cm-plan-title"><?= $cmText('planTitle') ?></h2><p><?= $cmText('planHelp') ?></p></div><span class="cm-tag cm-tag-success"><?= $cmText('sameOrder') ?></span></div>
                 <div id="cm-plan-counts" class="cm-metrics"></div>
                 <div class="cm-table-wrap"><table class="cm-table"><thead><tr><th scope="col"><?= $cmText('position') ?></th><th scope="col"><?= $cmText('contentType') ?></th><th scope="col"><?= $cmText('category') ?></th></tr></thead><tbody id="cm-plan-categories"></tbody></table></div>
-                <div class="cm-plan-actions"><p><?= $cmText('planAutomatic') ?></p><button id="cm-start" class="btn btn-primary" type="button"><?= $cmText('importAll') ?></button></div>
+                <div class="cm-plan-actions"><p><?= $cmText('planAutomatic') ?></p><button id="cm-start" class="btn btn-primary" type="button"><?= $cmText('additionReviewItems') ?></button></div>
+            </section>
+            <section id="cm-addition-review" class="cm-card cm-addition-review" aria-labelledby="cm-addition-title" hidden>
+                <div class="cm-card-heading"><div><span class="cm-overline"><?= $cmText('additionDraftBadge') ?></span><h2 id="cm-addition-title"><?= $cmText('additionReviewTitle') ?></h2><p><?= $cmText('additionReviewHelp') ?></p></div></div>
+                <p id="cm-selection-summary" class="cm-selection-summary" role="status" aria-live="polite"><?= $cmText('additionSelectionPending') ?></p><p class="cm-meta"><?= $cmText('additionExcludedHelp') ?></p>
+                <div class="cm-item-toolbar">
+                    <label class="cm-field"><span><?= $cmText('additionSearchItems') ?></span><input id="cm-item-search" class="form-control" type="search" maxlength="255" autocomplete="off"></label>
+                    <label class="cm-field"><span><?= $cmText('contentType') ?></span><select id="cm-item-kind" class="form-select"><?php foreach (['live','movie','series','episode'] as $cmKind): ?><option value="<?= $cmKind ?>"><?= $cmText('kind_' . $cmKind) ?></option><?php endforeach; ?></select></label>
+                    <label class="cm-option-check"><input type="checkbox" id="cm-item-customized"><span><?= $cmText('additionCustomizedOnly') ?></span></label>
+                </div>
+                <div class="cm-page-selection"><button id="cm-include-page" type="button" class="btn btn-outline-primary btn-sm"><?= $cmText('additionIncludePage') ?></button><button id="cm-exclude-page" type="button" class="btn btn-outline-secondary btn-sm"><?= $cmText('additionExcludePage') ?></button><small class="cm-meta"><?= $cmText('additionPageSelectionHelp') ?></small></div>
+                <div class="cm-table-wrap cm-addition-table-wrap"><table class="cm-table cm-addition-table"><thead><tr><th><?= $cmText('additionIncludeItem') ?></th><th><?= $cmText('position') ?></th><th><?= $cmText('additionItemName') ?></th><th><?= $cmText('contentType') ?></th><th><?= $cmText('additionSettings') ?></th><th><?= $cmText('additionActions') ?></th></tr></thead><tbody id="cm-items-rows"></tbody></table></div>
+                <p id="cm-items-empty" class="cm-meta" hidden><?= $cmText('additionNoItems') ?></p>
+                <div class="cm-review-pagination"><span id="cm-items-page" class="cm-meta" aria-live="polite"></span><div class="cm-inline-actions"><button id="cm-items-prev" type="button" class="btn btn-outline-secondary"><?= $cmText('reviewPrevious') ?></button><button id="cm-items-next" type="button" class="btn btn-outline-secondary"><?= $cmText('reviewNext') ?></button></div></div>
+                <div class="cm-apply-settings"><label class="cm-option-check"><input type="checkbox" id="cm-apply-existing"><span><?= $cmText('additionApplyExisting') ?></span></label><p class="cm-meta"><?= $cmText('additionApplyExistingHelp') ?></p></div>
+                <div class="cm-plan-actions"><p><?= $cmText('additionApplyHelp') ?></p><button id="cm-start-copy" type="button" class="btn btn-primary"><?= $cmText('additionApplyCopy') ?></button></div>
             </section>
             <div class="cm-explain-grid">
                 <article><i class="icon-base ti tabler-list-numbers" aria-hidden="true"></i><h3><?= $cmText('orderTitle') ?></h3><p><?= $cmText('orderHelp') ?></p></article>
@@ -110,6 +134,15 @@ $cmAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . s
         </div>
     </div>
 </section>
+<dialog id="cm-item-editor" class="cm-item-dialog cm" aria-labelledby="cm-item-title">
+    <div class="cm-item-dialog-heading"><div><span class="cm-overline"><?= $cmText('additionItemSettings') ?></span><h2 id="cm-item-title"></h2></div><button id="cm-item-cancel" type="button" class="btn btn-outline-secondary"><?= $cmText('additionDiscardClose') ?></button></div>
+    <p id="cm-item-existing" class="cm-notice cm-warning" hidden><?= $cmText('additionExistingItemHelp') ?></p>
+    <p id="cm-item-notice" class="cm-notice cm-error" role="alert" tabindex="-1" hidden></p>
+    <p id="cm-item-parent-excluded" class="cm-notice cm-warning" hidden><?= $cmText('additionParentExcludedHelp') ?></p>
+    <p class="cm-meta"><?= $cmText('additionInheritanceHelp') ?></p><div id="cm-item-fields"></div>
+    <details class="cm-option-group"><summary><?= $cmText('additionEffectiveTitle') ?></summary><div id="cm-item-effective" class="cm-effective-values"></div></details>
+    <div class="cm-item-dialog-footer"><button id="cm-item-reset" type="button" class="btn btn-outline-secondary"><?= $cmText('additionResetItem') ?></button><button id="cm-item-save" type="button" class="btn btn-primary"><?= $cmText('additionSaveItem') ?></button></div>
+</dialog>
 <script type="application/json" id="catalog-mirror-data"><?= json_encode(['csrf' => (string) ($rMirrorCsrf ?? ''), 'lang' => $cmLanguage, 'words' => $cmWords, 'endpoint' => './api?action=catalog_mirror'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) ?></script>
 <?php LayoutRenderer::renderFooter('admin'); ?>
 </body></html>

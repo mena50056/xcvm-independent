@@ -15,6 +15,11 @@ final class CatalogMirror {
  public static function approveCategories(string $id,array $decisions=[],bool $all=false,string $token=''):array{return ['id'=>$id,'state'=>'queued','received_decisions'=>$decisions,'received_all'=>$all,'valid_token'=>$token==='category-token'];}
  public static function previewNames(array $input):array{return \XcVm\Domain\External\Mirror\NameRules::preview($input);}
  public static function categoryOptions(array $input):array{return ['categories'=>['live'=>[['id'=>'9','name'=>'Source <literal> category','position'=>1]],'movie'=>[],'series'=>[]],'content_types'=>\XcVm\Domain\External\Mirror\Selection::normalizeTypes($input['content_types']??['live','movie','series'])];}
+ public static function additionChoices():array{return ['schema'=>['kinds'=>[]],'servers'=>[],'transcode_profiles'=>[],'categories'=>['live'=>[],'movie'=>[],'series'=>[]],'bouquets'=>[],'epg'=>[]];}
+ public static function additionDraft(int $id,string $jobId,string $token):array{return ['draft'=>str_repeat('d',32),'version'=>1,'source_id'=>$id,'job_id'=>$jobId,'defaults'=>['live'=>[],'movie'=>[],'series'=>[],'episode'=>[]],'default_secret_fields'=>[],'apply_existing'=>false,'state'=>'open','applied_job'=>null];}
+ public static function additionItems(array $input):array{return ['draft'=>$input['draft'],'version'=>1,'offset'=>$input['offset']??0,'limit'=>$input['limit']??25,'total'=>1,'items'=>[['kind'=>'movie','id'=>'7','name'=>'Source <literal> movie','position'=>1,'categories'=>['9'],'settings'=>[],'effective'=>[],'secret_fields'=>[],'origins'=>[],'existing'=>false]]];}
+ public static function additionSave(array $input):array{return ['draft'=>$input['draft'],'version'=>$input['version']+1,'source_id'=>7,'job_id'=>str_repeat('b',32),'defaults'=>['live'=>[],'movie'=>[],'series'=>[],'episode'=>[]],'default_secret_fields'=>[],'apply_existing'=>$input['apply_existing']??false,'state'=>'open','applied_job'=>null];}
+ public static function additionApply(string $draft,int $version):array{return ['id'=>str_repeat('c',32),'source_id'=>7,'state'=>'queued','operation'=>'import','received_version'=>$version];}
  public static function work():array{return ['unsafe_worker_executed'=>true];}
 }}
 namespace {
@@ -124,6 +129,40 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-http-') as directory:
             assert len(json.dumps(maximal,ensure_ascii=False).encode())<=131072
             status,result=call('save',maximal);assert status==200 and len(result['data']['name_rules'])==25
             print('PASS Preview/category actions enforce full-admin, CSRF, POST/XHR and exact JSON list/object shapes; valid Unicode options fit the bounded body')
+            draft='d'*32
+            addition_calls=[('addition_choices',{},'schema'),('addition_draft',{'id':7,'job_id':'b'*32,'token':'preview-token'},'draft'),
+                ('addition_items',{'draft':draft,'kind':'movie','offset':0,'limit':25,'search':'literal'},'items'),
+                ('addition_save',{'draft':draft,'version':1,'defaults':{'live':{},'movie':{},'series':{},'episode':{}},'items':[{'kind':'movie','id':'7','settings':{'name':'Client movie'},'clear_secrets':[]}],'apply_existing':False},'version'),
+                ('addition_apply',{'draft':draft,'version':2},'operation')]
+            for operation,data,key in addition_calls:
+                status,result=call(operation,data);assert status==200 and result['result'] is True and key in result['data'],(operation,status,result)
+                for kwargs,expected,code in [({'role':'reseller'},403,'MIRROR_FORBIDDEN'),({'csrf':'bad'},403,'MIRROR_CSRF'),({'method':'GET'},405,'MIRROR_POST_REQUIRED')]:
+                    actual,result=call(operation,data,**kwargs);assert actual==expected and result=={'result':False,'error':code},(operation,kwargs,actual,result)
+                actual,result=call(operation,data,xhr=False);assert actual==200 and result is None,(operation,'non-XHR executed')
+            malformed_additions=[
+                ('addition_draft',{'id':7,'job_id':[],'token':'preview-token'}),
+                ('addition_items',{'draft':draft,'kind':'unknown'}),
+                ('addition_items',{'draft':draft,'limit':51}),
+                ('addition_items',{'draft':draft,'offset':-1}),
+                ('addition_items',{'draft':draft,'customized':'true'}),
+                ('addition_save',{'draft':draft,'version':True}),
+                ('addition_save',{'draft':draft,'version':1,'defaults':[]}),
+                ('addition_save',{'draft':draft,'version':1,'defaults':{'live':[]}}),
+                ('addition_save',{'draft':draft,'version':1,'defaults':{'unknown':{}}}),
+                ('addition_save',{'draft':draft,'version':1,'items':{}}),
+                ('addition_save',{'draft':draft,'version':1,'items':[{'kind':'movie','id':'7','settings':[]}]}),
+                ('addition_save',{'draft':draft,'version':1,'items':[{'kind':'movie','id':'7','settings':{},'clear_secrets':{}}]}),
+                ('addition_save',{'draft':draft,'version':1,'items':[{'kind':'movie','id':str(i+1),'settings':{}} for i in range(51)]}),
+                ('addition_save',{'draft':draft,'version':1,'clear_default_secrets':[]}),
+                ('addition_save',{'draft':draft,'version':1,'apply_existing':'false'}),
+                ('addition_apply',{'draft':'../invalid','version':1}),
+                ('addition_apply',{'draft':draft,'version':0}),
+            ]
+            for operation,data in malformed_additions:
+                status,result=call(operation,data);assert status==400 and result['result'] is False and result['error'].startswith('MIRROR_'),(operation,data,status,result)
+            status,result=call('addition_save',{'draft':draft,'version':1,'items':[{'kind':'movie','id':'7','settings':None}]})
+            assert status==200 and result['result'] is True,'Removing an item override is a deliberate null, not a malformed empty list'
+            print('PASS Addition actions keep admin/POST/XHR/CSRF gates, object/list identity, bounded paging and explicit inherit semantics')
         finally:
             process.terminate();process.wait(timeout=5)
 
@@ -131,11 +170,11 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-http-') as directory:
 with tempfile.TemporaryDirectory(prefix='catalog-mirror-rpc-') as directory:
     fixture=pathlib.Path(directory)/'rpc.php'
     fixture.write_text(r'''<?php
-namespace XcVm\Domain\External {final class CatalogMirror {public static function overview():array{return ['ok'=>true];}public static function categoryReview(string $id,int $offset=0,int $limit=10):array{return ['review'=>$id];}public static function approveCategories(string $id,array $decisions=[],bool $all=false,string $token=''):array{return ['approved'=>$id];}public static function previewNames(array $input):array{return ['preview'=>true];}public static function categoryOptions(array $input):array{return ['categories'=>true];}public static function work():array{throw new \LogicException('WORKER_EXECUTED');}}}
+namespace XcVm\Domain\External {final class CatalogMirror {public static function overview():array{return ['ok'=>true];}public static function categoryReview(string $id,int $offset=0,int $limit=10):array{return ['review'=>$id];}public static function approveCategories(string $id,array $decisions=[],bool $all=false,string $token=''):array{return ['approved'=>$id];}public static function previewNames(array $input):array{return ['preview'=>true];}public static function categoryOptions(array $input):array{return ['categories'=>true];}public static function additionChoices():array{return ['addition'=>true];}public static function additionDraft(int $id,string $job,string $token):array{return ['addition'=>true];}public static function additionItems(array $input):array{return ['addition'=>true];}public static function additionSave(array $input):array{return ['addition'=>true];}public static function additionApply(string $draft,int $version):array{return ['addition'=>true];}public static function work():array{throw new \LogicException('WORKER_EXECUTED');}}}
 namespace {require '__ROOT__/runtime/ui-main/Services.php';$r=new \ReflectionClass(\Horus\Ui\Main\Services::class);$service=$r->newInstanceWithoutConstructor();$r->getProperty('allowed')->setValue($service,['XcVm\\Domain\\External\\CatalogMirror'=>true]);
 $r->getProperty('uiRoot')->setValue($service,'');$r->getProperty('mainRoot')->setValue($service,'/fixture-main');
 foreach(['work','store','pdo','forcedProxy','sourceOptions'] as $method){try{$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>[]]);throw new \LogicException('UNSAFE_METHOD_ALLOWED');}catch(\InvalidArgumentException $e){if($e->getMessage()!=='BACKEND_METHOD_DENIED')throw $e;}}
-$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>'overview','args'=>[]]);if(($value['result']['ok']??false)!==true)throw new \RuntimeException('READ_COMMAND_DENIED');foreach(['categoryReview','approveCategories'] as $method){$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>[str_repeat('a',32)]]);if(!in_array(str_repeat('a',32),$value['result'],true))throw new \RuntimeException('APPROVAL_COMMAND_DENIED');}foreach(['previewNames','categoryOptions'] as $method){$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>[[]]]);if(!in_array(true,$value['result'],true))throw new \RuntimeException('SOURCE_OPTION_COMMAND_DENIED');}echo 'PASS GUI bridge exports user commands and refuses worker/internal entry points'.PHP_EOL;}
+$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>'overview','args'=>[]]);if(($value['result']['ok']??false)!==true)throw new \RuntimeException('READ_COMMAND_DENIED');foreach(['categoryReview','approveCategories'] as $method){$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>[str_repeat('a',32)]]);if(!in_array(str_repeat('a',32),$value['result'],true))throw new \RuntimeException('APPROVAL_COMMAND_DENIED');}foreach(['previewNames','categoryOptions'] as $method){$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>[[]]]);if(!in_array(true,$value['result'],true))throw new \RuntimeException('SOURCE_OPTION_COMMAND_DENIED');}foreach(['additionChoices'=>[],'additionDraft'=>[7,str_repeat('b',32),'preview-token'],'additionItems'=>[[]],'additionSave'=>[[]],'additionApply'=>[str_repeat('d',32),1]] as $method=>$args){$value=$service->run('service.call',['class'=>'XcVm\\Domain\\External\\CatalogMirror','method'=>$method,'args'=>$args]);if(($value['result']['addition']??false)!==true)throw new \RuntimeException('ADDITION_COMMAND_DENIED');}echo 'PASS GUI bridge exports user commands and refuses worker/internal entry points'.PHP_EOL;}
 '''.replace('__ROOT__',ROOT.as_posix().replace("'","\\'")),encoding='utf-8')
     result=subprocess.run(['php',str(fixture)],capture_output=True,text=True,timeout=15)
     if result.returncode:raise RuntimeError(result.stdout+result.stderr)

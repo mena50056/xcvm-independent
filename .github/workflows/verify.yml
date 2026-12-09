@@ -92,6 +92,9 @@ jobs:
       - run: php tests/catalog-mirror-artwork.php
       - run: php tests/catalog-mirror-state.php
       - run: php tests/catalog-mirror-scheduler.php
+      - run: php tests/catalog-mirror-import-options.php
+      - run: php tests/catalog-mirror-addition-state.php
+      - run: php tests/catalog-mirror-addition-facade.php
       - run: php tests/catalog-mirror-name-rules.php
       - run: php tests/catalog-mirror-policy.php
       - run: php tests/catalog-mirror-order.php
@@ -100,6 +103,7 @@ jobs:
       - run: python3 deployment/test_catalog_mirror_setup.py
       - run: python3 deployment/test_catalog_mirror_maintenance.py
       - run: node panel/tests/Support/catalog-mirror.mjs
+      - run: node panel/tests/Support/catalog-addition.mjs
       - run: python3 tests/panel-branding-routes.py
       - run: node --check hosted-ui/manager/public/app.js
       - run: node --check hosted-ui/manager/public/operations.js

@@ -4,7 +4,7 @@ namespace XcVm\Domain\External;
 
 use XcVm\Core\Auth\Authorization;
 use XcVm\Core\Config\SettingsManager;
-use XcVm\Domain\External\Mirror\{Store,Engine,Client,NameRules,Selection};
+use XcVm\Domain\External\Mirror\{Store,Engine,Client,NameRules,Selection,ImportOptions};
 
 /** Only these account-scoped commands are exported to the separate GUI. */
 final class CatalogMirror {
@@ -12,16 +12,31 @@ final class CatalogMirror {
     private static function store(): Store {if(defined('HORUS_FULL_UI')||!defined('MAIN_HOME')||!extension_loaded('pdo_sqlite')||!extension_loaded('sodium'))throw new \RuntimeException('MIRROR_MAIN_REQUIRED');$state=(string)getenv('XCVM_LAB_STATE');if($state==='')$state=dirname(rtrim(MAIN_HOME,'/\\'),2).'/.runtime-state/main';return new Store(rtrim($state,'/\\').'/catalog-mirror');}
     private static function pdo(): \PDO {global $db;if(!isset($db->dbh)||!$db->dbh instanceof \PDO)throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');return $db->dbh;}
     private static function forcedProxy(): bool {return (bool)self::pdo()->query('SELECT 1 FROM servers WHERE server_type=0 AND enabled=1 AND enable_proxy=1 LIMIT 1')->fetchColumn();}
-    private static function importing(): void {if(self::forcedProxy())throw new \RuntimeException('MIRROR_PROXY_REQUIRED');if(file_exists('/var/lib/xcvm-independent-updates/catalog-mirror.pause'))throw new \RuntimeException('MIRROR_MAINTENANCE_BUSY');}
+    private static function importing(?int $sourceId=null): void {if(self::forcedProxy()&&($sourceId===null||!self::store()->addition()->sourceConfigured($sourceId)))throw new \RuntimeException('MIRROR_PROXY_REQUIRED');if(file_exists('/var/lib/xcvm-independent-updates/catalog-mirror.pause'))throw new \RuntimeException('MIRROR_MAINTENANCE_BUSY');}
     public static function overview(): array {self::gate();return ['sources'=>self::store()->overview(),'tmdb_ready'=>trim((string)SettingsManager::get('tmdb_api_key'))!=='','redirect_policy'=>['mode'=>'direct','source_visible'=>true,'forced_proxy'=>self::forcedProxy()]];}
     public static function save(array $input): array {self::gate();return self::store()->save($input);}
     public static function preview(int $id): array {self::gate();return self::store()->queue($id,'preview');}
-    public static function start(int $id,string $planToken=''): array {self::gate();self::importing();return self::store()->queue($id,'import',$planToken);}
-    public static function sync(int $id): array {self::gate();self::importing();return self::store()->queue($id,'sync');}
+    public static function start(int $id,string $planToken=''): array {self::gate();self::importing($id);return self::store()->queue($id,'import',$planToken);}
+    public static function sync(int $id): array {self::gate();self::importing($id);return self::store()->queue($id,'sync');}
     public static function job(string $id): array {self::gate();$store=self::store();return $store->publicJob($store->rawJob($id));}
     public static function categoryReview(string $jobId,int $offset=0,int $limit=10): array {self::gate();return self::store()->categoryReview($jobId,$offset,$limit);}
-    public static function approveCategories(string $jobId,array $decisions=[],bool $all=false,string $token=''): array {self::gate();self::importing();return self::store()->approveCategories($jobId,$decisions,$all,$token,self::pdo());}
+    public static function approveCategories(string $jobId,array $decisions=[],bool $all=false,string $token=''): array {self::gate();$store=self::store();self::importing((int)$store->rawJob($jobId)['source_id']);return $store->approveCategories($jobId,$decisions,$all,$token,self::pdo());}
     public static function previewNames(array $input): array {self::gate();return NameRules::preview($input);}
+    public static function additionChoices(): array {
+        self::gate();$pdo=self::pdo();$servers=$pdo->query('SELECT id,server_name AS name,is_main,enabled,server_type,timeshift_only FROM servers ORDER BY is_main DESC,id')->fetchAll(\PDO::FETCH_ASSOC);
+        foreach($servers as &$server)foreach(['id','is_main','enabled','server_type','timeshift_only'] as $key)$server[$key]=(int)$server[$key];unset($server);
+        $choices=static function(string $sql)use($pdo):array{$rows=$pdo->query($sql)->fetchAll(\PDO::FETCH_ASSOC);foreach($rows as &$row)$row['id']=(int)$row['id'];return $rows;};
+        $categories=['live'=>[],'movie'=>[],'series'=>[]];foreach($pdo->query('SELECT id,category_type,category_name AS name FROM streams_categories ORDER BY cat_order,id')->fetchAll(\PDO::FETCH_ASSOC) as $row)if(isset($categories[$row['category_type']]))$categories[$row['category_type']][]=['id'=>(int)$row['id'],'name'=>$row['name']];
+        return ['schema'=>ImportOptions::describe(),'servers'=>$servers,'transcode_profiles'=>$choices('SELECT profile_id AS id,profile_name AS name FROM profiles ORDER BY profile_id'),'categories'=>$categories,'bouquets'=>$choices('SELECT id,bouquet_name AS name FROM bouquets ORDER BY bouquet_order,id'),'epg'=>$choices('SELECT id,epg_name AS name FROM epg ORDER BY id'),'streams'=>$choices('SELECT id,stream_display_name AS name FROM streams WHERE type=1 ORDER BY id LIMIT 5000')];
+    }
+    public static function additionDraft(int $sourceId,string $jobId,string $token): array {self::gate();return self::store()->addition()->draft($sourceId,$jobId,$token);}
+    public static function additionItems(array $input): array {self::gate();return self::store()->addition()->items($input,self::pdo());}
+    public static function additionSave(array $input): array {self::gate();return self::store()->addition()->save($input,self::pdo());}
+    public static function additionApply(string $draft,int $version): array {
+        self::gate();if(file_exists('/var/lib/xcvm-independent-updates/catalog-mirror.pause'))throw new \RuntimeException('MIRROR_MAINTENANCE_BUSY');
+        $store=self::store();$context=$store->addition()->validateDraft($draft,$version,self::pdo(),self::forcedProxy());
+        return $store->queue((int)$context['source']['id'],'import',$context['preview']['token'],['draft'=>$draft,'version'=>$version]);
+    }
     public static function categoryOptions(array $input): array {
         self::gate();$id=$input['id']??0;if(!is_int($id)||$id<0)throw new \RuntimeException('MIRROR_SOURCE_NOT_FOUND');
         $previous=[];$options=[];if($id>0){$store=self::store();$source=$store->source($id);$previous=$store->secret($source);$options=Store::options($source);}

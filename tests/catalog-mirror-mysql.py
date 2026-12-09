@@ -102,6 +102,30 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-mysql-') as directory:
             print(options.stdout + '\n' + options.stderr, flush=True)
             raise RuntimeError('CATALOG_MIRROR_REAL_SOURCE_OPTIONS_QA_FAILED')
         print(options.stdout, flush=True)
+        addition_database = 'catalog_mirror_addition_qa'
+        subprocess.run(client + ['-e', 'CREATE DATABASE `' + addition_database + '` CHARACTER SET utf8mb4'],
+                       check=True, capture_output=True)
+        with (ROOT / 'panel/src/bin/install/database.sql').open('rb') as schema:
+            subprocess.run(client + [addition_database], stdin=schema, check=True, capture_output=True, timeout=30)
+        addition = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-addition.php')],
+                                  env=dict(env, HORUS_CATALOG_TEST_DATABASE=addition_database),
+                                  text=True, capture_output=True, timeout=180)
+        if addition.returncode:
+            print(addition.stdout + '\n' + addition.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_ADDITION_QA_FAILED')
+        print(addition.stdout, flush=True)
+        selection_database = 'catalog_mirror_selection_qa'
+        subprocess.run(client + ['-e', 'CREATE DATABASE `' + selection_database + '` CHARACTER SET utf8mb4'],
+                       check=True, capture_output=True)
+        with (ROOT / 'panel/src/bin/install/database.sql').open('rb') as schema:
+            subprocess.run(client + [selection_database], stdin=schema, check=True, capture_output=True, timeout=30)
+        selection = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-selection.php')],
+                                   env=dict(env, HORUS_CATALOG_TEST_DATABASE=selection_database),
+                                   text=True, capture_output=True, timeout=180)
+        if selection.returncode:
+            print(selection.stdout + '\n' + selection.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_SELECTION_QA_FAILED')
+        print(selection.stdout, flush=True)
         size = sum(path.stat().st_size for path in data.rglob('*') if path.is_file())
         print(json.dumps({'accepted': True, 'private_socket_only': True, 'production_touched': False,
                           'legacy_schema': True, 'bulk_records': 10000 if args.bulk else 0,

@@ -95,8 +95,9 @@
         const element = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = String(text); if (className) node.className = className; return node; };
         const icon = name => { const node = element('i', undefined, 'icon-base ti tabler-' + name); node.setAttribute('aria-hidden', 'true'); return node; };
         const form = $('source-form'), gate = new ActionGate();
-        const state = {sources: [], selected: null, job: null, busy: false, forcedProxy: false, pollTimer: null, polling: false, serial: 0, formOpen: true, loaded: false, review: null, reviewLoading: false, reviewQuiet: false, reviewRequest: 0, nameRules: [], rulePreviewVersion: 0, categoryFilter: categoryFilter(), categoryOptions: null, categorySearch: {}, categoryPages: {}};
+        const state = {sources: [], selected: null, job: null, busy: false, additionBusy: false, forcedProxy: false, pollTimer: null, polling: false, serial: 0, formOpen: true, loaded: false, review: null, reviewLoading: false, reviewQuiet: false, reviewRequest: 0, nameRules: [], rulePreviewVersion: 0, categoryFilter: categoryFilter(), categoryOptions: null, categorySearch: {}, categoryPages: {}};
         let pollDelay = 1500, destroyed = false;
+        let addition = null, additionSourceId = null, pendingAddition = null;
         const source = () => state.sources.find(item => Number(item.id) === Number(state.selected)) || null;
         function timestamp(value) {
             const epoch = Number(value);
@@ -159,7 +160,7 @@
                 throw failure(error.name === 'AbortError' ? 'REQUEST_TIMEOUT' : 'NETWORK_FAILED');
             } finally { clearTimeout(timeout); }
         }
-        function setBusy(value) { state.busy = value; root.setAttribute('aria-busy', String(value)); renderControls(); }
+        function setBusy(value) { state.busy = value; root.setAttribute('aria-busy', String(value || state.additionBusy)); renderControls(); }
         function perform(action) {
             return gate.run(async () => {
                 setBusy(true); notice('');
@@ -167,6 +168,18 @@
                 finally { setBusy(false); }
             });
         }
+        function adoptJob(result) {
+            if (!result?.id || Number(result.source_id) !== Number(state.selected)) throw failure('SOURCE_CHANGED');
+            state.serial++; stopPoll(); state.job = result; state.review = null; state.formOpen = false;
+            const item = source(); if (item) item.job = result;
+            pollDelay = 1500; render(); schedulePoll(500);
+        }
+        async function openAddition(job) {
+            if (!addition || job?.operation !== 'preview' || job.state !== 'succeeded' || !job.plan?.token || addition.hasDraftFor(job)) return;
+            await addition.openDraft(state.selected, job, pendingAddition?.source === Number(state.selected) ? pendingAddition.snapshot : null);
+            if (addition.hasDraftFor(job)) pendingAddition = null;
+        }
+        addition = window.CatalogAddition.create({api, t, notice, lang, getSelectedTypes: () => state.formOpen ? selectedTypes() : contentTypes(source()?.content_types), onApply: adoptJob, onBusy: value => { state.additionBusy = value; root.setAttribute('aria-busy', String(state.busy || state.additionBusy)); renderSources(); renderControls(); }});
         function stopPoll() { clearTimeout(state.pollTimer); state.pollTimer = null; }
         function schedulePoll(delay = pollDelay) {
             stopPoll();
@@ -189,7 +202,7 @@
                     await overview(false);
                     if (serial !== state.serial) return;
                     if (result.state === 'failed') notice(errorText({code: result.error}), 'error');
-                    else if (result.state === 'succeeded') notice(t(result.operation === 'preview' ? 'previewReady' : result.operation === 'sync' ? 'syncComplete' : 'importComplete'), 'success');
+                    else if (result.state === 'succeeded') { notice(t(result.operation === 'preview' ? 'previewReady' : result.operation === 'sync' ? 'syncComplete' : 'importComplete'), 'success'); await openAddition(result); }
                 }
             } catch (error) {
                 if (serial !== state.serial) return;
@@ -214,13 +227,20 @@
             const selected = source(), latest = currentJob(selected);
             if (!selected) { state.selected = null; state.job = null; state.formOpen = true; }
             else if (latest) state.job = latest;
+            if (additionSourceId !== (selected?.id ?? null)) {
+                additionSourceId = selected?.id ?? null;
+                addition.reset(selected?.addition_defaults || {}, selected?.addition_default_secret_fields || {});
+            }
             state.loaded = true; render();
             if (active(state.job)) schedulePoll();
         }
         function selectSource(id) {
-            if (state.busy) return;
+            if (state.busy || state.additionBusy) return;
             state.serial++; stopPoll(); state.selected = Number(id); state.job = currentJob(source()); state.review = null; state.formOpen = false; notice(''); render();
+            additionSourceId = source()?.id ?? null; pendingAddition = null;
+            addition.reset(source()?.addition_defaults || {}, source()?.addition_default_secret_fields || {});
             if (active(state.job)) schedulePoll(0);
+            else void openAddition(state.job);
         }
         function sourceLabel(item) {
             const job = currentJob(item);
@@ -234,7 +254,7 @@
             const fragment = document.createDocumentFragment();
             for (const item of state.sources) {
                 const row = element('div'); row.setAttribute('role', 'listitem');
-                const button = element('button', undefined, 'cm-source'); button.type = 'button'; button.setAttribute('aria-current', String(Number(item.id) === Number(state.selected))); button.disabled = state.busy;
+                const button = element('button', undefined, 'cm-source'); button.type = 'button'; button.setAttribute('aria-current', String(Number(item.id) === Number(state.selected))); button.disabled = state.busy || state.additionBusy;
                 const symbol = element('span', undefined, 'cm-source-symbol'); symbol.append(icon('database-import'));
                 const copy = element('span', undefined, 'cm-source-copy'); copy.append(element('strong', item.name || '—'), element('small', item.url || '—'));
                 copy.firstChild.dir = 'auto'; copy.children[1].dir = 'ltr';
@@ -456,10 +476,10 @@
             fragment.append(element('li', state.nameRules.length ? t('rulesCount', {count: number(state.nameRules.length)}) : t('rulesUnchanged'))); $('copy-summary').replaceChildren(fragment); renderControls();
         }
         function renderControls() {
-            const selected = source(), working = active(state.job), busy = state.busy;
+            const selected = source(), working = active(state.job), busy = state.busy || state.additionBusy;
             for (const input of form.querySelectorAll('input,select,button')) input.disabled = busy;
             const effective = hasEffectiveContent(selectedTypes(), state.categoryFilter);
-            $('connect-copy').disabled = busy || state.forcedProxy || !effective;
+            $('connect-copy').disabled = busy || !effective;
             form.querySelector('button[value="preview"]').disabled = busy || !effective;
             $('rule-add').disabled = busy || state.nameRules.length >= 25;
             $('rule-preview').disabled = busy || !String($('rule-sample').value).trim() || normalizeNameRules(state.nameRules) === null;
@@ -470,10 +490,10 @@
             for (const button of $('category-groups').querySelectorAll('[data-category-boundary]')) button.disabled = busy || button.dataset.categoryBoundary === 'true';
             $('load-categories').classList.toggle('cm-button-loading', state.categoryLoading === true);
             $('new').disabled = busy; $('reload').disabled = busy; $('cancel-edit').disabled = busy;
-            $('sync').disabled = busy || working || !selected || state.forcedProxy;
+            $('sync').disabled = busy || working || !selected;
             $('analyze').disabled = busy || working || !selected;
             $('edit').disabled = busy || working || !selected;
-            $('start').disabled = busy || working || state.forcedProxy || !planFor(selected, state.job);
+            $('start').disabled = busy || working || !planFor(selected, state.job);
             for (const button of $('sources').querySelectorAll('button')) button.disabled = busy;
             const model = state.review, page = model?.page, reviewBusy = busy || state.reviewLoading;
             $('review-refresh').disabled = reviewBusy || !awaitingReview(state.job);
@@ -481,6 +501,7 @@
             $('review-prev').disabled = reviewBusy || !page || model.dirty() || amount(page.offset) === 0;
             $('review-next').disabled = reviewBusy || !page || model.dirty() || amount(page.offset) + page.items.length >= amount(page.total);
             for (const input of $('review-rows').querySelectorAll('input')) { const item = page?.items.find(item => reviewKey(item) === input.dataset.reviewKey); input.disabled = busy || (state.reviewLoading && !state.reviewQuiet) || item?.status !== 'pending'; }
+            addition?.refreshLock(busy);
             for (const button of $('review-rows').querySelectorAll('button')) button.disabled = reviewBusy;
         }
         function render() {
@@ -495,6 +516,7 @@
             form.elements.username.required = !item; form.elements.password.required = !item;
             const period = String(item?.refresh_minutes ?? 60); form.elements.refresh_minutes.value = ['0', '15', '60', '360', '1440'].includes(period) ? period : '60';
             state.nameRules = normalizeNameRules(item?.name_rules) || []; state.categoryFilter = categoryFilter(item?.category_filter) || {live: [], movie: [], series: []}; state.categoryOptions = null; state.categoryLoadedTypes = []; state.categorySearch = {}; state.categoryPages = {};
+            addition.reset(item?.addition_defaults || {}, item?.addition_default_secret_fields || {}); additionSourceId = item?.id ?? null; pendingAddition = null;
             for (const input of form.querySelectorAll('[name="content_types[]"]')) input.checked = contentTypes(item?.content_types).includes(input.value);
             form.querySelector('[name="category_scope"][value="' + (libraryKinds.some(kind => state.categoryFilter[kind] !== null) ? 'specific' : 'all') + '"]').checked = true;
             $('category-reset').hidden = true; $('rules-panel').open = state.nameRules.length > 0; invalidateRulePreview(); renderNameRules(); renderCategories(); renderFormSummary();
@@ -505,20 +527,19 @@
         async function queue(operation, input) {
             const result = await api(operation, input);
             if (!result || !result.id || Number(result.source_id) !== Number(state.selected)) throw failure('SOURCE_CHANGED');
-            state.serial++; stopPoll(); state.job = result; state.review = null; state.formOpen = false;
-            const item = source(); if (item) item.job = result;
-            pollDelay = 1500; render(); schedulePoll(500);
+            adoptJob(result); return result;
         }
         form.addEventListener('submit', event => {
             event.preventDefault(); if (!form.reportValidity()) return;
-            const operation = event.submitter?.value === 'preview' ? 'preview' : 'sync';
-            if (state.forcedProxy && operation !== 'preview') { notice(t('forcedProxy'), 'warning', true); return; }
+            const operation = 'preview';
             // FormData excludes disabled controls; capture the fields before the action gate locks them.
             const values = new FormData(form);
             const types = selectedTypes(), filters = categoryFilter(state.categoryFilter), rules = normalizeNameRules(state.nameRules);
             if (!types.length) { notice(t('errorContentTypes'), 'error', true); return; }
             if (!hasEffectiveContent(types, filters)) { notice(t('errorCategoryFilter'), 'error', true); return; }
             if (rules === null) { notice(t('errorRules'), 'error', true); return; }
+            let additionSnapshot;
+            try { additionSnapshot = addition.snapshot(); } catch { notice(t('additionInvalidOptions'), 'error', true); return; }
             perform(async () => {
                 const input = {name: String(values.get('name') || '').trim(), url: String(values.get('url') || '').trim(), username: String(values.get('username') || ''), password: String(values.get('password') || ''), refresh_minutes: Number(values.get('refresh_minutes')), enabled: true, name_rules: rules, content_types: types, category_filter: filters};
                 if (values.get('id')) input.id = Number(values.get('id'));
@@ -529,12 +550,14 @@
                 const index = state.sources.findIndex(item => Number(item.id) === Number(saved.id));
                 if (index < 0) state.sources.push(saved); else state.sources[index] = saved;
                 state.selected = Number(saved.id); state.job = currentJob(saved); state.loaded = true;
+                additionSourceId = saved.id; pendingAddition = {source: Number(saved.id), snapshot: additionSnapshot};
                 await queue(operation, {id: state.selected}); notice(t('sourceSaved'), 'success');
             });
         });
         form.addEventListener('keydown', event => {
             if (event.key !== 'Enter' || event.isComposing) return;
             if (event.target === $('rule-sample')) { event.preventDefault(); if (!$('rule-preview').disabled) $('rule-preview').click(); return; }
+            if (event.target.closest('#cm-defaults-panel') && !['TEXTAREA', 'BUTTON'].includes(event.target.tagName)) { event.preventDefault(); return; }
             if (event.target.matches('[data-category-search],[data-rule-find],[data-rule-replace],[type="checkbox"],[type="radio"]')) event.preventDefault();
         });
         $('new').addEventListener('click', () => openForm());
@@ -558,9 +581,9 @@
         $('edit').addEventListener('click', () => { const selected = source(); if (selected && !active(state.job)) openForm(selected); });
         $('cancel-edit').addEventListener('click', () => { if (!state.busy) { form.elements.password.value = ''; form.elements.username.value = ''; state.formOpen = false; render(); } });
         $('reload').addEventListener('click', () => perform(async () => { await overview(); if (active(state.job)) schedulePoll(0); }));
-        $('sync').addEventListener('click', () => { if (source() && !active(state.job) && !state.forcedProxy) perform(() => queue('sync', {id: state.selected})); });
+        $('sync').addEventListener('click', () => { if (source() && !active(state.job)) perform(() => queue('sync', {id: state.selected})); });
         $('analyze').addEventListener('click', () => { if (source() && !active(state.job)) perform(() => queue('preview', {id: state.selected})); });
-        $('start').addEventListener('click', () => { const plan = planFor(source(), state.job); if (plan && !active(state.job) && !state.forcedProxy) perform(() => queue('start', {id: state.selected, token: plan.token})); });
+        $('start').addEventListener('click', () => { if (planFor(source(), state.job) && !active(state.job)) perform(() => openAddition(state.job)); });
         $('review-refresh').addEventListener('click', () => { if (!state.busy) void loadReview(state.review?.page?.offset || 0); });
         $('review-prev').addEventListener('click', () => { const model = reviewModel(); if (model?.page && !model.dirty()) void loadReview(Math.max(0, amount(model.page.offset) - 10)); });
         $('review-next').addEventListener('click', () => { const model = reviewModel(); if (model?.page && !model.dirty()) void loadReview(amount(model.page.offset) + 10); });
@@ -568,6 +591,6 @@
         document.addEventListener('visibilitychange', () => { if (!document.hidden && active(state.job)) schedulePoll(0); });
         window.addEventListener('pagehide', () => { destroyed = true; stopPoll(); });
         window.addEventListener('pageshow', event => { if (event.persisted) { destroyed = false; if (active(state.job)) schedulePoll(0); } });
-        renderNameRules(); renderCategories(); renderFormSummary(); perform(() => overview());
+        renderNameRules(); renderCategories(); renderFormSummary(); perform(async () => { await addition.load(); await overview(); await openAddition(state.job); });
     });
 })();
