@@ -169,7 +169,7 @@
             return '';
         }
         function format(field, value, configured = false) {
-            if (field.secret) return t(configured || (value !== '' && !neutral(value)) ? 'additionSecretSaved' : 'additionNotSet');
+            if (field.secret) return t(configured || (value != null && value !== '' && !neutral(value)) ? 'additionSecretSaved' : 'additionNotSet');
             if (value === undefined || value === null || value === '') return t('additionNotSet');
             if (typeof value === 'boolean') return t(value ? 'additionOn' : 'additionOff');
             if (field.key === 'mode') return t('additionMode_' + value);
