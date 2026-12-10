@@ -8,6 +8,7 @@ use XcVm\Core\Config\SettingsManager;
 use XcVm\Core\Config\SettingsRepository;
 use XcVm\Infrastructure\Redis\RedisManager;
 require_once __DIR__.'/ConnectionTelemetry.php';
+require_once __DIR__.'/ServerDiagnostics.php';
 XC_Bootstrap::boot(XC_Bootstrap::CONTEXT_CLI);
 set_exception_handler(static function(Throwable $e):void {fwrite(STDERR,(string)$e.PHP_EOL);exit(1);});
 function cpuSample():array {
@@ -18,7 +19,7 @@ function networkSample():array {
     $rx=$tx=0;foreach(glob('/sys/class/net/*') as $p){if(basename($p)==='lo')continue;$rx+=(int)@file_get_contents($p.'/statistics/rx_bytes');$tx+=(int)@file_get_contents($p.'/statistics/tx_bytes');}
     return [$rx,$tx,microtime(true)];
 }
-$pdo=XC_VM::db_connect();$cpu=cpuSample();$network=networkSample();$historyAt=$settingsAt=$countsAt=0;
+$pdo=XC_VM::db_connect();$cpu=cpuSample();$network=networkSample();$historyAt=$settingsAt=$countsAt=0;$diagnostics=new IndependentServerDiagnostics();try{$diagnostics->collect();}catch(Throwable){}
 $q=$pdo->prepare('SELECT watchdog_data,connections,users FROM servers WHERE id=?');$q->execute([SERVER_ID]);$initial=$q->fetch(PDO::FETCH_ASSOC);$previous=json_decode((string)$initial['watchdog_data'],true)['connection_counts']??[];
 $countsAt=(int)($previous['sampled_at']??0);$totalUsers=(int)($previous['total_users']??SettingsManager::get('total_users'));
 $counts=['connections'=>(int)$initial['connections'],'users'=>(int)$initial['users']];$published=[];$publishedTotal=null;
@@ -30,6 +31,7 @@ while(true) {
     $s['bytes_received']=(int)max(0,($next[0]-$network[0])/$elapsed);$s['bytes_sent']=(int)max(0,($next[1]-$network[1])/$elapsed);
     $s['bytes_received_total']=$next[0];$s['bytes_sent_total']=$next[1];
     $s['sampled_at']=time();$s['fanout']=FanoutClient::status();
+    try{$s['diagnostics']=$diagnostics->collect();}catch(Throwable){$s['diagnostics']=null;}
     if(time()-$settingsAt>=10){SettingsManager::set(SettingsRepository::getAll(true));$settingsAt=time();}
     $redisEnabled=(bool) SettingsManager::get('redis_handler');
     $snapshot=IndependentConnectionTelemetry::sample($pdo,$redisEnabled,$redisEnabled?RedisManager::instance():null);

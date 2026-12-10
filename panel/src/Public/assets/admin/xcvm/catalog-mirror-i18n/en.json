@@ -385,5 +385,6 @@
   "additionPageSelectionHelp": "Changes only this page’s items and keeps their other custom settings.",
   "additionParentExcluded": "Parent series excluded",
   "additionParentExcludedHelp": "This episode cannot be included while its parent series is excluded. Include the series first; its episode defaults and individual exceptions will then apply.",
-  "additionEmptySelection": "Select at least one content item before applying the draft."
+  "additionEmptySelection": "Select at least one content item before applying the draft.",
+  "phase_preflight": "Validating addition settings before copying…"
 }

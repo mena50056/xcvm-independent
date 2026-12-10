@@ -399,6 +399,10 @@ class ServerAjaxController extends BaseAjaxController {
 		$rStats['total_running_streams'] = $db->get_row()['count'];
 		$db->query('SELECT COUNT(*) AS `count` FROM `streams_servers` LEFT JOIN `streams` ON `streams`.`id` = `streams_servers`.`stream_id` WHERE `server_id` = ? AND `type` = 1 AND ((`streams_servers`.`monitor_pid` IS NOT NULL AND `streams_servers`.`monitor_pid` > 0) AND (`streams_servers`.`pid` IS NULL OR `streams_servers`.`pid` <= 0) AND `streams_servers`.`stream_status` <> 0);', $rServer['id']);
 		$rStats['offline_streams'] = $db->get_row()['count'];
+		$diagnostics=ServerRepository::diagnosticsSnapshot((int)$rServer['id']);
+		$rStats['watchdog']=$diagnostics['watchdog'];
+		$rStats['diagnostics_meta']=$diagnostics['diagnostics_meta'];
+		$rStats['library']=$diagnostics['library'];
 
 		$this->ok(['data' => $rStats, 'netspeed' => (intval($rServer['network_guaranteed_speed']) ?: 1000)]);
 	}

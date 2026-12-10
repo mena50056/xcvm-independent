@@ -385,5 +385,6 @@
   "additionPageSelectionHelp": "Cambia solo los elementos de esta página y conserva sus demás ajustes.",
   "additionParentExcluded": "Serie principal excluida",
   "additionParentExcludedHelp": "Este episodio no se puede incluir si su serie está excluida. Incluye primero la serie; después se aplicarán los ajustes y excepciones de los episodios.",
-  "additionEmptySelection": "Selecciona al menos un elemento antes de aplicar el borrador."
+  "additionEmptySelection": "Selecciona al menos un elemento antes de aplicar el borrador.",
+  "phase_preflight": "Validando los ajustes antes de copiar…"
 }

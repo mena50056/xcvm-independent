@@ -24,6 +24,7 @@
 
 use XcVm\Core\Auth\Authorization;
 use XcVm\Core\Http\RequestManager;
+use XcVm\Core\Localization\Translator;
 use XcVm\Core\Util\AdminHelpers;
 use XcVm\Core\Util\LayoutRenderer;
 use XcVm\Domain\Cluster\ClusterRoute;
@@ -35,7 +36,16 @@ $rInstallFailed = ((int) $rServer['status'] === 4);
 $rDiskLabel   = (1099511627776 < ($rWatchdog['total_disk_space'] ?? 0))
     ? number_format(($rWatchdog['total_disk_space'] ?? 0) / 1024 / 1024 / 1024 / 1024, 0) . ' TB'
     : number_format(($rWatchdog['total_disk_space'] ?? 0) / 1024 / 1024 / 1024, 0) . ' GB';
+$sdLanguage = Translator::current();
+if (!in_array($sdLanguage, ['en', 'ar', 'fr', 'es'], true)) $sdLanguage = 'en';
+$sdWords = json_decode((string) file_get_contents(MAIN_HOME . 'Public/assets/admin/xcvm/server-diagnostics-i18n/' . $sdLanguage . '.json'), true, 16, JSON_THROW_ON_ERROR);
+$sdEscape = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$sdText = static fn(string $key): string => $sdEscape($sdWords[$key] ?? $key);
+$sdAsset = static fn(string $file): string => 'assets/xcvm/' . $file . '?v=' . substr(hash_file('sha256', MAIN_HOME . 'Public/assets/admin/xcvm/' . $file), 0, 12);
+$sdMeta = ['server_id' => $rServerId, 'online' => (bool) $rServer['server_online'], 'status' => (int) $rServer['status'], 'last_check_ago' => (int) ($rServer['last_check_ago'] ?? 0), 'server_epoch' => time(), 'library' => null];
 ?>
+<link rel="stylesheet" href="<?= $sdEscape($sdAsset('server-diagnostics.css')) ?>">
+<script defer src="<?= $sdEscape($sdAsset('server-diagnostics.js')) ?>"></script>
 
 <!-- Page header -->
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -163,6 +173,37 @@ $rDiskLabel   = (1099511627776 < ($rWatchdog['total_disk_space'] ?? 0))
         <?php endif; ?>
     </div>
 </div>
+
+<section class="server-diagnostics" id="server-diagnostics" aria-labelledby="server-diagnostics-title">
+    <header class="sd-header">
+        <div class="sd-header-copy"><h2 id="server-diagnostics-title"><?= $sdText('title') ?></h2><p><?= $sdText('intro') ?></p></div>
+        <div class="sd-freshness"><span class="sd-badge sd-badge-neutral" data-sd-status role="status"><?= $sdText('unavailable') ?></span><span data-sd-freshness></span></div>
+    </header>
+    <p class="sd-warning" data-sd-warning hidden></p>
+    <div class="sd-overview" data-sd-section="system"><p class="sd-empty"><?= $sdText('unavailable') ?></p></div>
+    <details class="sd-group" open>
+        <summary><?= $sdText('cpu') ?></summary><div class="sd-group-body" data-sd-section="cpu"></div>
+    </details>
+    <details class="sd-group">
+        <summary><?= $sdText('memory') ?></summary><div class="sd-group-body" data-sd-section="memory"></div>
+    </details>
+    <details class="sd-group">
+        <summary><?= $sdText('storage') ?></summary><div class="sd-group-body"><div data-sd-section="filesystems"></div><details class="sd-inner-details"><summary><?= $sdText('diskActivity') ?></summary><div data-sd-section="disks"></div></details></div>
+    </details>
+    <details class="sd-group">
+        <summary><?= $sdText('network') ?></summary><div class="sd-group-body" data-sd-section="network"></div>
+    </details>
+    <details class="sd-group" open>
+        <summary><?= $sdText('processes') ?></summary><div class="sd-group-body" data-sd-section="processes"></div>
+    </details>
+    <details class="sd-group">
+        <summary><?= $sdText('services') ?></summary><div class="sd-group-body" data-sd-section="services"></div>
+    </details>
+    <details class="sd-group">
+        <summary><?= $sdText('library') ?></summary><div class="sd-group-body" data-sd-section="library"></div>
+    </details>
+</section>
+<script type="application/json" id="server-diagnostics-data"><?= json_encode(['lang' => $sdLanguage, 'words' => $sdWords, 'initial' => ['diagnostics' => $rWatchdog['diagnostics'] ?? null, 'meta' => $sdMeta]], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) ?></script>
 
 <?php if (is_array($rServer['gpu_info']) && !empty($rServer['gpu_info']['gpus'])): ?>
     <?php
@@ -354,6 +395,7 @@ LayoutRenderer::renderFooter('admin');
         };
 
         var serverId = <?= $rServerId ?>;
+        var diagnosticsMeta = <?= json_encode($sdMeta, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?>;
         var netspeed = <?= (int) ($rServer['network_guaranteed_speed'] ?: 1000) ?>;
         var lang = {
             error: <?= json_encode($language::get('error_occured')) ?>,
@@ -435,12 +477,17 @@ LayoutRenderer::renderFooter('admin');
                     return r.json();
                 })
                 .then(function(res) {
+                    if (!res || res.result !== true || !res.data) {
+                        if (window.ServerDiagnostics) window.ServerDiagnostics.render(undefined, {error: true});
+                        return;
+                    }
                     var d = res.data || {};
                     setText('open_connections', num(d.open_connections));
                     setText('total_running_streams', num(d.total_running_streams));
                     setText('online_users', num(d.online_users));
                     setText('offline_streams', num(d.offline_streams));
                     var w = d.watchdog;
+                    if (window.ServerDiagnostics) window.ServerDiagnostics.render(w && w.diagnostics, Object.assign({}, diagnosticsMeta, d.diagnostics_meta || {}, {watchdog: w, library: d.library || null, received_at: Date.now() / 1000}));
                     if (w) {
                         setBar('watchdog_cpu', w.cpu, (Number(w.cpu) || 0).toFixed(2) + '%');
                         setBar('watchdog_mem', w.total_mem_used_percent, (Number(w.total_mem_used_percent) || 0).toFixed(2) + '%');
@@ -458,7 +505,9 @@ LayoutRenderer::renderFooter('admin');
                         setBar('watchdog_output', (outMbps / spd) * 100, Math.round(outMbps) + ' Mbps');
                     }
                 })
-                .catch(function() {})
+                .catch(function() {
+                    if (window.ServerDiagnostics) window.ServerDiagnostics.render(undefined, {error: true});
+                })
                 .finally(function() {
                     if (auto) {
                         setTimeout(function() {

@@ -223,8 +223,30 @@ final class AdditionStore {
         return isset($selection['required'][$category['kind'].':'.$category['id']]);
     }
     public function preflight(array $job,\PDO $target): void {
-        if(!$this->configured($job))return;
-        foreach(self::KINDS as $kind){$offset=0;do{$rows=$this->store->records($job['snapshot'],$kind,$offset,100);foreach($rows as $item){$p=$this->options($job,$kind,$item['id'])['profile'];if($p['include']??true)ImportOptions::validate($target,$kind,$p);}$offset+=count($rows);}while(count($rows)===100);}
+        $cursor=[];do{$cursor=$this->preflightChunk($job,$target,$cursor,INF,1000);}while(!$cursor['complete']);
+    }
+    /** Validate the complete frozen selection without repeating completed pages. */
+    public function preflightChunk(array $job,\PDO $target,array $cursor,float $deadline,int $limit,bool $forcedProxy=false): array {
+        $kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$safe=(bool)($cursor['proxy_safe']??true);$limit=max(1,$limit);$validated=[];
+        if(!$this->configured($job))return ['complete'=>true,'kind'=>count(self::KINDS),'offset'=>0,'processed'=>0,'proxy_safe'=>false];
+        while($kindIndex<count(self::KINDS)&&$processed<$limit&&microtime(true)<$deadline){
+            $kind=self::KINDS[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(1000,$limit-$processed));
+            if(!$rows){$kindIndex++;$offset=0;continue;}
+            foreach($rows as $item){
+                if($processed>0&&microtime(true)>=$deadline)break;
+                $profile=$this->options($job,$kind,$item['id'])['profile'];
+                if($profile['include']??true){
+                    $direct=$kind!=='series'&&($profile['mode']??'direct')==='direct';$safe=$safe&&!$direct;
+                    if($forcedProxy&&$direct)throw new \RuntimeException('MIRROR_PROXY_REQUIRED');
+                    // Identical defaults may cover tens of thousands of rows.
+                    // Cache only this invocation; later ticks recheck live references.
+                    $fingerprint=$kind.':'.hash('sha256',Store::json($profile));
+                    if(!isset($validated[$fingerprint])){ImportOptions::validate($target,$kind,$profile);$validated[$fingerprint]=true;}
+                }
+                $offset++;$processed++;
+            }
+        }
+        return ['complete'=>$kindIndex>=count(self::KINDS),'kind'=>$kindIndex,'offset'=>$offset,'processed'=>$processed,'proxy_safe'=>$safe];
     }
     public function sourceConfigured(int $sourceId): bool {
         $s=$this->store->source($sourceId);$sealed=$this->query('SELECT defaults FROM addition_sources WHERE source_id=?',[$sourceId])->fetchColumn();

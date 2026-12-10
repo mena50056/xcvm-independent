@@ -11,7 +11,7 @@
   "panel/src/Domain/Server/ServerService.php": "58ed8ee04348b5f3c9f89682733ce102af704f26eb79efc342c76a76d5f9967a",
   "panel/src/Public/Controllers/Admin/Ajax/MiscAjaxController.php": "66c94f7e434fbeccde072cc6066a70a41e2e1a769777666c9d720c3f8e31823a",
   "panel/src/Public/Controllers/Admin/Ajax/ModuleAjaxController.php": "8d4b7c99be5f96a0644826447a2b7c2b2b48ebd7e5c5bdb9cb4001e780ee5f81",
-  "panel/src/Public/Controllers/Admin/Ajax/ServerAjaxController.php": "144eb3f73c117d31333f90d784a6e8dcdff7d95d3872b4b5e22456b96a3402aa",
+  "panel/src/Public/Controllers/Admin/Ajax/ServerAjaxController.php": "c39a2b2b474cfff94b8909fa97dc468267147e97e02b9aa7fd716f57849e35e8",
   "panel/src/Public/Controllers/Admin/IndependentUpdatesController.php": "6485b1fecf55fe937b5b81c6062018db45ade9108de1c21212601acfe17f1d69",
   "panel/src/Public/Controllers/Admin/ModulesController.php": "a400795e75d11f0ccb0715e08ef713711f841e7b1de88c731b19044133436e15",
   "panel/src/Public/Controllers/Admin/ServerInstallController.php": "cf25fa8273a3570a3dca130d8040c68b919f7f62f78396478301dfec4f757743",

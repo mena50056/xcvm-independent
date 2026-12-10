@@ -141,9 +141,27 @@ final class Importer {
         if(array_key_exists('name',$profile)&&(!$current||$force||($state['profile_hash']??'')===$profileHash))$name=$profile['name'];$this->text($table,$field,$name);
     }
     public function preflight(Store $store,string $snapshot,string $name,?string $jobId=null,array $rules=[]): void {
-        $this->text('bouquets','bouquet_name',$name);
-        $job=$jobId!==null?$store->rawJob($jobId):null;
-        foreach(['category_live','category_movie','category_series','live','movie','series','episode'] as $kind){$offset=0;do{$rows=$store->records($snapshot,$kind,$offset,1000);foreach($rows as $item){if(str_starts_with($kind,'category_')){if($job&&!$store->additionCategoryRequired($job,$item,$this->pdo))continue;$approved=$jobId!==null?$store->approvedItem($jobId,$item):$item;$this->text('streams_categories','category_name',$approved['approved_name']??$approved['name']);}else{$addition=$job?$store->additionOptions($job,$kind,$item['id']):[];if(($addition['profile']['include']??true)===false)continue;$this->preflightName($item,$addition,$rules);if($kind==='live')$this->text('streams','channel_id',$addition['profile']['channel_id']??$item['epg_id']);}}$offset+=count($rows);}while(count($rows)===1000);}
+        $cursor=[];do{$cursor=$this->preflightChunk($store,$snapshot,$name,$jobId,$rules,$cursor,INF,1000);}while(!$cursor['complete']);
+    }
+    /** Name/current-target checks stay before the first category or content write. */
+    public function preflightChunk(Store $store,string $snapshot,string $name,?string $jobId,array $rules,array $cursor,float $deadline,int $limit): array {
+        $this->text('bouquets','bouquet_name',$name);$job=$jobId!==null?$store->rawJob($jobId):null;
+        $kinds=['category_live','category_movie','category_series','live','movie','series','episode'];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$limit=max(1,$limit);
+        while($kindIndex<count($kinds)&&$processed<$limit&&microtime(true)<$deadline){
+            $kind=$kinds[$kindIndex];$rows=$store->records($snapshot,$kind,$offset,min(1000,$limit-$processed));
+            if(!$rows){$kindIndex++;$offset=0;continue;}
+            foreach($rows as $item){
+                if($processed>0&&microtime(true)>=$deadline)break;
+                if(str_starts_with($kind,'category_')){
+                    if(!$job||$store->additionCategoryRequired($job,$item,$this->pdo)){$approved=$jobId!==null?$store->approvedItem($jobId,$item):$item;$this->text('streams_categories','category_name',$approved['approved_name']??$approved['name']);}
+                }else{
+                    $addition=$job?$store->additionOptions($job,$kind,$item['id']):[];
+                    if($addition['profile']['include']??true){$this->preflightName($item,$addition,$rules);if($kind==='live')$this->text('streams','channel_id',$addition['profile']['channel_id']??$item['epg_id']);}
+                }
+                $offset++;$processed++;
+            }
+        }
+        return ['complete'=>$kindIndex>=count($kinds),'kind'=>$kindIndex,'offset'=>$offset,'processed'=>$processed];
     }
     public function upsert(array $item,Client $client,array $rules=[],array $filter=[],array $addition=[]): int {
         $kind=$item['kind'];$content=in_array($kind,ImportOptions::KINDS,true);$addition=$content?self::addition($kind,$addition):['profile'=>[],'apply_existing'=>false,'revision'=>''];$profile=$addition['profile'];
@@ -242,7 +260,7 @@ final class Importer {
     private static function image(mixed $value): string {if(!is_string($value)||!preg_match('~\Ahttps://image\.tmdb\.org/t/p/[A-Za-z0-9/_\-.]+\z~D',$value))return '';return $value;}
     public function artwork(array $item,array $art,array $rules=[],array $addition=[]): void {
         $addition=self::addition($item['kind'],$addition);if(($addition['profile']['include']??true)===false)return;
-        $m=$this->mapping($item['kind'],$item['id']);if(!$m)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$poster=self::image($art['poster']??'');$still=self::image($art['episode_still']??'');$backdrops=array_values(array_filter(array_map([self::class,'image'],(array)($art['backdrops']??[]))));$tmdb=(int)($art['tmdb_id']??0);$state=preg_match('/^[a-z_]{1,30}$/D',(string)($art['state']??''))?(string)$art['state']:'pending';
+        $m=$this->mapping($item['kind'],$item['id']);if(!$m)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$poster=self::image($art['poster']??'');$still=self::image($art['episode_still']??'');$backdrops=array_values(array_filter(array_map([self::class,'image'],(array)($art['backdrops']??[]))));$tmdb=(int)($art['tmdb_id']??0);$artworkState=preg_match('/^[a-z_]{1,30}$/D',(string)($art['state']??''))?(string)$art['state']:'pending';
         $this->pdo->beginTransaction();try{
             $kind=$item['kind'];$table=$kind==='series'?'streams_series':'streams';$q=$this->pdo->prepare('SELECT * FROM `'.$table.'` WHERE id=? FOR UPDATE');$q->execute([$m['target_id']]);$current=$q->fetch(\PDO::FETCH_ASSOC);if(!$current)throw new \RuntimeException('MIRROR_MAPPING_MISSING');
             $state=$this->local($kind,$item['id'],(int)$m['target_id'],true)??['version'=>1,'fields'=>[],'properties'=>[],'routing'=>[],'configured_fields'=>[],'configured_properties'=>[],'profile_hash'=>'','config_hash'=>''];
@@ -259,7 +277,7 @@ final class Importer {
                 $values['movie_properties']=json_encode($properties,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
             }
             if($values)$this->write($table,$values,(int)$m['target_id']);$this->saveLocal($item,(int)$m['target_id'],$state);
-            $q=$this->pdo->prepare('UPDATE catalog_mirror_items SET artwork_hash=?,artwork_state=?,artwork_at=? WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([Normalizer::hash($item),$state,time(),$this->source,$item['kind'],$item['id']]);$this->pdo->commit();
+            $q=$this->pdo->prepare('UPDATE catalog_mirror_items SET artwork_hash=?,artwork_state=?,artwork_at=? WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([Normalizer::hash($item),$artworkState,time(),$this->source,$item['kind'],$item['id']]);$this->pdo->commit();
         }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
 }

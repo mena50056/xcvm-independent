@@ -18,11 +18,30 @@ final class Engine {
             $job=$this->store->rawJob($job['id']);
             // Every resumed legacy job passes this gate before constructing a
             // writer or touching content, bouquets, artwork or their caches.
-            if($job['operation']!=='preview'&&in_array($job['phase'],['review_categories','content','catalog_cache','artwork','final_cache'],true)){
-                if($this->store->additionSelection($job)['included']===0){$counts=json_decode($job['counts'],true)?:$this->counts($job['snapshot']);$counts=array_replace($counts,$this->selectionCounts($job,[]));$counts['copied']=0;$this->store->change($job['id'],['done'=>(int)$job['total']]);$this->store->finish($job,$counts);return $this->store->publicJob($this->store->rawJob($job['id']));}
-                if($forced)$this->store->additionAssertProxy($job);
+            if($job['operation']!=='preview'&&in_array($job['phase'],['review_categories','preflight','content','catalog_cache','artwork','final_cache'],true)){
+                // Frozen selections do not need a full-catalogue scan every
+                // 200-item tick. Persist their nonsecret summary once per job.
+                $counts=json_decode($job['counts'],true)?:$this->counts($job['snapshot']);
+                if(!array_key_exists('included',$counts)){
+                    $selection=$this->store->additionSelection($job);$counts['included']=$selection['included'];$counts['excluded']=$selection['excluded'];$counts['copied']??=0;
+                    foreach(ImportOptions::KINDS as $kind)$counts['included_'.$kind]=$selection['kinds'][$kind]['included'];
+                    $this->store->change($job['id'],['counts'=>$counts]);$job=$this->store->rawJob($job['id']);
+                }
+                if((int)$counts['included']===0){$counts['copied']=0;$this->store->change($job['id'],['done'=>(int)$job['total']]);$this->store->finish($job,$counts);return $this->store->publicJob($this->store->rawJob($job['id']));}
                 if(!$this->store->prepareCategoryReview($job['id'],$this->pdo))return $this->store->publicJob($this->store->rawJob($job['id']));
                 $job=$this->store->rawJob($job['id']);
+                if($job['phase']!=='preflight'&&empty($counts['_preflight_complete'])){
+                    $contentTotal=0;foreach(ImportOptions::KINDS as $kind)$contentTotal+=(int)($counts[$kind]??0);
+                    $resume=['phase'=>$job['phase']==='review_categories'?'content':$job['phase'],'cursor'=>json_decode($job['cursor'],true)?:[],'done'=>(int)$job['done'],'total'=>(int)$job['total']];
+                    $this->store->change($job['id'],['phase'=>'preflight','cursor'=>['stage'=>'addition','kind'=>0,'offset'=>0,'proxy_safe'=>true,'resume'=>$resume],'done'=>0,'total'=>2*$contentTotal+(int)($counts['categories']??0)]);
+                    $job=$this->store->rawJob($job['id']);
+                }
+                if($job['phase']==='preflight'&&microtime(true)<$deadline)$this->preflight($job,$source,$deadline,$maxItems,$forced);
+                $job=$this->store->rawJob($job['id']);$counts=json_decode($job['counts'],true)?:[];
+                // Every included delivery profile was checked by the bounded
+                // addition stage. A later policy change still blocks Direct
+                // immediately, without rescanning 50,000 immutable profiles.
+                if($forced&&$job['phase']!=='preflight'&&empty($counts['_preflight_proxy_safe']))throw new \RuntimeException('MIRROR_PROXY_REQUIRED');
             }
             if($job['phase']==='content'&&microtime(true)<$deadline)$this->content($job,$source,$client,$deadline,$maxItems);
             $job=$this->store->rawJob($job['id']);
@@ -77,12 +96,42 @@ final class Engine {
         foreach(ImportOptions::KINDS as $kind){$out['included_'.$kind]=$selection['kinds'][$kind]['included'];$offset=0;$kindPosition=array_search($kind,self::CONTENT,true);if($kindPosition>$currentKind||($kindPosition===$currentKind&&$currentOffset===0))continue;do{$rows=$this->store->records($job['snapshot'],$kind,$offset,1000);foreach($rows as $i=>$item){if($kindPosition===$currentKind&&$offset+$i>=$currentOffset)break;if(self::included($this->store->additionOptions($job,$kind,$item['id'])))$out['copied']++;}$offset+=count($rows);}while(count($rows)===1000&&($kindPosition<$currentKind||$offset<$currentOffset));}
         return $out;
     }
+    private function preflight(array $job,array $source,float $deadline,int $maxItems,bool $forced): void {
+        $cursor=json_decode($job['cursor'],true)?:[];$resume=$cursor['resume']??null;$stage=$cursor['stage']??null;
+        if(!is_array($resume)||!in_array($resume['phase']??null,['content','catalog_cache','artwork','final_cache'],true)||!is_array($resume['cursor']??null)||!in_array($stage,['addition','identity'],true))throw new \RuntimeException('MIRROR_ADDITION_STATE');
+        // Read-only validation can scan more than a write batch. At 200 rows
+        // every five seconds, two passes over 58,000 items otherwise add an
+        // artificial 48-minute wait before any import can begin.
+        $counts=json_decode($job['counts'],true)?:[];$done=(int)$job['done'];$processed=0;$limit=min(2000,max(1,$maxItems)*10);$writer=null;
+        $contentTotal=0;foreach(ImportOptions::KINDS as $kind)$contentTotal+=(int)($counts[$kind]??0);
+        if($forced&&empty($cursor['proxy_safe']))throw new \RuntimeException('MIRROR_PROXY_REQUIRED');
+        while($processed<$limit&&microtime(true)<$deadline){
+            if($stage==='addition'){
+                $chunk=$this->store->addition()->preflightChunk($job,$this->pdo,$cursor,$deadline,$limit-$processed,$forced);
+                $cursor['proxy_safe']=$chunk['proxy_safe'];
+            }else{
+                $writer??=new Importer($this->pdo,$source['uuid']);
+                $chunk=$writer->preflightChunk($this->store,$job['snapshot'],$source['name'],$job['id'],Store::options($job)['name_rules'],$cursor,$deadline,$limit-$processed);
+            }
+            $cursor['kind']=$chunk['kind'];$cursor['offset']=$chunk['offset'];$processed+=$chunk['processed'];$done+=$chunk['processed'];
+            if($chunk['complete']){
+                if($stage==='addition'){$stage=$cursor['stage']='identity';$cursor['kind']=$cursor['offset']=0;$done=$contentTotal;}
+                else{
+                    $counts['_preflight_complete']=true;$counts['_preflight_proxy_safe']=$cursor['proxy_safe'];
+                    $this->store->change($job['id'],['phase'=>$resume['phase'],'cursor'=>$resume['cursor'],'done'=>$resume['done'],'total'=>$resume['total'],'counts'=>$counts]);
+                    return;
+                }
+            }
+            // A persisted page boundary survives process exit or systemd's
+            // timeout; no target category, content or bouquet has been written.
+            $this->store->change($job['id'],['cursor'=>$cursor,'done'=>$done]);
+            if(!$chunk['complete']&&$chunk['processed']===0)return;
+        }
+    }
     private function content(array $job,array $source,Client $client,float $deadline,int $maxItems): void {
         $cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);
-        if($kindIndex===0&&$offset===0)$this->store->additionPreflight($job,$this->pdo);
         $writer=new Importer($this->pdo,$source['uuid']);$processed=0;$ids=[];$options=Store::options($job);$rules=$options['name_rules'];$filter=$options['category_filter'];
-        $counts=json_decode($job['counts'],true)?:$this->counts($job['snapshot']);if(($kindIndex===0&&$offset===0)||!isset($counts['included'])){$counts=array_replace($counts,$this->selectionCounts($job,$cursor));$total=0;foreach(['live','movie','series','episode','categories'] as $countKind)$total+=(int)($counts[$countKind]??0);$this->store->change($job['id'],['counts'=>$counts,'total'=>$total]);}
-        if($kindIndex===0&&$offset===0)$writer->preflight($this->store,$job['snapshot'],$source['name'],$job['id'],$rules);
+        $counts=json_decode($job['counts'],true)?:$this->counts($job['snapshot']);if(($kindIndex===0&&$offset===0)||!isset($counts['included'])){if(!isset($counts['included']))$counts=array_replace($counts,$this->selectionCounts($job,$cursor));$total=0;foreach(['live','movie','series','episode','categories'] as $countKind)$total+=(int)($counts[$countKind]??0);$this->store->change($job['id'],['counts'=>$counts,'total'=>$total]);}
         while($kindIndex<count(self::CONTENT)&&$processed<$maxItems&&microtime(true)<$deadline){
             $kind=self::CONTENT[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(100,$maxItems-$processed));
             if(!$rows){$kindIndex++;$offset=0;continue;}

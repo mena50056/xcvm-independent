@@ -31,6 +31,43 @@ use XcVm\Infrastructure\Database\DatabaseAware;
 class ServerRepository {
 	use DatabaseAware;
 
+	/** Fresh, permission-gated telemetry; the GUI never reads MAIN state files. */
+	public static function diagnosticsSnapshot(int $serverId): array {
+		if (!\XcVm\Core\Auth\Authorization::check('adv','add_server') && !\XcVm\Core\Auth\Authorization::check('adv','edit_server')) throw new \RuntimeException('SERVER_DIAGNOSTICS_FORBIDDEN');
+		if ($serverId < 1) throw new \InvalidArgumentException('SERVER_DIAGNOSTICS_SERVER');
+		$db=self::db();$db->query('SELECT id,is_main,server_type,enabled,status,last_check_ago,watchdog_data FROM servers WHERE id=? LIMIT 1',$serverId);$row=$db->get_row();
+		if (!is_array($row)||!isset($row['id'])) throw new \RuntimeException('SERVER_DIAGNOSTICS_SERVER');
+		$watchdog=json_decode((string)($row['watchdog_data']??''),true,32);if(!is_array($watchdog))$watchdog=[];
+		$watchdog['diagnostics']=self::publicDiagnostics($watchdog['diagnostics']??null);
+		$now=time();$last=(int)($row['last_check_ago']??0);$threshold=(int)$row['server_type']===1?180:90;
+		return ['watchdog'=>$watchdog,'diagnostics_meta'=>['server_id'=>(int)$row['id'],'online'=>(bool)$row['enabled']&&(int)$row['status']===1&&$last>0&&$now-$last<=$threshold,'status'=>(int)$row['status'],'last_check_ago'=>$last,'server_epoch'=>$now],'library'=>!empty($row['is_main'])?self::libraryDiagnostics():null];
+	}
+	private static function publicDiagnostics(mixed $value): ?array {
+		if(!is_array($value)||($value['schema']??null)!==1)return null;
+		$text=static fn($v,$max=160)=>is_string($v)?mb_substr(preg_replace('/[\x00-\x1f\x7f]/u',' ',$v)??'',0,$max):'';
+		$number=static fn($v,$max=PHP_INT_MAX)=>is_numeric($v)&&is_finite((float)$v)&&$v>=0?min($max,0+$v):null;
+		$project=static function($row,array $spec)use($text,$number):array{$out=[];$row=is_array($row)?$row:[];foreach($spec as $key=>$type)$out[$key]=$type==='text'?$text($row[$key]??null,256):$number($row[$key]??null,$type==='percent'?100:PHP_INT_MAX);return $out;};
+		$rows=static function($values,int $limit,array $spec)use($project):array{$out=[];foreach(array_slice(is_array($values)?$values:[],0,$limit) as $row)if(is_array($row))$out[]=$project($row,$spec);return $out;};
+		$system=$project($value['system']??[],['os_name'=>'text','kernel'=>'text','architecture'=>'text','cpu_model'=>'text','logical_cpus'=>'number','uptime_seconds'=>'number']);
+		$cpu=$project($value['cpu']??[],array_fill_keys(['total_percent','work_percent','user_percent','system_percent','softirq_percent','steal_percent','iowait_percent','idle_percent'],'percent'));$rawCpu=is_array($value['cpu']??null)?$value['cpu']:[];
+		$cpu['load']=array_map(static fn($i)=>$number($rawCpu['load'][$i]??null),[0,1,2]);$cpu['running']=$number($rawCpu['running']??null);$cpu['cores']=$rows($rawCpu['cores']??[],512,['id'=>'number','percent'=>'percent']);
+		$memory=$project($value['memory']??[],array_fill_keys(['total_bytes','available_bytes','used_bytes','cache_bytes','swap_total_bytes','swap_used_bytes'],'number'));
+		$processes=$rows($value['processes']??[],10,['pid'=>'number','name'=>'text','cpu_host_percent'=>'percent','cpu_core_percent'=>'number','rss_bytes'=>'number']);
+		$services=[];foreach(array_slice(is_array($value['services']??null)?$value['services']:[],0,16) as $row){if(!is_array($row)||!in_array($row['id']??null,['web','database','redis','management','monitor','streaming','connections','fanout','fanout_sync','library'],true))continue;$services[]=['id'=>$row['id'],'state'=>in_array($row['state']??null,['active','inactive','failed','activating','deactivating','reloading','not-found','unknown'],true)?$row['state']:'unknown','substate'=>$text($row['substate']??'',32)];}
+		return ['schema'=>1,'sampled_at'=>$number($value['sampled_at']??null),'system'=>$system,'cpu'=>$cpu,'memory'=>$memory,'filesystems'=>$rows($value['filesystems']??[],16,['mount'=>'text','type'=>'text','total_bytes'=>'number','used_bytes'=>'number','available_bytes'=>'number','used_percent'=>'percent','inodes_used_percent'=>'percent']),'disks'=>$rows($value['disks']??[],16,['name'=>'text','read_bps'=>'number','write_bps'=>'number','read_iops'=>'number','write_iops'=>'number','await_ms'=>'number','util_percent'=>'percent']),'network'=>$rows($value['network']??[],16,['name'=>'text','rx_bps'=>'number','tx_bps'=>'number','rx_errors'=>'number','tx_errors'=>'number','rx_drops'=>'number','tx_drops'=>'number','speed_mbps'=>'number','state'=>'text']),'processes'=>$processes,'processes_sampled_at'=>$number($value['processes_sampled_at']??null),'services'=>$services,'services_sampled_at'=>$number($value['services_sampled_at']??null)];
+	}
+	private static function libraryDiagnostics(): ?array {
+		if(!defined('MAIN_HOME')||!extension_loaded('pdo_sqlite'))return null;
+		$state=(string)getenv('XCVM_LAB_STATE');if($state==='')$state=dirname(rtrim(MAIN_HOME,'/\\'),2).'/.runtime-state/main';$file=rtrim($state,'/\\').'/catalog-mirror/state.sqlite';
+		if(!is_file($file)||is_link($file))return null;
+		try{
+			$uri=str_replace(['%','?','#'],['%25','%3F','%23'],$file);$pdo=new \PDO('sqlite:file:'.$uri.'?mode=ro',null,null,[\PDO::ATTR_ERRMODE=>\PDO::ERRMODE_EXCEPTION]);$pdo->exec('PRAGMA query_only=ON');$pdo->exec('PRAGMA busy_timeout=100');
+			$row=$pdo->query('SELECT j.state,j.phase,j.done,j.total,j.updated,j.created,j.operation,j.counts,j.cursor,s.refresh_minutes FROM sources s JOIN jobs j ON j.id=s.active_job ORDER BY CASE WHEN j.state IN ("queued","running","awaiting_approval") THEN 0 ELSE 1 END,j.updated DESC LIMIT 1')->fetch(\PDO::FETCH_ASSOC);if(!$row)return null;
+			$out=[];foreach(['state','phase','operation'] as $key)$out[$key]=preg_match('/^[a-z_]{1,32}$/D',(string)$row[$key])?$row[$key]:'unknown';foreach(['done','total','updated','created','refresh_minutes'] as $key)$out[$key]=max(0,(int)$row[$key]);$out['counts']=[];$counts=json_decode($row['counts'],true);foreach(['live','movie','series','episode'] as $key)if(is_array($counts)&&isset($counts[$key])&&is_numeric($counts[$key]))$out['counts'][$key]=max(0,(int)$counts[$key]);
+			if($out['phase']==='preflight')$out['preflight']=['done'=>$out['done'],'total'=>$out['total']];return $out;
+		}catch(\Throwable){return null;}
+	}
+
 	/**
 	 * Fetch all servers (cached unless forced).
 	 *

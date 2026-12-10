@@ -126,6 +126,18 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-mysql-') as directory:
             print(selection.stdout + '\n' + selection.stderr, flush=True)
             raise RuntimeError('CATALOG_MIRROR_REAL_SELECTION_QA_FAILED')
         print(selection.stdout, flush=True)
+        preflight_database = 'catalog_mirror_preflight_qa'
+        subprocess.run(client + ['-e', 'CREATE DATABASE `' + preflight_database + '` CHARACTER SET utf8mb4'],
+                       check=True, capture_output=True)
+        with (ROOT / 'panel/src/bin/install/database.sql').open('rb') as schema:
+            subprocess.run(client + [preflight_database], stdin=schema, check=True, capture_output=True, timeout=30)
+        preflight = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-preflight.php')],
+                                  env=dict(env, HORUS_CATALOG_TEST_DATABASE=preflight_database),
+                                  text=True, capture_output=True, timeout=240)
+        if preflight.returncode:
+            print(preflight.stdout + '\n' + preflight.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_PREFLIGHT_QA_FAILED')
+        print(preflight.stdout, flush=True)
         size = sum(path.stat().st_size for path in data.rglob('*') if path.is_file())
         print(json.dumps({'accepted': True, 'private_socket_only': True, 'production_touched': False,
                           'legacy_schema': True, 'bulk_records': 10000 if args.bulk else 0,

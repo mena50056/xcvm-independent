@@ -104,6 +104,9 @@ jobs:
       - run: python3 deployment/test_catalog_mirror_maintenance.py
       - run: node panel/tests/Support/catalog-mirror.mjs
       - run: node panel/tests/Support/catalog-addition.mjs
+      - run: php tests/server-diagnostics.php
+      - run: php tests/server-diagnostics-api.php
+      - run: node panel/tests/Support/server-diagnostics.mjs
       - run: python3 tests/panel-branding-routes.py
       - run: node --check hosted-ui/manager/public/app.js
       - run: node --check hosted-ui/manager/public/operations.js

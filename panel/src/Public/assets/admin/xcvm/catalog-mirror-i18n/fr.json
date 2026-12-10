@@ -385,5 +385,6 @@
   "additionPageSelectionHelp": "Modifie uniquement les éléments de cette page et conserve leurs autres réglages.",
   "additionParentExcluded": "Série parente exclue",
   "additionParentExcludedHelp": "Cet épisode ne peut pas être inclus si sa série parente est exclue. Incluez d’abord la série ; les réglages et exceptions des épisodes s’appliqueront ensuite.",
-  "additionEmptySelection": "Sélectionnez au moins un élément avant d’appliquer le brouillon."
+  "additionEmptySelection": "Sélectionnez au moins un élément avant d’appliquer le brouillon.",
+  "phase_preflight": "Vérification des paramètres avant la copie…"
 }
