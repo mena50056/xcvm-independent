@@ -18,13 +18,16 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
             || !hash_equals($_SESSION['catalog_mirror_csrf'], $token)) $this->reject('MIRROR_CSRF', 403);
         $sub = $_POST['sub'] ?? '';
         $raw = $_POST['data'] ?? '{}';
-        if (!is_string($sub) || !in_array($sub, ['overview','save','preview','start','sync','status','review_categories','approve_categories','name_preview','categories','addition_choices','addition_draft','addition_items','addition_save','addition_apply'], true)
+        if (!is_string($sub) || !in_array($sub, ['overview','save','schedule','preview','start','sync','status','review_categories','approve_categories','name_preview','categories','addition_choices','addition_draft','addition_items','addition_save','addition_apply'], true)
             || !is_string($raw) || strlen($raw) > 131072) $this->reject('MIRROR_INVALID_REQUEST', 400);
         try {
             $shape = json_decode($raw, false, 16, JSON_THROW_ON_ERROR);
             if (!$shape instanceof \stdClass) $this->reject('MIRROR_INVALID_REQUEST', 400);
             $input = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
             if (!is_array($input)) $this->reject('MIRROR_INVALID_REQUEST', 400);
+            if ($sub === 'schedule' && (array_diff(array_keys($input), ['id','refresh_minutes'])
+                || !is_int($input['refresh_minutes'] ?? null) || !in_array($input['refresh_minutes'], [0,15,60,360,1440], true)))
+                $this->reject('MIRROR_SOURCE_INTERVAL', 400);
             if ($sub === 'approve_categories' && property_exists($shape, 'decisions') && !is_array($shape->decisions))
                 $this->reject('MIRROR_INVALID_REVIEW', 400);
             self::optionsShape($shape);
@@ -33,6 +36,7 @@ final class CatalogMirrorAjaxController extends BaseAjaxController
             $result = match ($sub) {
                 'overview' => CatalogMirror::overview(),
                 'save' => CatalogMirror::save($input),
+                'schedule' => CatalogMirror::schedule(self::sourceId($input), self::integer($input, 'refresh_minutes', -1, 0, 1440)),
                 'preview' => CatalogMirror::preview(self::sourceId($input)),
                 'start' => CatalogMirror::start(self::sourceId($input), self::text($input, 'token', 128)),
                 'sync' => CatalogMirror::sync(self::sourceId($input)),
