@@ -75,7 +75,7 @@ final class IndependentServerDiagnostics {
         $this->mounts=$this->mountRows();$rows=[];
         if(isset($this->options['filesystem_probe']))$rows=($this->options['filesystem_probe'])();
         else {
-            $inodes=[];$body=$this->command(['/usr/bin/df','-i','--output=itotal,iavail,target'],.3);
+            $inodes=[];$body=$this->command(['/usr/bin/df','--output=itotal,iavail,target'],.3);
             foreach(explode("\n",$body??'') as $line)if(preg_match('/^\s*([0-9]+)\s+([0-9]+)\s+(.+)$/D',$line,$m)&&(int)$m[1]>0)$inodes[trim($m[3])]=round(max(0,(int)$m[1]-(int)$m[2])*100/(int)$m[1],2);
             foreach($this->mounts as $mount){$total=@disk_total_space($mount['mount']);$free=@disk_free_space($mount['mount']);if($total===false||$free===false||$total<=0)continue;$used=max(0,$total-$free);$rows[]=['mount'=>$mount['mount'],'type'=>$mount['type'],'total_bytes'=>(int)$total,'used_bytes'=>(int)$used,'available_bytes'=>(int)$free,'used_percent'=>round($used*100/$total,2),'inodes_used_percent'=>$inodes[$mount['mount']]??null];}
         }
