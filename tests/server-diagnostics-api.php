@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/panel/src/vendor/autoload.php';
 use XcVm\Domain\Server\ServerRepository;
+use XcVm\Domain\Server\ServerService;
 
 // Exercise the actual repository and permission gate. Only the existing SQL
 // connection is replaced; the MAIN-only library reader uses a real private DB.
@@ -36,7 +37,7 @@ try{
     $rPermissions=['is_admin'=>1,'advanced'=>['edit_server']];
     diagnosticsApiReject(fn()=>ServerRepository::diagnosticsSnapshot(0),'SERVER_DIAGNOSTICS_SERVER','An invalid server identity cannot fall back to another node');
     diagnosticsApiCheck($db->calls===0,'Invalid identities are rejected before the single fresh server query');
-    $snapshot=ServerRepository::diagnosticsSnapshot(1);$public=$snapshot['watchdog']['diagnostics'];
+    $snapshot=ServerService::diagnosticsSnapshot(1);$public=$snapshot['watchdog']['diagnostics'];
     diagnosticsApiCheck($db->calls===1&&$db->queries[0][1]===[1]&&$snapshot['diagnostics_meta']['server_id']===1&&$snapshot['diagnostics_meta']['online']===true,'A server-authorized administrator gets one fresh query for the requested node');
     diagnosticsApiCheck($snapshot['diagnostics_meta']['server_epoch']>=time()-2&&$snapshot['diagnostics_meta']['last_check_ago']>=time()-2,'Sample and server timestamps let the GUI detect stale metrics without its own SSH probes');
     diagnosticsApiCheck(count($public['cpu']['cores'])===512&&count($public['processes'])===10,'Large per-core and process arrays are bounded before crossing the GUI bridge');

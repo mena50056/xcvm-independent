@@ -13,6 +13,7 @@ use XcVm\Domain\Cluster\RollingUpdate;
 use XcVm\Domain\Security\BlocklistService;
 use XcVm\Domain\Server\InstallCredentials;
 use XcVm\Domain\Server\ServerRepository;
+use XcVm\Domain\Server\ServerService;
 use XcVm\Domain\Stream\ConnectionTracker;
 use XcVm\Streaming\Health\ProcessChecker;
 
@@ -399,7 +400,7 @@ class ServerAjaxController extends BaseAjaxController {
 		$rStats['total_running_streams'] = $db->get_row()['count'];
 		$db->query('SELECT COUNT(*) AS `count` FROM `streams_servers` LEFT JOIN `streams` ON `streams`.`id` = `streams_servers`.`stream_id` WHERE `server_id` = ? AND `type` = 1 AND ((`streams_servers`.`monitor_pid` IS NOT NULL AND `streams_servers`.`monitor_pid` > 0) AND (`streams_servers`.`pid` IS NULL OR `streams_servers`.`pid` <= 0) AND `streams_servers`.`stream_status` <> 0);', $rServer['id']);
 		$rStats['offline_streams'] = $db->get_row()['count'];
-		$diagnostics=ServerRepository::diagnosticsSnapshot((int)$rServer['id']);
+		$diagnostics=ServerService::diagnosticsSnapshot((int)$rServer['id']);
 		$rStats['watchdog']=$diagnostics['watchdog'];
 		$rStats['diagnostics_meta']=$diagnostics['diagnostics_meta'];
 		$rStats['library']=$diagnostics['library'];

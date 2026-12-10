@@ -26,6 +26,10 @@ use XcVm\Infrastructure\Database\DatabaseAware;
  */
 
 class ServerService {
+	/** Read-only MAIN diagnostics exported through the existing service bridge. */
+	public static function diagnosticsSnapshot(int $serverId): array {
+		return ServerRepository::diagnosticsSnapshot($serverId);
+	}
 	use DatabaseAware;
 
 	/**

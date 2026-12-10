@@ -15,7 +15,7 @@
   "panel/src/Cli/Commands/ServerInstallCommand.php": "e1d103918308cccdda024722157e95ee6fde59927ecc923d943d54686505c7ee",
   "panel/src/Core/Database/QueryHelper.php": "c338e54e227d211f8119f5b1128b8763e1d72e9526452916c00ae9c7d01c07df",
   "panel/src/Domain/Cluster/ClusterRoute.php": "b29ea88af232d9e2d866b9dfa536e5ebc5dd71ddeb3147847b723658db9dc56c",
-  "panel/src/Domain/Server/ServerService.php": "58ed8ee04348b5f3c9f89682733ce102af704f26eb79efc342c76a76d5f9967a",
+  "panel/src/Domain/Server/ServerService.php": "dce91f7961f46742a3694a409ab2ed8601cca4206a13893b5c303742966932ee",
   "panel/src/Domain/Stream/StreamProcess.php": "f7ea8647e94e0d7b6353dc5ec52ae83069684a98bd12e7a40187424850a2d793",
   "runtime/LocalCore.php": "bedff09a5687570e76e0cf629507776883a33621ed2d58edc5390b7010237545"
 }
