@@ -32,7 +32,7 @@
   "every360": "Cada 6 horas",
   "every1440": "Cada día",
   "manual": "Solo sincronización manual",
-  "scheduleHelp": "Después de la primera copia, las novedades y cambios se sincronizan según esta frecuencia.",
+  "scheduleHelp": "Opcional. Desactivada: solo sincronización manual. Si se activa, la programación comienza tras la primera copia; la sincronización manual sigue disponible.",
   "redirectHelp": "La redirección envía la reproducción a la fuente original. El reproductor puede ver su dirección y cada espectador consume una conexión de la cuenta de origen.",
   "connectCopy": "Analizar y revisar la biblioteca",
   "analyzeOnly": "Solo analizar",
@@ -386,5 +386,13 @@
   "additionParentExcluded": "Serie principal excluida",
   "additionParentExcludedHelp": "Este episodio no se puede incluir si su serie está excluida. Incluye primero la serie; después se aplicarán los ajustes y excepciones de los episodios.",
   "additionEmptySelection": "Selecciona al menos un elemento antes de aplicar el borrador.",
-  "phase_preflight": "Validando los ajustes antes de copiar…"
+  "phase_preflight": "Validando los ajustes antes de copiar…",
+  "syncEnable": "Activar la sincronización automática",
+  "scheduleAutomatic": "Automática · {interval}",
+  "scheduleManage": "Gestionar la programación de sincronización",
+  "scheduleSave": "Guardar programación",
+  "scheduleSaved": "Programación de sincronización guardada.",
+  "scheduleActiveHelp": "Desactive la sincronización automática para ejecutarla manualmente. Guardar aquí no inicia un análisis. Una tarea en curso finalizará; solo se modificarán las próximas ejecuciones automáticas.",
+  "itemsUpdated": "Añadidos o actualizados",
+  "itemsUnchanged": "Sin cambios · omitidos"
 }

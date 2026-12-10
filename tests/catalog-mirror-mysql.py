@@ -138,6 +138,18 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-mysql-') as directory:
             print(preflight.stdout + '\n' + preflight.stderr, flush=True)
             raise RuntimeError('CATALOG_MIRROR_REAL_PREFLIGHT_QA_FAILED')
         print(preflight.stdout, flush=True)
+        incremental_database = 'catalog_mirror_incremental_qa'
+        subprocess.run(client + ['-e', 'CREATE DATABASE `' + incremental_database + '` CHARACTER SET utf8mb4'],
+                       check=True, capture_output=True)
+        with (ROOT / 'panel/src/bin/install/database.sql').open('rb') as schema:
+            subprocess.run(client + [incremental_database], stdin=schema, check=True, capture_output=True, timeout=30)
+        incremental = subprocess.run(['php', str(ROOT / 'tests/catalog-mirror-incremental.php')],
+                                    env=dict(env, HORUS_CATALOG_TEST_DATABASE=incremental_database),
+                                    text=True, capture_output=True, timeout=180)
+        if incremental.returncode:
+            print(incremental.stdout + '\n' + incremental.stderr, flush=True)
+            raise RuntimeError('CATALOG_MIRROR_REAL_INCREMENTAL_QA_FAILED')
+        print(incremental.stdout, flush=True)
         size = sum(path.stat().st_size for path in data.rglob('*') if path.is_file())
         print(json.dumps({'accepted': True, 'private_socket_only': True, 'production_touched': False,
                           'legacy_schema': True, 'bulk_records': 10000 if args.bulk else 0,

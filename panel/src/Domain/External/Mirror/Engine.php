@@ -27,7 +27,7 @@ final class Engine {
                     foreach(ImportOptions::KINDS as $kind)$counts['included_'.$kind]=$selection['kinds'][$kind]['included'];
                     $this->store->change($job['id'],['counts'=>$counts]);$job=$this->store->rawJob($job['id']);
                 }
-                if((int)$counts['included']===0){$counts['copied']=0;$this->store->change($job['id'],['done'=>(int)$job['total']]);$this->store->finish($job,$counts);return $this->store->publicJob($this->store->rawJob($job['id']));}
+                if((int)$counts['included']===0){$counts['copied']=0;if(!empty($counts['_incremental'])){$this->store->change($job['id'],['phase'=>'final_cache','counts'=>$counts,'done'=>0,'total'=>0]);$job=$this->store->rawJob($job['id']);$this->incrementalCache($job,$source,$deadline,$maxItems);}else{$this->store->change($job['id'],['done'=>(int)$job['total']]);$this->store->finish($job,$counts);}return $this->store->publicJob($this->store->rawJob($job['id']));}
                 if(!$this->store->prepareCategoryReview($job['id'],$this->pdo))return $this->store->publicJob($this->store->rawJob($job['id']));
                 $job=$this->store->rawJob($job['id']);
                 if($job['phase']!=='preflight'&&empty($counts['_preflight_complete'])){
@@ -76,7 +76,7 @@ final class Engine {
             $this->store->db->beginTransaction();try{foreach($episodes as $episode)$this->store->record($job['snapshot'],$episode);$index++;$cursor['series_index']=$index;$this->store->change($job['id'],['cursor'=>$cursor,'done'=>6+$index,'total'=>7+$totalSeries]);$this->store->db->commit();}catch(\Throwable $error){if($this->store->db->inTransaction())$this->store->db->rollBack();throw $error;}
         }
         if($index<$totalSeries)return;
-        $this->completeCategories($job['snapshot'],$types,$filter);$counts=$this->counts($job['snapshot']);$this->store->planReady($job,$counts);
+        $this->completeCategories($job['snapshot'],$types,$filter);$counts=$this->counts($job['snapshot']);if(!empty((json_decode($job['counts'],true)?:[])['_incremental']))$counts['_incremental']=1;$this->store->planReady($job,$counts);
         if($job['operation']!=='preview')$this->store->change($job['id'],['phase'=>'review_categories','cursor'=>[],'done'=>0,'total'=>array_sum($counts)]);
     }
     private function completeCategories(string $snapshot,array $types,array $filter): void {
@@ -130,46 +130,83 @@ final class Engine {
     }
     private function content(array $job,array $source,Client $client,float $deadline,int $maxItems): void {
         $cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);
-        $writer=new Importer($this->pdo,$source['uuid']);$processed=0;$ids=[];$options=Store::options($job);$rules=$options['name_rules'];$filter=$options['category_filter'];
+        $incremental=!empty((json_decode($job['counts'],true)?:[])['_incremental']);$writer=new Importer($this->pdo,$source['uuid'],$incremental?$job['id']:null);$processed=0;$mutations=0;$scanBudget=$incremental?min(2000,max(1,$maxItems)*10):$maxItems;$ids=[];$options=Store::options($job);$rules=$options['name_rules'];$filter=$options['category_filter'];
         $counts=json_decode($job['counts'],true)?:$this->counts($job['snapshot']);if(($kindIndex===0&&$offset===0)||!isset($counts['included'])){if(!isset($counts['included']))$counts=array_replace($counts,$this->selectionCounts($job,$cursor));$total=0;foreach(['live','movie','series','episode','categories'] as $countKind)$total+=(int)($counts[$countKind]??0);$this->store->change($job['id'],['counts'=>$counts,'total'=>$total]);}
-        while($kindIndex<count(self::CONTENT)&&$processed<$maxItems&&microtime(true)<$deadline){
-            $kind=self::CONTENT[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(100,$maxItems-$processed));
+        while($kindIndex<count(self::CONTENT)&&$processed<$scanBudget&&$mutations<$maxItems&&microtime(true)<$deadline){
+            $kind=self::CONTENT[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(100,$scanBudget-$processed));
             if(!$rows){$kindIndex++;$offset=0;continue;}
-            foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;$content=in_array($kind,ImportOptions::KINDS,true);$addition=$content?$this->store->additionOptions($job,$kind,$item['id']):[];
+            foreach($rows as $item){if($processed>0&&(microtime(true)>=$deadline||$mutations>=$maxItems))break;$content=in_array($kind,ImportOptions::KINDS,true);$addition=$content?$this->store->additionOptions($job,$kind,$item['id']):[];
                 $copy=$content?self::included($addition):$this->store->additionCategoryRequired($job,$item,$this->pdo);
-                if($copy){$item=$this->store->approvedItem($job['id'],$item);$id=$writer->upsert($item,$client,$rules,$filter,$addition);if($content)$counts['copied']++;if(in_array($kind,['live','movie','episode'],true))$ids[]=$id;}
-                $offset++;$processed++;$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed,'counts'=>$counts]);}
+                if($copy){$item=$this->store->approvedItem($job['id'],$item);$id=$writer->upsert($item,$client,$rules,$filter,$addition);if($content)$counts['copied']++;if($incremental){if($writer->changed()){$mutations++;if($content)$counts['updated']=(int)($counts['updated']??0)+1;}elseif($content)$counts['unchanged']=(int)($counts['unchanged']??0)+1;}elseif(in_array($kind,['live','movie','episode'],true))$ids[]=$id;}
+                $offset++;$processed++;}
+            // The SQL outbox commits with each target. A crash before this
+            // checkpoint safely replays the row without losing invalidation.
+            $this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed,'counts'=>$counts]);
         }
         if($ids&&$this->notify)($this->notify)($ids,null);
         if($kindIndex<count(self::CONTENT)){$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset]]);return;}
-        foreach(['live','movie','series'] as $kind)foreach($this->store->records($job['snapshot'],'category_'.$kind,0,200000) as $category)if($this->store->additionCategoryRequired($job,$category,$this->pdo))$writer->parent($category);
-        $lists=[];$preserve=[];foreach(['live','movie','series'] as $kind){$lists[$kind]=[];$preserve[$kind]=[];$offset=0;do{$rows=$this->store->records($job['snapshot'],$kind,$offset,1000);foreach($rows as $item){$included=self::included($this->store->additionOptions($job,$kind,$item['id']));$mapping=$writer->mapping($kind,$item['id']);if(!$included){if($mapping)$preserve[$kind][]=(int)$mapping['target_id'];continue;}if(!$mapping)throw new \RuntimeException('MIRROR_MAPPING_MISSING');if($writer->usesSourceBouquet($item))$lists[$kind][]=(int)$mapping['target_id'];}$offset+=count($rows);}while(count($rows)===1000);}
-        $bouquet=$writer->bouquet($source['name'],$lists,$options['content_types'],$filter,$preserve);
+        // Legacy jobs need the bounded tail as well, but retain their complete
+        // cache passes because their earlier writes have no transactional outbox.
+        $this->finalizeContent($job,$source,$writer,$deadline,$maxItems,$counts);
+    }
+    /** Persist the last routing scan too, so a large source cannot starve at its tail. */
+    private function finalizeContent(array $job,array $source,Importer $writer,float $deadline,int $maxItems,array $counts): void {
+        $cursor=json_decode($this->store->rawJob($job['id'])['cursor'],true)?:[];$final=$cursor['finalize']??['stage'=>'parents','kind'=>0,'offset'=>0];$kinds=['live','movie','series'];$budget=min(2000,max(1,$maxItems)*10);$processed=0;
+        while((int)$final['kind']<3&&$processed<$budget&&microtime(true)<$deadline){
+            $kind=$kinds[(int)$final['kind']];$parent=$final['stage']==='parents';$rows=$this->store->records($job['snapshot'],$parent?'category_'.$kind:$kind,(int)$final['offset'],min(1000,$budget-$processed));
+            if(!$rows){$final['kind']++;$final['offset']=0;if((int)$final['kind']===3&&$parent)$final=['stage'=>'members','kind'=>0,'offset'=>0];continue;}
+            if($parent){foreach($rows as $category)if($this->store->additionCategoryRequired($job,$category,$this->pdo))$writer->parent($category);}
+            else{$targets=$writer->bouquetTargets($kind,array_column($rows,'id'));$members=[];foreach($rows as $item){$included=self::included($this->store->additionOptions($job,$kind,$item['id']));$mapped=$targets[$item['id']]??null;if($included&&!$mapped)throw new \RuntimeException('MIRROR_MAPPING_MISSING');if($mapped&&(!$included||$mapped['source_bouquet']))$members[]=['id'=>$item['id'],'position'=>$item['position'],'target_id'=>$mapped['target_id'],'preserve'=>!$included];}$this->store->publicationMembers($job['id'],$kind,$members,array_column($rows,'id'));}
+            $final['offset']+=count($rows);$processed+=count($rows);$cursor=['kind'=>count(self::CONTENT),'offset'=>0,'finalize'=>$final];$this->store->change($job['id'],['cursor'=>$cursor]);
+        }
+        if((int)$final['kind']<3||microtime(true)>=$deadline){$this->store->change($job['id'],['cursor'=>['kind'=>count(self::CONTENT),'offset'=>0,'finalize'=>$final]]);return;}
+        [$lists,$preserve]=$this->store->publicationLists($job['id']);$options=Store::options($job);$bouquet=$writer->bouquet($source['name'],$lists,$options['content_types'],$options['category_filter'],$preserve);
         $counts['bouquet_id']=$bouquet;$this->store->change($job['id'],['phase'=>'catalog_cache','cursor'=>[],'done'=>0,'total'=>$counts['live']+$counts['movie']+$counts['series']+$counts['episode'],'counts'=>$counts]);
     }
     private function artwork(array $job,array $source,float $deadline,int $maxItems): void {
-        $writer=new Importer($this->pdo,$source['uuid']);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$kinds=['series','movie','episode'];$artwork=$this->artworks?($this->artworks)():new TmdbArtwork();$counts=json_decode($job['counts'],true)?:[];$rules=Store::options($job)['name_rules'];
-        $changed=[];$changedSeries=[];$missingKey=false;$attempts=0;$attemptBudget=false;$scanBudget=min(200,max(1,$maxItems)*10);
+        $counts=json_decode($job['counts'],true)?:[];$incremental=!empty($counts['_incremental']);$writer=new Importer($this->pdo,$source['uuid'],$incremental?$job['id']:null);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$kinds=['series','movie','episode'];$artwork=$this->artworks?($this->artworks)():new TmdbArtwork();$rules=Store::options($job)['name_rules'];
+        $changed=[];$changedSeries=[];$missingKey=false;$attempts=0;$attemptBudget=false;$scanBudget=$incremental?min(2000,max(1,$maxItems)*100):min(200,max(1,$maxItems)*10);
         while($kindIndex<3&&$processed<$scanBudget&&microtime(true)<$deadline){
             $kind=$kinds[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(50,$scanBudget-$processed));if(!$rows){$kindIndex++;$offset=0;continue;}
             foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;
                 $addition=$this->store->additionOptions($job,$kind,$item['id']);
                 if(self::included($addition)&&$writer->needsArtwork($item)){if($attempts>=$maxItems){$attemptBudget=true;break;}$attempts++;$matching=$writer->matchingItem($item,$addition);$context=[];if($kind==='episode'){$parent=$this->store->recordById($job['snapshot'],'series',$item['parent']);$parentAddition=$this->store->additionOptions($job,'series',$item['parent']);$parent=$writer->matchingItem($parent,$parentAddition);$context=['parent'=>$parent,'tmdb_id'=>array_key_exists('tmdb_id',$addition['profile']??[])?($matching['tmdb_id']??null):$writer->seriesTmdb($item['parent']),'season'=>$item['season'],'episode'=>$item['episode']];}$art=$artwork->resolve($kind,$matching,$context);if(($art['state']??null)==='missing_key'){$missingKey=true;break;} $writer->artwork($item,$art,$rules,$addition);$mapping=$writer->mapping($kind,$item['id']);if($kind==='series')$changedSeries[]=(int)$mapping['target_id'];else $changed[]=(int)$mapping['target_id'];$state=($art['state']??null)==='matched'?'matched':'pending';$counts['artwork_'.$state]=(int)($counts['artwork_'.$state]??0)+1;}
-                $offset++;$processed++;$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed,'counts'=>$counts]);
+                $offset++;$processed++;
             }
+            $this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed,'counts'=>$counts]);
             if($missingKey||$attemptBudget)break;
         }
-        if(($changed||$changedSeries)&&$this->notify)($this->notify)($changed,null,$changedSeries);
+        if(!$incremental&&($changed||$changedSeries)&&$this->notify)($this->notify)($changed,null,$changedSeries);
         if($missingKey){$eligible=isset($counts['included'])?(int)$counts['included_movie']+(int)$counts['included_series']+(int)$counts['included_episode']:(int)$job['total'];$counts['artwork_pending']=max((int)($counts['artwork_pending']??0),$eligible-(int)($counts['artwork_matched']??0));$kindIndex=3;}
         if($kindIndex<3){$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset]]);return;}
         $this->store->change($job['id'],['phase'=>'final_cache','cursor'=>[],'counts'=>$counts,'done'=>0,'total'=>$counts['live']+$counts['movie']+$counts['series']+$counts['episode']]);
     }
     private function cache(array $job,array $source,float $deadline,int $maxItems): void {
+        if(!empty((json_decode($job['counts'],true)?:[])['_incremental'])){$this->incrementalCache($job,$source,$deadline,$maxItems);return;}
         $writer=new Importer($this->pdo,$source['uuid']);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$counts=json_decode($job['counts'],true)?:[];$kinds=['live','movie','episode','series'];$processed=0;
         if(empty($cursor['maps'])){if($this->notify)($this->notify)([],(int)$counts['bouquet_id']);$cursor['maps']=true;$this->store->change($job['id'],['cursor'=>$cursor]);}
         while($kindIndex<4&&$processed<$maxItems&&microtime(true)<$deadline){$kind=$kinds[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(100,$maxItems-$processed));if(!$rows){$kindIndex++;$offset=0;continue;}$ids=[];foreach($rows as $item){if(!self::included($this->store->additionOptions($job,$kind,$item['id'])))continue;$mapping=$writer->mapping($kind,$item['id']);if(!$mapping)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$ids[]=(int)$mapping['target_id'];}
             if($ids&&$this->notify)($this->notify)($kind==='series'?[]:$ids,null,$kind==='series'?$ids:[]);$offset+=count($rows);$processed+=count($rows);$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset,'maps'=>true],'done'=>(int)$job['done']+$processed]);}
         if($kindIndex<4){$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset,'maps'=>true]]);return;}
-        if($job['phase']==='catalog_cache')$this->store->change($job['id'],['phase'=>'artwork','cursor'=>[],'done'=>0,'total'=>$counts['movie']+$counts['series']+$counts['episode']]);else $this->store->finish($job,$counts);
+        if($job['phase']==='catalog_cache')$this->store->change($job['id'],['phase'=>'artwork','cursor'=>[],'done'=>0,'total'=>$counts['movie']+$counts['series']+$counts['episode']]);else {$this->store->change($job['id'],['done'=>(int)$job['total']]);$this->store->finish($job,$counts);}
+    }
+    /** At-least-once publication of changed targets only; no full catalogue passes. */
+    private function incrementalCache(array $job,array $source,float $deadline,int $maxItems): void {
+        $writer=new Importer($this->pdo,$source['uuid'],$job['id']);$counts=json_decode($job['counts'],true)?:[];$processed=0;
+        // A prior publication may have failed after its target committed. The
+        // single source worker carries those intents into this retry, including
+        // jobs pruned from private history, without changing another source.
+        $writer->recoverChanges();
+        while($processed<$maxItems&&microtime(true)<$deadline){
+            $rows=$writer->pendingChanges(min(100,$maxItems-$processed));if(!$rows)break;$ids=[];$series=[];$catalog=false;
+            foreach($rows as $row){if($row['kind']==='catalog')$catalog=true;elseif($row['kind']==='series')$series[]=(int)$row['target_id'];elseif($row['kind']==='stream')$ids[]=(int)$row['target_id'];else throw new \RuntimeException('MIRROR_ADDITION_STATE_SCHEMA');}
+            // Membership maps must be published before stream entries use them.
+            $bouquet=(int)($counts['bouquet_id']??0);if($catalog&&$bouquet===0)$bouquet=(int)($writer->mapping('bouquet','1')['target_id']??0);
+            if($this->notify)($this->notify)($ids,$catalog?$bouquet:null,$series);
+            $writer->ackChanges($rows);$processed+=count($rows);
+            $this->store->change($job['id'],['done'=>(int)$job['done']+$processed]);
+        }
+        if($writer->pendingChanges(1))return;
+        if($job['phase']==='catalog_cache')$this->store->change($job['id'],['phase'=>'artwork','cursor'=>[],'done'=>0,'total'=>$counts['movie']+$counts['series']+$counts['episode']]);else {$this->store->change($job['id'],['done'=>(int)$job['total']]);$this->store->finish($job,$counts);}
     }
 }

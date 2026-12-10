@@ -10,6 +10,7 @@ final class CatalogMirror {
  public static function preview(int $id):array{return ['operation'=>'preview','source_id'=>$id,'id'=>str_repeat('a',32)];}
  public static function start(int $id,string $token):array{return ['operation'=>'import','source_id'=>$id,'token_received'=>$token==='review-token'];}
  public static function sync(int $id):array{return ['operation'=>'sync','source_id'=>$id];}
+ public static function schedule(int $id,int $minutes):array{if(!in_array($minutes,[0,15,60,360,1440],true))throw new \RuntimeException('MIRROR_SOURCE_INTERVAL');return ['id'=>$id,'refresh_minutes'=>$minutes,'job'=>['id'=>'UNCHANGED_JOB']];}
  public static function job(string $id):array{return ['id'=>$id,'state'=>'running'];}
  public static function categoryReview(string $id,int $offset=0,int $limit=10):array{return ['job_id'=>$id,'token'=>'category-token','offset'=>$offset,'limit'=>$limit,'pending'=>1,'total'=>1,'items'=>[['kind'=>'live','id'=>'0','source_name'=>'Source category','name'=>'Source category','status'=>'pending','position'=>1]]];}
  public static function approveCategories(string $id,array $decisions=[],bool $all=false,string $token=''):array{return ['id'=>$id,'state'=>'queued','received_decisions'=>$decisions,'received_all'=>$all,'valid_token'=>$token==='category-token'];}
@@ -62,6 +63,16 @@ with tempfile.TemporaryDirectory(prefix='catalog-mirror-http-') as directory:
             for operation,data,expected in [('overview',{},'sources'),('save',{'name':'Library <literal>','password':'SECRET_INPUT_SENTINEL'},'has_password'),('preview',{'id':7},'operation'),('start',{'id':7,'token':'review-token'},'token_received'),('sync',{'id':7},'operation'),('status',{'id':'a'*32},'state')]:
                 status,result=call(operation,data);assert status==200 and result['result'] is True and expected in result['data']
             print('PASS Every UI operation reaches the intended facade and secrets never enter a response')
+            for minutes in [0,15,60,360,1440]:
+                status,result=call('schedule',{'id':7,'refresh_minutes':minutes})
+                assert status==200 and result['data']=={'id':7,'refresh_minutes':minutes,'job':{'id':'UNCHANGED_JOB'}}
+            for invalid in [None,True,15.5,'360',-1,1,1441]:
+                status,result=call('schedule',{'id':7,'refresh_minutes':invalid})
+                assert status in [400,409] and result['result'] is False,(invalid,status,result)
+            for kwargs,status,code in [({'role':'reseller'},403,'MIRROR_FORBIDDEN'),({'csrf':'bad'},403,'MIRROR_CSRF'),({'method':'GET'},405,'MIRROR_POST_REQUIRED')]:
+                actual,result=call('schedule',{'id':7,'refresh_minutes':0},**kwargs)
+                assert actual==status and result=={'result':False,'error':code}
+            print('PASS Optional scheduling preserves active-job response, fixed intervals and admin/POST/CSRF boundaries')
             job='a'*32
             decision={'kind':'live','id':'0','name':'Approved <literal> name'}
             status,result=call('review_categories',{'id':job,'offset':0,'limit':10})

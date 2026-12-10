@@ -6,8 +6,13 @@ const assetRoot = new URL('../../src/Public/assets/admin/xcvm/', import.meta.url
 const source = fs.readFileSync(new URL('catalog-mirror.js', assetRoot), 'utf8');
 const context = {window: {}, document: {addEventListener() {}}, TextEncoder};
 vm.runInNewContext(source, context);
-const {ActionGate, counts, active, progress, planFor, awaitingReview, CategoryReview, reviewKey, normalizeNameRules, contentTypes, categoryFilter, hasEffectiveContent} = context.window.CatalogMirrorUI;
+const {ActionGate, counts, active, progress, planFor, awaitingReview, CategoryReview, reviewKey, normalizeNameRules, contentTypes, categoryFilter, hasEffectiveContent, syncSchedule} = context.window.CatalogMirrorUI;
 const plain = value => JSON.parse(JSON.stringify(value));
+
+assert.deepEqual(plain(syncSchedule()), {automatic: false, minutes: 60}, 'New sources require an explicit opt-in to scheduled synchronization');
+assert.deepEqual(plain(syncSchedule(0)), {automatic: false, minutes: 60}, 'A saved manual source remains manual when edited');
+for (const minutes of [15, 60, 360, 1440]) assert.deepEqual(plain(syncSchedule(minutes)), {automatic: true, minutes}, 'Editing preserves each supported automatic interval');
+assert.equal(syncSchedule(30).automatic, false, 'An unsupported interval never silently enables automatic synchronization');
 
 assert.deepEqual(plain(normalizeNameRules()), [], 'A new source starts without any replacement preset');
 const literalRules = [{find: '[SOURCE]  ', replace: '', scope: 'all'}, {find: 'École', replace: '$1\\literal', scope: 'movie'}, {find: 'أخبار', replace: 'عربية', scope: 'live'}];

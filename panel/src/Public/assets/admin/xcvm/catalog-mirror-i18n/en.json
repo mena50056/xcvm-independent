@@ -32,7 +32,7 @@
   "every360": "Every 6 hours",
   "every1440": "Every day",
   "manual": "Manual synchronization only",
-  "scheduleHelp": "After the first copy, new items and source changes are synchronized on this schedule.",
+  "scheduleHelp": "Optional. Off means manual synchronization only. When enabled, the schedule starts after the first copy; manual synchronization remains available.",
   "redirectHelp": "Redirect sends playback to the original source. The player can see that source address, and each viewer uses a connection on the source account.",
   "connectCopy": "Discover and review library",
   "analyzeOnly": "Analyze only",
@@ -386,5 +386,13 @@
   "additionParentExcluded": "Parent series excluded",
   "additionParentExcludedHelp": "This episode cannot be included while its parent series is excluded. Include the series first; its episode defaults and individual exceptions will then apply.",
   "additionEmptySelection": "Select at least one content item before applying the draft.",
-  "phase_preflight": "Validating addition settings before copying…"
+  "phase_preflight": "Validating addition settings before copying…",
+  "syncEnable": "Enable automatic synchronization",
+  "scheduleAutomatic": "Automatic · {interval}",
+  "scheduleManage": "Manage synchronization schedule",
+  "scheduleSave": "Save schedule",
+  "scheduleSaved": "Synchronization schedule saved.",
+  "scheduleActiveHelp": "Turn automatic synchronization off to run it manually. Saving here does not start a scan. A task already in progress will finish; only future automatic runs are affected.",
+  "itemsUpdated": "Added or updated",
+  "itemsUnchanged": "Unchanged · skipped"
 }

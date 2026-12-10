@@ -55,6 +55,33 @@ are checked before the worker creates content. The importer checks final existin
 delivery and assignments again within its transaction. An invalid later item
 cannot bypass whole-job preflight by appearing on another review page.
 
+## Optional synchronization and incremental publication
+
+New connections default to manual synchronization. An administrator can opt in
+to 15-minute, hourly, six-hour or daily runs, or turn automatic runs off without
+changing the source credentials, reviewed snapshot or in-flight job. The
+independent schedule action never triggers a preview. Turning it off affects
+future automatic runs; an already queued or running import continues. Manual
+synchronization remains available. Existing schedules are preserved when editing
+a connection unless the administrator explicitly changes them.
+
+The provider API still supplies complete catalogue indexes and series details;
+it does not offer a reliable changed-items feed. Newly queued imports and syncs
+compare normalized metadata, source order, routing, effective settings and watch
+URLs against the owned target. Unchanged items avoid business and ownership
+writes, producer notifications and per-item cache publication. Successful TMDB
+matches are reused; unresolved artwork retains its retry backoff. Manual target
+edits, one-time application of existing-item settings, deleted targets and changed
+episode relationships retain their normal handling.
+
+Changed stream/series IDs and catalogue invalidations are recorded in an InnoDB
+outbox in the same transaction as their target writes. Cache publication drains
+only these intents, publishing membership maps before stream entries, and
+acknowledges them after success. A later job recovers unfinished publications for
+the same source without touching another source. Unchanged repeated imports do
+not rebuild the whole library twice. Jobs already in progress at deployment keep
+their original full-cache path so a partial legacy run cannot lose invalidations.
+
 ## Secrets and recovery
 
 Credentials in local source options are encrypted with the MAIN source-state key

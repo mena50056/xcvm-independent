@@ -8,6 +8,24 @@ final class Importer {
     private array $textLimits=[];
     private const TABLES=['bouquets','streams_categories','streams','streams_series','streams_episodes'];
     private array $collations=[];
+    private bool $changed=false;
+    private bool $catalogChanged=false;
+    private array $changedSeries=[];
+    private array $localRead=[];
+    private array $validatedProfiles=[];
+    public function changed(): bool {return $this->changed;}
+    public function catalogChanged(): bool {return $this->catalogChanged;}
+    public function changedSeriesIds(): array {return array_values(array_keys($this->changedSeries));}
+    private function resetChanges(): void {$this->changed=$this->catalogChanged=false;$this->changedSeries=[];}
+    private static function different(array $values,array $current): bool {foreach($values as $key=>$value)if(!array_key_exists($key,$current)||!hash_equals(self::digest($value),self::digest($current[$key])))return true;return false;}
+    private function journal(string $kind,int $id): void {if($this->job===null)return;if(!$this->pdo->inTransaction())throw new \RuntimeException('MIRROR_CHANGE_TRANSACTION');$q=$this->pdo->prepare('INSERT IGNORE INTO catalog_mirror_changes(source_uuid,job_id,kind,target_id) VALUES(?,?,?,?)');$q->execute([$this->source,$this->job,$kind,$id]);}
+    private function catalog(): void {$this->changed=$this->catalogChanged=true;$this->journal('catalog',0);}
+    private function seriesChanged(int $id): void {if($id>0){$this->changedSeries[$id]=true;$this->journal('series',$id);}}
+    private function membersChanged(string $kind,array $old,array $next): void {$ids=array_values(array_unique([...array_diff($old,$next),...array_diff($next,$old)]));foreach($ids as $id){if($kind==='series')$this->seriesChanged((int)$id);else $this->journal('stream',(int)$id);}if($kind==='series')foreach(array_chunk($ids,500) as $chunk){$q=$this->pdo->prepare('SELECT stream_id FROM streams_episodes WHERE series_id IN ('.implode(',',array_fill(0,count($chunk),'?')).') AND stream_id IS NOT NULL');$q->execute($chunk);foreach($q->fetchAll(\PDO::FETCH_COLUMN) as $id)$this->journal('stream',(int)$id);}}
+    public function pendingChanges(int $limit=200): array {if($this->job===null)return [];$q=$this->pdo->prepare('SELECT kind,target_id FROM catalog_mirror_changes WHERE source_uuid=? AND job_id=? ORDER BY kind,target_id LIMIT '.max(1,min(1000,$limit)));$q->execute([$this->source,$this->job]);return array_map(static fn($row)=>['kind'=>$row['kind'],'target_id'=>(int)$row['target_id']],$q->fetchAll(\PDO::FETCH_ASSOC));}
+    /** The worker holds its global lock before adopting a failed job's work. */
+    public function recoverChanges(): void {if($this->job===null)return;$this->pdo->beginTransaction();try{$q=$this->pdo->prepare('INSERT IGNORE INTO catalog_mirror_changes(source_uuid,job_id,kind,target_id) SELECT source_uuid,?,kind,target_id FROM catalog_mirror_changes WHERE source_uuid=? AND job_id<>?');$q->execute([$this->job,$this->source,$this->job]);$q=$this->pdo->prepare('DELETE FROM catalog_mirror_changes WHERE source_uuid=? AND job_id<>?');$q->execute([$this->source,$this->job]);$this->pdo->commit();}catch(\Throwable $error){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $error;}}
+    public function ackChanges(array $rows): void {if($this->job===null||!$rows)return;$q=$this->pdo->prepare('DELETE FROM catalog_mirror_changes WHERE source_uuid=? AND job_id=? AND kind=? AND target_id=?');foreach($rows as $row){if(!is_array($row)||!in_array($row['kind']??null,['catalog','stream','series'],true)||!is_int($row['target_id']??null)||$row['target_id']<0)throw new \RuntimeException('MIRROR_CHANGE_STATE');$q->execute([$this->source,$this->job,$row['kind'],$row['target_id']]);}}
     public static function categoryMetadata(\PDO $pdo,string $source): array {
         if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql'||!preg_match('/^[a-f0-9]{32}$/D',$source))throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');
         $exists=$pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='catalog_mirror_items'")->fetchColumn();if(!(int)$exists)return [];
@@ -28,8 +46,9 @@ final class Importer {
             $names[$key]=$name;
         }return $names;
     }
-    public function __construct(private \PDO $pdo,private string $source) {
+    public function __construct(private \PDO $pdo,private string $source,private ?string $job=null) {
         if(!preg_match('/^[a-f0-9]{32}$/D',$source)||$pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql')throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');
+        if($job!==null&&!preg_match('/^[a-f0-9]{32}$/D',$job))throw new \RuntimeException('MIRROR_JOB_NOT_FOUND');
         $pdo->setAttribute(\PDO::ATTR_ERRMODE,\PDO::ERRMODE_EXCEPTION);
         $pdo->exec('CREATE TABLE IF NOT EXISTS catalog_mirror_items (source_uuid CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,kind VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,external_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,target_table VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,target_id INT NOT NULL,relation_id INT NULL,position INT NOT NULL DEFAULT 0,content_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,artwork_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT "",artwork_state VARCHAR(32) NOT NULL DEFAULT "pending",artwork_at BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(source_uuid,kind,external_id),UNIQUE KEY owned_target(target_table,target_id)) ENGINE=InnoDB');
         $q=$pdo->prepare('SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('.implode(',',array_fill(0,count(self::TABLES)+1,'?')).')');$q->execute([...self::TABLES,'catalog_mirror_items']);$engines=$q->fetchAll(\PDO::FETCH_KEY_PAIR);if(count($engines)!==6||array_filter($engines,static fn($e)=>strtolower($e)!=='innodb'))throw new \RuntimeException('MIRROR_TRANSACTION_REQUIRED');
@@ -37,16 +56,18 @@ final class Importer {
         $pdo->exec('CREATE TABLE IF NOT EXISTS catalog_mirror_local_state (source_uuid CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,kind VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,external_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,target_id INT NOT NULL,state_json MEDIUMTEXT NOT NULL,config_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT "",PRIMARY KEY(source_uuid,kind,external_id)) ENGINE=InnoDB');
         $engine=$pdo->query("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='catalog_mirror_local_state'")->fetchColumn();
         $columns=$pdo->query('SHOW COLUMNS FROM catalog_mirror_local_state')->fetchAll(\PDO::FETCH_COLUMN);$expected=['source_uuid','kind','external_id','target_id','state_json','config_hash'];sort($columns);sort($expected);if(strtolower((string)$engine)!=='innodb'||$columns!==$expected)throw new \RuntimeException('MIRROR_ADDITION_STATE_SCHEMA');
+        if($job!==null){$pdo->exec('CREATE TABLE IF NOT EXISTS catalog_mirror_changes (source_uuid CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,kind VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,target_id INT NOT NULL,PRIMARY KEY(source_uuid,job_id,kind,target_id)) ENGINE=InnoDB');$engine=$pdo->query("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='catalog_mirror_changes'")->fetchColumn();$columns=$pdo->query('SHOW COLUMNS FROM catalog_mirror_changes')->fetchAll(\PDO::FETCH_COLUMN);$expected=['source_uuid','job_id','kind','target_id'];sort($columns);sort($expected);if(strtolower((string)$engine)!=='innodb'||$columns!==$expected)throw new \RuntimeException('MIRROR_CHANGE_SCHEMA');}
         foreach(self::TABLES as $table)foreach($pdo->query('SHOW FULL COLUMNS FROM `'.$table.'`')->fetchAll(\PDO::FETCH_ASSOC) as $column){$this->collations[$table][$column['Field']]=$column['Collation'];if(preg_match('/^(?:var)?char\(([0-9]+)\)/i',$column['Type'],$limit))$this->textLimits[$table][$column['Field']]=(int)$limit[1];}
     }
     public function mapping(string $kind,string $id): ?array {$q=$this->pdo->prepare('SELECT * FROM catalog_mirror_items WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([$this->source,$kind,$id]);return $q->fetch(\PDO::FETCH_ASSOC)?:null;}
     private function lookup(string $kind,string $id): int {$map=$this->mapping($kind,$id);if(!$map)throw new \RuntimeException('MIRROR_PARENT_MISSING');return (int)$map['target_id'];}
-    private function write(string $table,array $values,?int $id=null): int {
+    private function write(string $table,array $values,?int $id=null,?array $current=null): int {
         if(!in_array($table,self::TABLES,true))throw new \RuntimeException('MIRROR_TARGET_TABLE');
         foreach($values as $key=>$value){if(!preg_match('/^[a-z_]+$/D',$key))throw new \RuntimeException('MIRROR_TARGET_COLUMN');$this->text($table,$key,$value);}
-        if($id!==null){$q=$this->pdo->prepare('SELECT 1 FROM `'.$table.'` WHERE id=?');$q->execute([$id]);if(!$q->fetchColumn())$id=null;}
-        if($id===null){$q=$this->pdo->prepare('INSERT INTO `'.$table.'` (`'.implode('`,`',array_keys($values)).'`) VALUES('.implode(',',array_fill(0,count($values),'?')).')');$q->execute(array_values($values));return (int)$this->pdo->lastInsertId();}
-        $q=$this->pdo->prepare('UPDATE `'.$table.'` SET '.implode(',',array_map(static fn($k)=>'`'.$k.'`=?',array_keys($values))).' WHERE id=?');$q->execute([...array_values($values),$id]);return $id;
+        if($id!==null&&$current===null){$q=$this->pdo->prepare('SELECT * FROM `'.$table.'` WHERE id=? FOR UPDATE');$q->execute([$id]);$current=$q->fetch(\PDO::FETCH_ASSOC)?:null;if($current===null)$id=null;}
+        if($id===null){$q=$this->pdo->prepare('INSERT INTO `'.$table.'` (`'.implode('`,`',array_keys($values)).'`) VALUES('.implode(',',array_fill(0,count($values),'?')).')');$q->execute(array_values($values));$this->changed=true;return (int)$this->pdo->lastInsertId();}
+        if(!self::different($values,$current??[]))return $id;
+        $q=$this->pdo->prepare('UPDATE `'.$table.'` SET '.implode(',',array_map(static fn($k)=>'`'.$k.'`=?',array_keys($values))).' WHERE id=?');$q->execute([...array_values($values),$id]);$this->changed=true;return $id;
     }
     private function selectedCategoryIds(string $kind,array $filter): ?array {
         $selected=$filter[$kind]??null;if($selected===null)return null;
@@ -86,10 +107,11 @@ final class Importer {
     private static function object(mixed $value): array {if(!is_string($value)||$value==='')return [];try{$out=json_decode($value,true,64,JSON_THROW_ON_ERROR);}catch(\Throwable){throw new \RuntimeException('MIRROR_ADDITION_STATE_SCHEMA');}if(!is_array($out))throw new \RuntimeException('MIRROR_ADDITION_STATE_SCHEMA');return $out;}
     private function local(string $kind,string $external,?int $id,bool $lock=false): ?array {
         $q=$this->pdo->prepare('SELECT target_id,state_json,config_hash FROM catalog_mirror_local_state WHERE source_uuid=? AND kind=? AND external_id=?'.($lock?' FOR UPDATE':''));$q->execute([$this->source,$kind,$external]);$row=$q->fetch(\PDO::FETCH_ASSOC);
+        $key=$kind.'/'.$external;$this->localRead[$key]=$row;
         if(!$row||$id===null||(int)$row['target_id']!==$id)return null;$state=self::object($row['state_json']);if(($state['version']??null)!==1)throw new \RuntimeException('MIRROR_ADDITION_STATE_SCHEMA');$state['config_hash']=$row['config_hash'];return $state;
     }
     private function saveLocal(array $item,int $id,array $state): void {
-        $config=(string)($state['config_hash']??'');unset($state['config_hash']);$q=$this->pdo->prepare('INSERT INTO catalog_mirror_local_state(source_uuid,kind,external_id,target_id,state_json,config_hash) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE target_id=VALUES(target_id),state_json=VALUES(state_json),config_hash=VALUES(config_hash)');$q->execute([$this->source,$item['kind'],$item['id'],$id,Store::json($state),$config]);
+        $config=(string)($state['config_hash']??'');unset($state['config_hash']);$json=Store::json($state);$old=$this->localRead[$item['kind'].'/'.$item['id']]??null;if($old&&(int)$old['target_id']===$id&&$old['state_json']===$json&&$old['config_hash']===$config)return;$q=$this->pdo->prepare('INSERT INTO catalog_mirror_local_state(source_uuid,kind,external_id,target_id,state_json,config_hash) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE target_id=VALUES(target_id),state_json=VALUES(state_json),config_hash=VALUES(config_hash)');$q->execute([$this->source,$item['kind'],$item['id'],$id,$json,$config]);
     }
     private static function addition(string $kind,array $addition): array {
         if(!$addition)return ['profile'=>[],'apply_existing'=>false,'revision'=>''];
@@ -111,18 +133,27 @@ final class Importer {
     }
     private function setNodes(int $id,array $nodes): void {
         $old=[];foreach($this->nodes($id) as $node)$old[$node['id']]=$node;
-        foreach($nodes as $node){if(isset($old[$node['id']])){$q=$this->pdo->prepare('UPDATE streams_servers SET parent_id=?,on_demand=? WHERE stream_id=? AND server_id=?');$q->execute([$node['parent_id']?:null,(int)$node['on_demand'],$id,$node['id']]);unset($old[$node['id']]);}else{$q=$this->pdo->prepare('INSERT INTO streams_servers(stream_id,server_id,parent_id,on_demand) VALUES(?,?,?,?)');$q->execute([$id,$node['id'],$node['parent_id']?:null,(int)$node['on_demand']]);}}
-        foreach(array_keys($old) as $sid){$q=$this->pdo->prepare('DELETE FROM streams_servers WHERE stream_id=? AND server_id=?');$q->execute([$id,$sid]);}
+        foreach($nodes as $node){if(isset($old[$node['id']])){if($old[$node['id']]!==$node){$q=$this->pdo->prepare('UPDATE streams_servers SET parent_id=?,on_demand=? WHERE stream_id=? AND server_id=?');$q->execute([$node['parent_id']?:null,(int)$node['on_demand'],$id,$node['id']]);$this->changed=true;}unset($old[$node['id']]);}else{$q=$this->pdo->prepare('INSERT INTO streams_servers(stream_id,server_id,parent_id,on_demand) VALUES(?,?,?,?)');$q->execute([$id,$node['id'],$node['parent_id']?:null,(int)$node['on_demand']]);$this->changed=true;}}
+        foreach(array_keys($old) as $sid){$q=$this->pdo->prepare('DELETE FROM streams_servers WHERE stream_id=? AND server_id=?');$q->execute([$id,$sid]);$this->changed=true;}
     }
-    private function setOptions(int $id,array $options): void {foreach($options as $argument=>$value){$q=$this->pdo->prepare('DELETE FROM streams_options WHERE stream_id=? AND argument_id=?');$q->execute([$id,$argument]);if($value!==''){$q=$this->pdo->prepare('INSERT INTO streams_options(stream_id,argument_id,value) VALUES(?,?,?)');$q->execute([$id,$argument,$value]);}}}
+    private function setOptions(int $id,array $options): void {foreach($options as $argument=>$value){$q=$this->pdo->prepare('SELECT value FROM streams_options WHERE stream_id=? AND argument_id=? FOR UPDATE');$q->execute([$id,$argument]);$old=$q->fetchAll(\PDO::FETCH_COLUMN);if(($value===''&&!$old)||(count($old)===1&&(string)$old[0]===(string)$value))continue;$q=$this->pdo->prepare('DELETE FROM streams_options WHERE stream_id=? AND argument_id=?');$q->execute([$id,$argument]);if($value!==''){$q=$this->pdo->prepare('INSERT INTO streams_options(stream_id,argument_id,value) VALUES(?,?,?)');$q->execute([$id,$argument,$value]);}$this->changed=true;}}
     private function addBouquets(string $kind,int $id,string $mode,array $selected,bool $existing=false): void {
         if($kind==='episode')return;$column=match($kind){'live'=>'bouquet_channels','movie'=>'bouquet_movies','series'=>'bouquet_series'};
         $all=$mode==='replace'&&$existing;if(!$all&&!$selected)return;$q=$this->pdo->prepare('SELECT id,`'.$column.'` AS members FROM bouquets'.($all?'':' WHERE id IN ('.implode(',',array_fill(0,count($selected),'?')).')').' ORDER BY id FOR UPDATE');$q->execute($all?[]:$selected);foreach($q->fetchAll(\PDO::FETCH_ASSOC) as $bouquet){$members=self::ids($bouquet['members']);$include=in_array((int)$bouquet['id'],$selected,true);$next=$members;
             if($include&&!in_array($id,$next,true))$next[]=$id;elseif($mode==='replace'&&!$include)$next=array_values(array_filter($next,static fn($value)=>$value!==$id));
-            if($next!==$members){$write=$this->pdo->prepare('UPDATE bouquets SET `'.$column.'`=? WHERE id=?');$write->execute([Store::json($next),$bouquet['id']]);}}
+            if($next!==$members){$write=$this->pdo->prepare('UPDATE bouquets SET `'.$column.'`=? WHERE id=?');$write->execute([Store::json($next),$bouquet['id']]);$this->catalog();$this->membersChanged($kind,$members,$next);}}
     }
     /** The actual applied route, not an unapplied future default, controls the automatic bouquet. */
     public function usesSourceBouquet(array $item): bool {$m=$this->mapping($item['kind'],$item['id']);if(!$m)return true;$state=$this->local($item['kind'],$item['id'],(int)$m['target_id']);return ($state['routing']['bouquet_mode']??'source')!=='replace';}
+    /** Resolve one frozen catalogue page without a mapping/state query per item. */
+    public function bouquetTargets(string $kind,array $externalIds): array {
+        if(!in_array($kind,['live','movie','series'],true))throw new \RuntimeException('MIRROR_TARGET_KIND');
+        if(!array_is_list($externalIds)||count($externalIds)>1000)throw new \RuntimeException('MIRROR_SOURCE_SIZE');
+        $ids=[];foreach($externalIds as $id)$ids[]=Normalizer::id($id);$ids=array_values(array_unique($ids));if(!$ids)return [];
+        $q=$this->pdo->prepare('SELECT m.external_id,m.target_table,m.target_id,l.target_id AS local_target_id,l.state_json FROM catalog_mirror_items m LEFT JOIN catalog_mirror_local_state l ON l.source_uuid=m.source_uuid AND l.kind=m.kind AND l.external_id=m.external_id AND l.target_id=m.target_id WHERE m.source_uuid=? AND m.kind=? AND m.external_id IN ('.implode(',',array_fill(0,count($ids),'?')).')');$q->execute([$this->source,$kind,...$ids]);$out=[];
+        foreach($q->fetchAll(\PDO::FETCH_ASSOC) as $row){if($row['target_table']!==($kind==='series'?'streams_series':'streams')||(int)$row['target_id']<1)throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');$state=[];if($row['local_target_id']!==null){$state=self::object($row['state_json']);if(($state['version']??null)!==1||!is_array($state['routing']??[]))throw new \RuntimeException('MIRROR_ADDITION_STATE_SCHEMA');}$out[(string)$row['external_id']]=['target_id'=>(int)$row['target_id'],'source_bouquet'=>($state['routing']['bouquet_mode']??'source')!=='replace'];}
+        return $out;
+    }
     /** A title override is display-only. An explicitly applied TMDB hint still matches the original title. */
     public function matchingItem(array $item,array $addition=[]): array {
         $addition=self::addition($item['kind'],$addition);$profile=$addition['profile'];
@@ -164,17 +195,18 @@ final class Importer {
         return ['complete'=>$kindIndex>=count($kinds),'kind'=>$kindIndex,'offset'=>$offset,'processed'=>$processed];
     }
     public function upsert(array $item,Client $client,array $rules=[],array $filter=[],array $addition=[]): int {
+        $this->resetChanges();
         $kind=$item['kind'];$content=in_array($kind,ImportOptions::KINDS,true);$addition=$content?self::addition($kind,$addition):['profile'=>[],'apply_existing'=>false,'revision'=>''];$profile=$addition['profile'];
         if($content&&($profile['include']??true)===false)throw new \RuntimeException('MIRROR_ADDITION_EXCLUDED');
-        if($profile)ImportOptions::validate($this->pdo,$kind,$profile);
+        if($profile){$validation=$kind.':'.hash('sha256',Store::json($profile));if(!isset($this->validatedProfiles[$validation])){ImportOptions::validate($this->pdo,$kind,$profile);$this->validatedProfiles[$validation]=true;}}
         $hash=Normalizer::hash($item);$display=NameRules::apply($item['name'],$kind,$rules);$filter=Selection::normalizeFilter($filter);$this->pdo->beginTransaction();try{
-            $q=$this->pdo->prepare('SELECT * FROM catalog_mirror_items WHERE source_uuid=? AND kind=? AND external_id=? FOR UPDATE');$q->execute([$this->source,$kind,$item['id']]);$mapping=$q->fetch(\PDO::FETCH_ASSOC)?:null;$id=$mapping?(int)$mapping['target_id']:null;$relation=null;$recreated=false;
-            if($mapping){$expected=str_starts_with($kind,'category_')?'streams_categories':match($kind){'bouquet'=>'bouquets','series'=>'streams_series','live','movie','episode'=>'streams',default=>''};if($mapping['target_table']!==$expected)throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');$exists=$this->pdo->prepare('SELECT 1 FROM `'.$mapping['target_table'].'` WHERE id=?');$exists->execute([$id]);$recreated=!$exists->fetchColumn();if($recreated)$id=null;}
+            $q=$this->pdo->prepare('SELECT * FROM catalog_mirror_items WHERE source_uuid=? AND kind=? AND external_id=? FOR UPDATE');$q->execute([$this->source,$kind,$item['id']]);$mapping=$q->fetch(\PDO::FETCH_ASSOC)?:null;$id=$mapping?(int)$mapping['target_id']:null;$relation=null;$recreated=false;$existingTarget=null;
+            if($mapping){$expected=str_starts_with($kind,'category_')?'streams_categories':match($kind){'bouquet'=>'bouquets','series'=>'streams_series','live','movie','episode'=>'streams',default=>''};if($mapping['target_table']!==$expected)throw new \RuntimeException('MIRROR_MAPPING_SCHEMA');$exists=$this->pdo->prepare('SELECT * FROM `'.$mapping['target_table'].'` WHERE id=? FOR UPDATE');$exists->execute([$id]);$existingTarget=$exists->fetch(\PDO::FETCH_ASSOC)?:null;$recreated=$existingTarget===null;if($recreated)$id=null;}
             $reset=!$mapping||$mapping['content_hash']!==$hash||$recreated;
-            if(str_starts_with($kind,'category_')){$table='streams_categories';$type=substr($kind,9);$values=['category_type'=>$type==='live'?'live':($type==='movie'?'movie':'series'),'category_name'=>$item['approved_name']??$item['name'],'parent_id'=>0,'cat_order'=>$item['position'],'is_adult'=>0];}
+            if(str_starts_with($kind,'category_')){$table='streams_categories';$type=substr($kind,9);$values=['category_type'=>$type==='live'?'live':($type==='movie'?'movie':'series'),'category_name'=>$item['approved_name']??$item['name'],'cat_order'=>$item['position'],'is_adult'=>0];if($id===null)$values['parent_id']=0;}
             elseif($kind==='bouquet'){$table='bouquets';$values=['bouquet_name'=>$item['name']];if(!$id)$values+=['bouquet_channels'=>'[]','bouquet_movies'=>'[]','bouquet_series'=>'[]','bouquet_radios'=>'[]','bouquet_order'=>$item['position']];}
             elseif($content){
-                $table=$kind==='series'?'streams_series':'streams';$new=$id===null;$current=[];if(!$new){$q=$this->pdo->prepare('SELECT * FROM `'.$table.'` WHERE id=? FOR UPDATE');$q->execute([$id]);$current=$q->fetch(\PDO::FETCH_ASSOC);if(!$current)throw new \RuntimeException('MIRROR_MAPPING_MISSING');}
+                $table=$kind==='series'?'streams_series':'streams';$new=$id===null;$current=$existingTarget??[];
                 $state=$this->local($kind,$item['id'],$id,true)??['version'=>1,'fields'=>[],'properties'=>[],'routing'=>[],'configured_fields'=>[],'configured_properties'=>[],'profile_hash'=>'','config_hash'=>''];
                 foreach(['fields','properties','routing','configured_fields','configured_properties'] as $part)if(!is_array($state[$part]??null))throw new \RuntimeException('MIRROR_ADDITION_STATE_SCHEMA');
                 $profileHash=hash('sha256',Store::json($profile));$configHash=hash('sha256',$addition['revision'].'\0'.$profileHash);$force=!$new&&$addition['apply_existing']&&($state['config_hash']??'')!==$configHash;
@@ -194,12 +226,19 @@ final class Importer {
                 $sourceCategories=$catMode==='replace'?[]:self::ids($this->categories($item,$filter,$id));
                 $categoryIDs=$catMode==='replace'?$catIDs:array_values(array_unique([...$sourceCategories,...($catMode==='append'?$catIDs:[])]));$metadata['category_id']=Store::json($categoryIDs);
                 if($force&&(array_key_exists('category_mode',$profile)||array_key_exists('category_ids',$profile))){$forcedFields['category_id']=true;if($catMode!=='replace')$metadata['category_id']=Store::json(array_values(array_unique([...self::ids($current['category_id']??null),...$categoryIDs])));}
+                $owned=$kind==='series'?[]:['type'=>match($kind){'live'=>1,'movie'=>2,'episode'=>5},'stream_source'=>Store::json([$client->media($kind,$item['id'],$item['extension'])]),'order'=>$item['position'],'series_no'=>$kind==='episode'?$this->lookup('series',$item['parent']):0];
+                $relationCurrent=null;$relationTarget=null;if($kind==='episode'&&$mapping&&$mapping['relation_id']){$q=$this->pdo->prepare('SELECT * FROM streams_episodes WHERE id=? FOR UPDATE');$q->execute([$mapping['relation_id']]);$relationCurrent=$q->fetch(\PDO::FETCH_ASSOC)?:null;if($relationCurrent&&(int)$relationCurrent['stream_id']===(int)$mapping['target_id'])$relationTarget=(int)$mapping['relation_id'];}
+                $relationValues=$kind==='episode'?['season_num'=>$item['season'],'episode_num'=>$item['episode'],'series_id'=>$owned['series_no'],'stream_id'=>$id]:[];
+                // This fingerprint is separate from the artwork/category-approval
+                // hash. It covers routing, ordering, credentials and applied input.
+                $syncHash=hash('sha256',Store::json(['version'=>1,'item'=>$item,'rules'=>$rules,'filter'=>$filter,'profile'=>$profile,'categories'=>$categoryIDs,'owned'=>$owned]));
+                if(!$new&&!$force&&($state['sync_hash']??'')===$syncHash&&!self::different($owned,$current)&&($kind!=='episode'||($relationTarget!==null&&!self::different($relationValues,$relationCurrent??[])))){$this->pdo->commit();return $id;}
                 $values=self::mergeManaged($metadata,$current,$state['fields'],$new,$forcedFields);
                 if($kind==='series'){
-                    $values['last_modified']=time();if($new){$values+=['tmdb_id'=>$item['tmdb_id'],'cover'=>'','cover_big'=>'','backdrop_path'=>'[]'];}
+                    if($new){$values+=['tmdb_id'=>$item['tmdb_id'],'cover'=>'','cover_big'=>'','backdrop_path'=>'[]'];}if($new||self::different($values,$current))$values['last_modified']=time();
                 }else{
                     // Only identity and the provider watch URL/order are always source-owned.
-                    $values+=['type'=>match($kind){'live'=>1,'movie'=>2,'episode'=>5},'stream_source'=>Store::json([$client->media($kind,$item['id'],$item['extension'])]),'order'=>$item['position'],'series_no'=>$kind==='episode'?$this->lookup('series',$item['parent']):0];
+                    $values+=$owned;
                     if($new)$values+=['target_container'=>$item['extension'],'direct_source'=>1,'direct_proxy'=>0,'enable_transcode'=>0,'transcode_profile_id'=>0,'read_native'=>1,'stream_all'=>0,'allow_record'=>0,'tv_archive_duration'=>0,'tv_archive_server_id'=>0,'tv_archive_pid'=>0,'vframes_server_id'=>0,'vframes_pid'=>0,'auto_restart'=>'[]','rtmp_output'=>0,'external_push'=>'[]','custom_ffmpeg'=>'','force_ffmpeg'=>0,'stream_icon'=>'','tmdb_id'=>$kind==='live'?null:$item['tmdb_id'],'added'=>time()];
                     if($new||$force)foreach($projection['fields'] as $key=>$value)$values[$key]=$value;
                     if($kind==='live'){if($new)$values['movie_properties']='{}';}
@@ -212,8 +251,9 @@ final class Importer {
                 if($new||$force){$state['profile_hash']=$profileHash;$state['config_hash']=$configHash;$state['configured_fields']=array_keys($projection['fields']);$state['configured_properties']=array_keys($projection['properties']);$state['tmdb_override']=!empty($profile['tmdb_id']);}
                 // Save actual applied values, never the rejected manual overrides, as baselines.
                 foreach($values as $key=>$value)if($key!=='movie_properties')$state['fields'][$key]=self::digest($value);
+                $state['sync_hash']=$syncHash;
             }else throw new \RuntimeException('MIRROR_TARGET_KIND');
-            $id=$this->write($table,$values,$id);
+            $id=$this->write($table,$values,$id,$existingTarget);
             if($content){
                 if($kind!=='series'&&($new||$force)){
                     if(array_key_exists('servers',$profile)){$this->setNodes($id,$profile['servers']);$state['nodes']=self::digest($profile['servers']);}
@@ -222,9 +262,12 @@ final class Importer {
                 if(($new||$force)&&(array_key_exists('bouquet_mode',$profile)||array_key_exists('bouquet_ids',$profile)))$this->addBouquets($kind,$id,$profile['bouquet_mode']??'source',$profile['bouquet_ids']??[],!$new);
                 $this->saveLocal($item,$id,$state);
             }
-            if($kind==='episode')$relation=$this->write('streams_episodes',['season_num'=>$item['season'],'episode_num'=>$item['episode'],'series_id'=>$this->lookup('series',$item['parent']),'stream_id'=>$id],$mapping&&$mapping['relation_id']?(int)$mapping['relation_id']:null);
-            if($mapping){$artReset=$reset||($content&&$force&&array_key_exists('tmdb_id',$profile));$q=$this->pdo->prepare('UPDATE catalog_mirror_items SET target_table=?,target_id=?,relation_id=?,position=?,content_hash=?'.($artReset?',artwork_hash="",artwork_state="pending",artwork_at=0':'').' WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([$table,$id,$relation,$item['position'],$hash,$this->source,$kind,$item['id']]);}
-            else{$q=$this->pdo->prepare('INSERT INTO catalog_mirror_items(source_uuid,kind,external_id,target_table,target_id,relation_id,position,content_hash) VALUES(?,?,?,?,?,?,?,?)');$q->execute([$this->source,$kind,$item['id'],$table,$id,$relation,$item['position'],$hash]);}
+            if($kind==='episode'){$relationValues['stream_id']=$id;$relation=$this->write('streams_episodes',$relationValues,$relationTarget,$relationTarget===null?null:$relationCurrent);if($this->changed){$this->seriesChanged((int)$relationValues['series_id']);if($relationCurrent)$this->seriesChanged((int)$relationCurrent['series_id']);if(!$new)$this->seriesChanged((int)($current['series_no']??0));$this->catalog();}}
+            $mappingValues=['target_table'=>$table,'target_id'=>$id,'relation_id'=>$relation,'position'=>$item['position'],'content_hash'=>$hash];
+            if($mapping){$artReset=$reset||($content&&$force&&array_key_exists('tmdb_id',$profile));if($artReset)$mappingValues+=['artwork_hash'=>'','artwork_state'=>'pending','artwork_at'=>0];if(self::different($mappingValues,$mapping)){$q=$this->pdo->prepare('UPDATE catalog_mirror_items SET '.implode(',',array_map(static fn($key)=>$key.'=?',array_keys($mappingValues))).' WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([...array_values($mappingValues),$this->source,$kind,$item['id']]);}if(self::different(array_intersect_key($mappingValues,array_flip(['target_id','relation_id','position'])),$mapping))$this->catalog();}
+            else{$q=$this->pdo->prepare('INSERT INTO catalog_mirror_items(source_uuid,kind,external_id,target_table,target_id,relation_id,position,content_hash) VALUES(?,?,?,?,?,?,?,?)');$q->execute([$this->source,$kind,$item['id'],$table,$id,$relation,$item['position'],$hash]);$this->catalog();}
+            if($content){if($new||self::different(['category_id'=>$values['category_id']??$current['category_id']],$current))$this->catalog();if($this->changed){if($kind==='series')$this->seriesChanged($id);else $this->journal('stream',$id);}}
+            elseif($this->changed)$this->catalog();
             $this->pdo->commit();return $id;
         }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
@@ -232,12 +275,12 @@ final class Importer {
         $types=Selection::normalizeTypes($types);$filter=Selection::normalizeFilter($filter);
         $id=$this->upsert(['kind'=>'bouquet','id'=>'1','name'=>$name,'position'=>0],new Client([]));
         $this->pdo->beginTransaction();try{
-            $q=$this->pdo->prepare('SELECT bouquet_channels,bouquet_movies,bouquet_series,bouquet_radios FROM bouquets WHERE id=? FOR UPDATE');$q->execute([$id]);$old=$q->fetch(\PDO::FETCH_ASSOC);if(!$old)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$values=['bouquet_name'=>$name,'bouquet_radios'=>$old['bouquet_radios']?:'[]'];
+            $q=$this->pdo->prepare('SELECT bouquet_name,bouquet_channels,bouquet_movies,bouquet_series,bouquet_radios FROM bouquets WHERE id=? FOR UPDATE');$q->execute([$id]);$old=$q->fetch(\PDO::FETCH_ASSOC);if(!$old)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$values=['bouquet_name'=>$name,'bouquet_radios'=>$old['bouquet_radios']?:'[]'];
             foreach(['live'=>'bouquet_channels','movie'=>'bouquet_movies','series'=>'bouquet_series'] as $kind=>$column){$previous=self::ids($old[$column]);
                 if(!in_array($kind,$types,true)){$values[$column]=Store::json($previous);continue;}
-                $current=self::ids($lists[$kind]??[]);$members=($filter[$kind]??null)===null?$current:$this->scopedMembers($kind,$previous,$current,$filter);$values[$column]=Store::json($this->preserveMembers($previous,$members,self::ids($preserve[$kind]??[])));
+                $current=self::ids($lists[$kind]??[]);$members=($filter[$kind]??null)===null?$current:$this->scopedMembers($kind,$previous,$current,$filter);$next=$this->preserveMembers($previous,$members,self::ids($preserve[$kind]??[]));$values[$column]=Store::json($next);if($previous!==$next){$this->catalog();$this->membersChanged($kind,$previous,$next);}
             }
-            $this->write('bouquets',$values,$id);$this->pdo->commit();return $id;
+            $this->write('bouquets',$values,$id,$old);if($this->changed)$this->catalog();$this->pdo->commit();return $id;
         }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
     private function preserveMembers(array $old,array $current,array $preserve): array {
@@ -254,11 +297,12 @@ final class Importer {
         foreach($old as $id){if(isset($inside[$id])||isset($new[$id])){if(isset($current[$next]))$out[]=$current[$next++];}else $out[]=$id;}
         while(isset($current[$next]))$out[]=$current[$next++];return array_values(array_unique($out));
     }
-    public function parent(array $item): void {if(!str_starts_with($item['kind'],'category_'))throw new \RuntimeException('MIRROR_TARGET_KIND');$id=$this->lookup($item['kind'],$item['id']);$parent=$item['parent']!==null&&$this->mapping($item['kind'],$item['parent'])?$this->lookup($item['kind'],$item['parent']):0;if($id===$parent)throw new \RuntimeException('MIRROR_SOURCE_CATEGORY');$q=$this->pdo->prepare('UPDATE streams_categories SET parent_id=? WHERE id=?');$q->execute([$parent,$id]);}
+    public function parent(array $item): void {$this->resetChanges();if(!str_starts_with($item['kind'],'category_'))throw new \RuntimeException('MIRROR_TARGET_KIND');$id=$this->lookup($item['kind'],$item['id']);$parent=$item['parent']!==null&&$this->mapping($item['kind'],$item['parent'])?$this->lookup($item['kind'],$item['parent']):0;if($id===$parent)throw new \RuntimeException('MIRROR_SOURCE_CATEGORY');$this->pdo->beginTransaction();try{$q=$this->pdo->prepare('SELECT * FROM streams_categories WHERE id=? FOR UPDATE');$q->execute([$id]);$current=$q->fetch(\PDO::FETCH_ASSOC);if(!$current)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$this->write('streams_categories',['parent_id'=>$parent],$id,$current);if($this->changed)$this->catalog();$this->pdo->commit();}catch(\Throwable $error){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $error;}}
     public function needsArtwork(array $item): bool {$m=$this->mapping($item['kind'],$item['id']);if(!$m)return false;if($m['artwork_hash']!==Normalizer::hash($item))return true;if(in_array($m['artwork_state'],['matched','ready'],true))return false;$retry=in_array($m['artwork_state'],['not_found','ambiguous'],true)?86400:300;return (int)$m['artwork_at']<time()-$retry;}
     public function seriesTmdb(string $externalId): ?int {$m=$this->mapping('series',$externalId);if(!$m)return null;$q=$this->pdo->prepare('SELECT tmdb_id FROM streams_series WHERE id=?');$q->execute([$m['target_id']]);$id=$q->fetchColumn();return $id?(int)$id:null;}
     private static function image(mixed $value): string {if(!is_string($value)||!preg_match('~\Ahttps://image\.tmdb\.org/t/p/[A-Za-z0-9/_\-.]+\z~D',$value))return '';return $value;}
     public function artwork(array $item,array $art,array $rules=[],array $addition=[]): void {
+        $this->resetChanges();
         $addition=self::addition($item['kind'],$addition);if(($addition['profile']['include']??true)===false)return;
         $m=$this->mapping($item['kind'],$item['id']);if(!$m)throw new \RuntimeException('MIRROR_MAPPING_MISSING');$poster=self::image($art['poster']??'');$still=self::image($art['episode_still']??'');$backdrops=array_values(array_filter(array_map([self::class,'image'],(array)($art['backdrops']??[]))));$tmdb=(int)($art['tmdb_id']??0);$artworkState=preg_match('/^[a-z_]{1,30}$/D',(string)($art['state']??''))?(string)$art['state']:'pending';
         $this->pdo->beginTransaction();try{
@@ -276,8 +320,8 @@ final class Importer {
                 foreach(self::mergeManaged($desiredProperties,$properties,$state['properties'],false) as $key=>$value)$properties[$key]=$value;
                 $values['movie_properties']=json_encode($properties,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
             }
-            if($values)$this->write($table,$values,(int)$m['target_id']);$this->saveLocal($item,(int)$m['target_id'],$state);
-            $q=$this->pdo->prepare('UPDATE catalog_mirror_items SET artwork_hash=?,artwork_state=?,artwork_at=? WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([Normalizer::hash($item),$artworkState,time(),$this->source,$item['kind'],$item['id']]);$this->pdo->commit();
+            if($values)$this->write($table,$values,(int)$m['target_id'],$current);$this->saveLocal($item,(int)$m['target_id'],$state);
+            $q=$this->pdo->prepare('UPDATE catalog_mirror_items SET artwork_hash=?,artwork_state=?,artwork_at=? WHERE source_uuid=? AND kind=? AND external_id=?');$q->execute([Normalizer::hash($item),$artworkState,time(),$this->source,$item['kind'],$item['id']]);if($this->changed){if($kind==='series')$this->seriesChanged((int)$m['target_id']);else $this->journal('stream',(int)$m['target_id']);}$this->pdo->commit();
         }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
 }

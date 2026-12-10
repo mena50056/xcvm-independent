@@ -32,7 +32,7 @@
   "every360": "Toutes les 6 heures",
   "every1440": "Chaque jour",
   "manual": "Synchronisation manuelle uniquement",
-  "scheduleHelp": "Après la première copie, les ajouts et modifications sont synchronisés selon cette fréquence.",
+  "scheduleHelp": "Facultatif. Désactivée : synchronisation manuelle uniquement. Une fois activée, la planification commence après la première copie ; la synchronisation manuelle reste disponible.",
   "redirectHelp": "La redirection envoie la lecture vers la source d’origine. Le lecteur peut voir son adresse, et chaque spectateur utilise une connexion du compte source.",
   "connectCopy": "Analyser et vérifier la bibliothèque",
   "analyzeOnly": "Analyser uniquement",
@@ -386,5 +386,13 @@
   "additionParentExcluded": "Série parente exclue",
   "additionParentExcludedHelp": "Cet épisode ne peut pas être inclus si sa série parente est exclue. Incluez d’abord la série ; les réglages et exceptions des épisodes s’appliqueront ensuite.",
   "additionEmptySelection": "Sélectionnez au moins un élément avant d’appliquer le brouillon.",
-  "phase_preflight": "Vérification des paramètres avant la copie…"
+  "phase_preflight": "Vérification des paramètres avant la copie…",
+  "syncEnable": "Activer la synchronisation automatique",
+  "scheduleAutomatic": "Automatique · {interval}",
+  "scheduleManage": "Gérer la planification de synchronisation",
+  "scheduleSave": "Enregistrer la planification",
+  "scheduleSaved": "Planification de synchronisation enregistrée.",
+  "scheduleActiveHelp": "Désactivez la synchronisation automatique pour la lancer manuellement. Cet enregistrement ne lance aucune analyse. Une tâche en cours se termine ; seules les prochaines exécutions automatiques sont concernées.",
+  "itemsUpdated": "Ajoutés ou mis à jour",
+  "itemsUnchanged": "Inchangés · ignorés"
 }

@@ -14,6 +14,10 @@
         return {total, done: total > 0 ? Math.min(done, total) : done, known: total > 0};
     }
     const libraryKinds = ['live', 'movie', 'series'];
+    function syncSchedule(value = 0) {
+        const minutes = Number(value), automatic = [15, 60, 360, 1440].includes(minutes);
+        return {automatic, minutes: automatic ? minutes : 60};
+    }
     function contentTypes(value) {
         if (value === undefined || value === null) return [...libraryKinds];
         if (!Array.isArray(value) || value.some(kind => !libraryKinds.includes(kind)) || new Set(value).size !== value.length) return [];
@@ -82,7 +86,7 @@
         }
     }
     // Pure helpers support state/ordering regression checks without a browser fixture.
-    window.CatalogMirrorUI = {active, counts, progress, planFor, awaitingReview, CategoryReview, reviewKey, ActionGate, contentTypes, categoryFilter, hasEffectiveContent, normalizeNameRules};
+    window.CatalogMirrorUI = {active, counts, progress, planFor, awaitingReview, CategoryReview, reviewKey, ActionGate, contentTypes, categoryFilter, hasEffectiveContent, normalizeNameRules, syncSchedule};
     document.addEventListener('DOMContentLoaded', function () {
         const root = document.getElementById('catalog-mirror'), data = document.getElementById('catalog-mirror-data');
         if (!root || !data) return;
@@ -96,7 +100,7 @@
         const icon = name => { const node = element('i', undefined, 'icon-base ti tabler-' + name); node.setAttribute('aria-hidden', 'true'); return node; };
         const form = $('source-form'), gate = new ActionGate();
         const state = {sources: [], selected: null, job: null, busy: false, additionBusy: false, forcedProxy: false, pollTimer: null, polling: false, serial: 0, formOpen: true, loaded: false, review: null, reviewLoading: false, reviewQuiet: false, reviewRequest: 0, nameRules: [], rulePreviewVersion: 0, categoryFilter: categoryFilter(), categoryOptions: null, categorySearch: {}, categoryPages: {}};
-        let pollDelay = 1500, destroyed = false;
+        let pollDelay = 1500, destroyed = false, scheduleSourceId = null, scheduleDirty = false;
         let addition = null, additionSourceId = null, pendingAddition = null;
         const source = () => state.sources.find(item => Number(item.id) === Number(state.selected)) || null;
         function timestamp(value) {
@@ -242,6 +246,10 @@
             if (active(state.job)) schedulePoll(0);
             else void openAddition(state.job);
         }
+        function scheduleLabel(item) {
+            const schedule = syncSchedule(item.refresh_minutes);
+            return schedule.automatic ? t('scheduleAutomatic', {interval: t('every' + schedule.minutes)}) : t('manual');
+        }
         function sourceLabel(item) {
             const job = currentJob(item);
             return job && (active(job) || job.state === 'failed') ? job.state : item.last_synced ? 'ready' : 'not_copied';
@@ -258,7 +266,7 @@
                 const symbol = element('span', undefined, 'cm-source-symbol'); symbol.append(icon('database-import'));
                 const copy = element('span', undefined, 'cm-source-copy'); copy.append(element('strong', item.name || '—'), element('small', item.url || '—'));
                 copy.firstChild.dir = 'auto'; copy.children[1].dir = 'ltr';
-                const tag = element('span'); stateTag(tag, sourceLabel(item)); copy.append(tag); button.append(symbol, copy);
+                const tag = element('span'); stateTag(tag, sourceLabel(item)); copy.append(tag, element('small', scheduleLabel(item), 'cm-source-schedule')); button.append(symbol, copy);
                 button.addEventListener('click', () => selectSource(item.id)); row.append(button); fragment.append(row);
             }
             $('sources').replaceChildren(fragment); $('sources-empty').hidden = !state.loaded || state.sources.length > 0; $('source-loading').hidden = state.loaded;
@@ -281,6 +289,12 @@
             $('source-types').textContent = types.map(kind => t('kind_' + kind)).join(' · ');
             $('source-filter').textContent = types.map(kind => t('kind_' + kind) + ': ' + (filter[kind] === null ? t('categoriesAllShort') : t('categoriesSelectedCount', {count: number(filter[kind].length)}))).join(' · ');
             $('source-rules').textContent = t('rulesCount', {count: number(Array.isArray(selected.name_rules) ? selected.name_rules.length : 0)});
+            $('source-schedule').textContent = scheduleLabel(selected);
+            if (scheduleSourceId !== Number(selected.id) || !scheduleDirty) {
+                const schedule = syncSchedule(selected.refresh_minutes);
+                $('source-auto').checked = schedule.automatic; $('source-interval').value = String(schedule.minutes);
+                scheduleSourceId = Number(selected.id); scheduleDirty = false;
+            }
         }
         function renderJob() {
             const job = state.job; $('job').hidden = !job;
@@ -300,6 +314,7 @@
             const fragment = document.createDocumentFragment(), normalized = counts(job.counts);
             for (const key of countKeys) { const entry = element('span', t('count_' + key)); entry.append(element('strong', number(normalized[key]))); fragment.append(entry); }
             for (const key of ['artwork_matched', 'artwork_pending']) { const entry = element('span', t(key === 'artwork_matched' ? 'artworkMatched' : 'artworkPending')); entry.append(element('strong', number(job.counts?.[key]))); fragment.append(entry); }
+            for (const [key, label] of [['updated', 'itemsUpdated'], ['unchanged', 'itemsUnchanged']]) { if (!Object.prototype.hasOwnProperty.call(job.counts || {}, key)) continue; const entry = element('span', t(label)); entry.append(element('strong', number(job.counts[key]))); fragment.append(entry); }
             $('job-counts').replaceChildren(fragment);
             const pendingArtwork = amount(job.counts?.artwork_pending);
             $('artwork-note').hidden = job.state !== 'succeeded' || !pendingArtwork;
@@ -478,6 +493,10 @@
         function renderControls() {
             const selected = source(), working = active(state.job), busy = state.busy || state.additionBusy;
             for (const input of form.querySelectorAll('input,select,button')) input.disabled = busy;
+            form.elements.refresh_minutes.disabled = busy || !form.elements.automatic_sync.checked;
+            $('source-auto').disabled = busy || !selected;
+            $('source-interval').disabled = busy || !selected || !$('source-auto').checked;
+            $('save-schedule').disabled = busy || !selected || !scheduleDirty;
             const effective = hasEffectiveContent(selectedTypes(), state.categoryFilter);
             $('connect-copy').disabled = busy || !effective;
             form.querySelector('button[value="preview"]').disabled = busy || !effective;
@@ -514,7 +533,7 @@
             form.reset(); form.elements.id.value = item ? String(item.id) : '';
             form.elements.name.value = item?.name || ''; form.elements.url.value = item?.url || '';
             form.elements.username.required = !item; form.elements.password.required = !item;
-            const period = String(item?.refresh_minutes ?? 60); form.elements.refresh_minutes.value = ['0', '15', '60', '360', '1440'].includes(period) ? period : '60';
+            const schedule = syncSchedule(item?.refresh_minutes); form.elements.automatic_sync.checked = schedule.automatic; form.elements.refresh_minutes.value = String(schedule.minutes);
             state.nameRules = normalizeNameRules(item?.name_rules) || []; state.categoryFilter = categoryFilter(item?.category_filter) || {live: [], movie: [], series: []}; state.categoryOptions = null; state.categoryLoadedTypes = []; state.categorySearch = {}; state.categoryPages = {};
             addition.reset(item?.addition_defaults || {}, item?.addition_default_secret_fields || {}); additionSourceId = item?.id ?? null; pendingAddition = null;
             for (const input of form.querySelectorAll('[name="content_types[]"]')) input.checked = contentTypes(item?.content_types).includes(input.value);
@@ -529,6 +548,7 @@
             if (!result || !result.id || Number(result.source_id) !== Number(state.selected)) throw failure('SOURCE_CHANGED');
             adoptJob(result); return result;
         }
+        form.elements.automatic_sync.addEventListener('change', () => { renderControls(); });
         form.addEventListener('submit', event => {
             event.preventDefault(); if (!form.reportValidity()) return;
             const operation = 'preview';
@@ -541,7 +561,7 @@
             let additionSnapshot;
             try { additionSnapshot = addition.snapshot(); } catch { notice(t('additionInvalidOptions'), 'error', true); return; }
             perform(async () => {
-                const input = {name: String(values.get('name') || '').trim(), url: String(values.get('url') || '').trim(), username: String(values.get('username') || ''), password: String(values.get('password') || ''), refresh_minutes: Number(values.get('refresh_minutes')), enabled: true, name_rules: rules, content_types: types, category_filter: filters};
+                const input = {name: String(values.get('name') || '').trim(), url: String(values.get('url') || '').trim(), username: String(values.get('username') || ''), password: String(values.get('password') || ''), refresh_minutes: values.has('automatic_sync') ? Number(values.get('refresh_minutes')) : 0, enabled: true, name_rules: rules, content_types: types, category_filter: filters};
                 if (values.get('id')) input.id = Number(values.get('id'));
                 const saved = await api('save', input);
                 // Successful save is the final point at which typed credentials are needed here.
@@ -577,6 +597,18 @@
             if (!['url', 'username', 'password'].every(name => form.elements[name].reportValidity())) return;
             const values = new FormData(form), types = selectedTypes(), input = {id: Number(values.get('id') || 0), url: String(values.get('url') || '').trim(), username: String(values.get('username') || ''), password: String(values.get('password') || ''), content_types: types};
             perform(async () => { state.categoryLoading = true; renderControls(); try { const result = await api('categories', input); if (!result?.categories || typeof result.categories !== 'object') throw failure('SOURCE_FORMAT'); state.categoryOptions = {}; for (const kind of types) state.categoryOptions[kind] = (Array.isArray(result.categories[kind]) ? result.categories[kind] : []).map(item => ({id: String(item.id), name: String(item.name || ''), position: item.position})); state.categoryLoadedTypes = types; state.categoryPages = {}; renderCategories(); renderFormSummary(); } finally { input.username = ''; input.password = ''; state.categoryLoading = false; renderControls(); } });
+        });
+        for (const control of [$('source-auto'), $('source-interval')]) control.addEventListener('change', () => { scheduleDirty = true; renderControls(); });
+        $('schedule-form').addEventListener('submit', event => {
+            event.preventDefault(); if (!source() || state.busy || state.additionBusy || !scheduleDirty) return;
+            const input = {id: state.selected, refresh_minutes: $('source-auto').checked ? Number($('source-interval').value) : 0};
+            perform(async () => {
+                const saved = await api('schedule', input);
+                if (!saved || Number(saved.id) !== Number(input.id)) throw failure('RESPONSE_INVALID');
+                const index = state.sources.findIndex(item => Number(item.id) === Number(saved.id));
+                if (index < 0) throw failure('SOURCE_CHANGED');
+                state.sources[index] = saved; scheduleDirty = false; render(); notice(t('scheduleSaved'), 'success');
+            });
         });
         $('edit').addEventListener('click', () => { const selected = source(); if (selected && !active(state.job)) openForm(selected); });
         $('cancel-edit').addEventListener('click', () => { if (!state.busy) { form.elements.password.value = ''; form.elements.username.value = ''; state.formOpen = false; render(); } });

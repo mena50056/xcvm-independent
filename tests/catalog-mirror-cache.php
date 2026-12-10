@@ -131,7 +131,7 @@ $currentJob = '';
 $fault = false;
 $faultPath = null;
 $notify = static function (array $ids, ?int $bouquet, array $series = []) use ($reader, $db, $store, &$currentJob, &$fault, &$faultPath): void {
-    if ($fault && $ids && $store->rawJob($currentJob)['phase'] === 'final_cache') {
+    if ($fault && $ids && in_array($store->rawJob($currentJob)['phase'], ['catalog_cache', 'final_cache'], true)) {
         $fault = false;$faultPath = STREAMS_TMP_PATH . 'stream_' . (int) $ids[0];
         if (is_file($faultPath)) unlink($faultPath);
         mkdir($faultPath, 0700);
@@ -183,14 +183,20 @@ checkCache(file_get_contents(STREAMS_TMP_PATH . 'stream_900001') === 'UNRELATED_
     && file_get_contents(SERIES_TMP_PATH . 'series_900001') === 'UNRELATED_SERIES_CACHE_SENTINEL'
     && file_get_contents(CACHE_TMP_PATH . 'unrelated_cache') === 'UNRELATED_GENERIC_CACHE_SENTINEL', 'Owned cache refresh leaves unrelated stream, series and generic files untouched');
 
-// Simulate an actual atomic-rename failure during the durable final cache pass.
+// A stable incremental sync correctly performs no publication. Change one
+// source-owned field before simulating a real atomic-rename failure in its
+// durable publication pass; the next job must recover the pending intent.
+$catalog['get_live_streams'][0]['epg_channel_id'] = 'cache.repaired.epg';
 $fault = true;
 $failed = $drain($store->queue($sourceId, 'sync')['id'], true);
-checkCache($failed['state'] === 'failed' && $failed['phase'] === 'final_cache' && $failed['error'] === 'MIRROR_CACHE_FAILED', 'A real cache publication failure cannot mark the import successful');
+checkCache($failed['state'] === 'failed' && in_array($failed['phase'], ['catalog_cache', 'final_cache'], true) && $failed['error'] === 'MIRROR_CACHE_FAILED', 'A real cache publication failure cannot mark the import successful');
 if (!$faultPath || !is_dir($faultPath) || dirname($faultPath) !== rtrim(STREAMS_TMP_PATH, '/')) throw new RuntimeException('Expected isolated cache fault directory');
 rmdir($faultPath);
 $retry = $drain($store->queue($sourceId, 'sync')['id']);
 checkCache($retry['state'] === 'succeeded' && is_file($faultPath), 'A later sync repairs an interrupted cache publication before reporting success');
+$repairedCache = cachedFile($faultPath);
+checkCache($repairedCache['info']['channel_id'] === 'cache.repaired.epg'
+    && (new Importer($pdo, $uuid, $failed['id']))->pendingChanges() === [], 'A new job publishes its predecessor committed change and acknowledges the recovered intent');
 $mappingCount = (int) $pdo->query('SELECT COUNT(*) FROM catalog_mirror_items WHERE source_uuid=' . $pdo->quote($uuid))->fetchColumn();
 checkCache($mappingCount === 11, 'Cache-failure recovery reuses every target and ownership mapping');
 

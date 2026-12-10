@@ -15,6 +15,7 @@ final class CatalogMirror {
     private static function importing(?int $sourceId=null): void {if(self::forcedProxy()&&($sourceId===null||!self::store()->addition()->sourceConfigured($sourceId)))throw new \RuntimeException('MIRROR_PROXY_REQUIRED');if(file_exists('/var/lib/xcvm-independent-updates/catalog-mirror.pause'))throw new \RuntimeException('MIRROR_MAINTENANCE_BUSY');}
     public static function overview(): array {self::gate();return ['sources'=>self::store()->overview(),'tmdb_ready'=>trim((string)SettingsManager::get('tmdb_api_key'))!=='','redirect_policy'=>['mode'=>'direct','source_visible'=>true,'forced_proxy'=>self::forcedProxy()]];}
     public static function save(array $input): array {self::gate();return self::store()->save($input);}
+    public static function schedule(int $id,int $minutes): array {self::gate();return self::store()->schedule($id,$minutes);}
     public static function preview(int $id): array {self::gate();return self::store()->queue($id,'preview');}
     public static function start(int $id,string $planToken=''): array {self::gate();self::importing($id);return self::store()->queue($id,'import',$planToken);}
     public static function sync(int $id): array {self::gate();self::importing($id);return self::store()->queue($id,'sync');}

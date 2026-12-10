@@ -28,13 +28,26 @@ function finishScheduledJob(Store $store, string $id): void {
 }
 try {
     $store = new Store($directory);
+    $fresh=$store->save(['name'=>'Manual by default','url'=>'https://optional.example','username'=>'FIXTURE_ONLY','password'=>'FIXTURE_ONLY']);
+    schedulerCheck($fresh['refresh_minutes']===0,'A new source requires an explicit opt-in for automatic synchronization');
+    $inFlight=$store->queue($fresh['id'],'sync');$before=$store->source($fresh['id']);$jobs=(int)$store->db->query('SELECT COUNT(*) FROM jobs')->fetchColumn();
+    $scheduled=$store->schedule($fresh['id'],360);
+    schedulerCheck($scheduled['refresh_minutes']===360&&$scheduled['job']['id']===$inFlight['id'],'Scheduling can be enabled while the original job continues');
+    $paused=$store->schedule($fresh['id'],0);$after=$store->source($fresh['id']);
+    schedulerCheck($paused['refresh_minutes']===0&&$after['revision']===$before['revision']&&$after['active_job']===$before['active_job']&&$after['sealed']===$before['sealed'],'Disabling future automatic runs leaves the active job, credentials and frozen revision intact');
+    schedulerCheck((int)$store->db->query('SELECT COUNT(*) FROM jobs')->fetchColumn()===$jobs,'Changing a schedule never queues a provider scan or a preview');
+    foreach([-1,1,15.5,true,'15.0',null] as $invalid){try{$store->schedule($fresh['id'],$invalid);throw new RuntimeException('Invalid schedule was accepted');}catch(RuntimeException $e){schedulerCheck($e->getMessage()==='MIRROR_SOURCE_INTERVAL','Invalid schedule is rejected: '.json_encode($invalid));}}
+    finishScheduledJob($store,$inFlight['id']);$saved=$store->save(['id'=>$fresh['id'],'name'=>'Manual by default','url'=>'https://optional.example']);
+    schedulerCheck($saved['refresh_minutes']===0,'Editing a source without a schedule field preserves manual mode');
+    $recovery=json_decode(file_get_contents($directory.'/sources.recovery.json'),true);
+    schedulerCheck($recovery['sources'][0]['refresh_minutes']===0,'The recovery file preserves the administrator manual scheduling choice');
     $sourceId = scheduledSource($store, 15, null);
     $job = $store->queue($sourceId, 'sync');
     finishScheduledJob($store, $job['id']);
     unset($query, $store);
     $store = new Store($directory); // A different timer invocation, not a cached object.
     schedulerCheck($store->next() === null, 'A recently completed real job is not restarted before its fifteen-minute interval');
-    schedulerCheck((int) $store->db->query('SELECT COUNT(*) FROM jobs')->fetchColumn() === 1,
+    schedulerCheck((int) $store->db->query('SELECT COUNT(*) FROM jobs')->fetchColumn() === $jobs+1,
         'Polling a finished source creates no duplicate automatic synchronization');
 
     foreach ([15, 60, 360, 1440] as $minutes) {
