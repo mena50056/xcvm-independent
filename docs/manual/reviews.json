@@ -17,6 +17,18 @@
       "review_note": "مراجعة الدليل الكامل لكل الصفحات والرحلات، وتوسيع فحص التقادم ليشمل القوالب والخدمات وإعدادات الشبكة والمصادر الحديثة مع بقاء بيانات التشغيل الخاصة مستبعدة.",
       "basis_revision": "151aa7e5a075b91373d32c78632e333d36e57122",
       "review_id": "1076d11c0f1282dc68f7c740a39de6a9914a5354d46913740231f69bd220cfcb"
+    },
+    {
+      "reviewed_on": "2026-12-12",
+      "review_note": "Reviewed contextual guide routes, server-side role and page permission filtering, safe limited-account overviews, four-language client and manager readers, detailed settings defaults, generated runtime catalogs and native assets, packaging and authenticated read-only tests.",
+      "basis_revision": "179285f8990d330d37c5cf78fd9d85828ac0dd93",
+      "review_id": "759c8d04cdf63e1c3b3463a76691c85abe4011e60bc155ce64e2ee4652473300"
+    },
+    {
+      "reviewed_on": "2026-12-12",
+      "review_note": "Reviewed contextual help in native pages and modal forms, fixed server scopes and permission filtering, safe restricted-account summaries, hosted client and manager readers, 386 detailed settings defaults, generated catalogs and Cairo assets, and read-only browser, HTTP and package tests.",
+      "basis_revision": "179285f8990d330d37c5cf78fd9d85828ac0dd93",
+      "review_id": "9abdbd336a540d48d807649ebe1183857bdb87e0af1839d33e9ba02f787cea70"
     }
   ]
 }

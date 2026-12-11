@@ -23,6 +23,6 @@
   "panel/src/Public/Views/admin/server_install.php": "92d2c1bb689db06ffd8fffaab1061820544bb827c057a8f6f873f852cade31bd",
   "panel/src/Public/Views/admin/servers.php": "1ae18ee633834899ca775ff75cd1e39291277233a4d9dee61e2bd397a46f435b",
   "panel/src/Public/Views/admin/settings.php": "d7e9df5c95b148c7e0494209a507cfb9ce36d75582562176c13bb72c0bcedd18",
-  "panel/src/Public/routes/admin.php": "7468f71cc299e510a7f0cda71c77e40d9a8ad38b9a8819c70fe7cfba3849e218",
+  "panel/src/Public/routes/admin.php": "ab1bc70f4109a18771d4fe982d432273f3b5428515269a75eafe0248c7ab8d0e",
   "runtime/ui-shared/Branding.php": "44f502160559c2ac35d82b177179d8daf9dd697a683d1e1e9f34f16f4383ca9a"
 }

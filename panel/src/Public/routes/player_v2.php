@@ -1,5 +1,7 @@
 <?php
 
+$router->get('usage_guide', [\XcVm\Public\Controllers\UsageGuideController::class, 'playerV2']);
+
 use XcVm\Public\Controllers\Player\ListingsController;
 use XcVm\Public\Controllers\Player\PlayerProxyController;
 use XcVm\Public\Controllers\Player\PlayerResizeController;

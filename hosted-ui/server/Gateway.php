@@ -32,6 +32,10 @@ final class HorusHostedGateway {
         if($method==='GET'&&$path==='/api/session'){
             $this->respond($this->sessionView());return;
         }
+        if($method==='GET'&&$path==='/api/guide'){
+            $this->account(true);require_once __DIR__.'/UsageGuide.php';require_once dirname(__DIR__,2).'/runtime/ui-shared/Branding.php';
+            $this->respond(HorusHostedUsageGuide::read('client',\Horus\Ui\Branding::name()));return;
+        }
         if($method==='GET'&&$path==='/api/control/password-status'){$this->respond($this->passwordStatus());return;}
         if($method==='GET'&&$path==='/api/maintenance/status'){$this->account(true);require_once dirname(__DIR__).'/maintenance/ClientQueue.php';$this->respond((new \Horus\Maintenance\ClientQueue($this->state))->status());return;}
         if($method==='GET'&&$path==='/api/control/status'){

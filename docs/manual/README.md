@@ -67,3 +67,9 @@ checks committed application changes and updates documentation only. CI remains
 the immediate check on every push. A local hourly job cannot guarantee execution
 while the device or app is unavailable, and it does not inspect runtime-installed
 third-party module pages absent from the repository.
+
+## In-panel contextual reader
+
+The `دليل الاستخدام` button opens the current page in a read-only dialog. Native admin, reseller, both players, customer control and manager sessions each use an authenticated server endpoint with a fixed scope. Permission-hidden topics and related links are removed before JSON is returned. Limited administrators and resellers receive a safe overview on allowed pages rather than operational instructions for actions they may not perform. No source/API appendices or tenant records are sent. Closing the reader clears its contents; opening it rechecks the session and permissions.
+
+`manual.py build` also generates protected `panel/src/resources/manual/pages/*.json` and mirrors the shared reader JS/CSS to the three native asset trees. These outputs ship in normal packages and are checked byte-for-byte by `manual.py check`. They are excluded from the source-review hash to avoid a generation cycle, but stale or missing copies fail the dedicated output check. Edit the canonical docs and `hosted-ui/public/assets/usage-guide.*`, not generated copies. Custom module pages need a reviewed manual entry and an explicit permission gate; otherwise the reader shows its allowed index.

@@ -3,7 +3,7 @@
   "deployment/ensure_horus_home.py": "936451b7814426a4fe8430c121d054283d27d28da15f20183555d2b73e3462b4",
   "deployment/node_update.py": "4e50adb196f666abfdd3b081c52cc727c7f9341e2cfdb9eda7f36729303daa08",
   "deployment/platforms.py": "9cb08aa585060f1b7752780aa0ee868eddf38a7f8338549659a779d6bcf13d5d",
-  "deployment/update-ui-manifest.json": "55e8371163f05be5ffcfcfe7ffcd69ada92928194457b167de259982105bb824",
+  "deployment/update-ui-manifest.json": "59660d0fb55067fd3fc302f0675c0a3da87627034a13509cce7c98d026bffceb",
   "deployment/update_worker.py": "5128482ae4a602ccce39a92a65ccf701689dd2ecf96e0bd711f05aba51ef7111",
   "panel/src/Cli/Commands/BinariesCommand.php": "f2abfb9e3adcf5df59fd844368068c341d7012f5983815f22ad5518dbeff7810",
   "panel/src/Cli/Commands/IndependentLbInstall.php": "badb9d201a99ff958f91c86fd69aff74bfa9c3c8c74afc1c438abd027d21ab75",
@@ -29,6 +29,6 @@
   "panel/src/Public/Views/admin/server_install.php": "92d2c1bb689db06ffd8fffaab1061820544bb827c057a8f6f873f852cade31bd",
   "panel/src/Public/Views/admin/servers.php": "1ae18ee633834899ca775ff75cd1e39291277233a4d9dee61e2bd397a46f435b",
   "panel/src/Public/Views/admin/settings.php": "d7e9df5c95b148c7e0494209a507cfb9ce36d75582562176c13bb72c0bcedd18",
-  "panel/src/Public/routes/admin.php": "7468f71cc299e510a7f0cda71c77e40d9a8ad38b9a8819c70fe7cfba3849e218",
+  "panel/src/Public/routes/admin.php": "ab1bc70f4109a18771d4fe982d432273f3b5428515269a75eafe0248c7ab8d0e",
   "runtime/ui-shared/Branding.php": "44f502160559c2ac35d82b177179d8daf9dd697a683d1e1e9f34f16f4383ca9a"
 }

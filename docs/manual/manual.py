@@ -9,10 +9,12 @@ from __future__ import annotations
 import argparse,base64,collections,datetime,hashlib,html,json,pathlib,re,subprocess,sys
 from zoneinfo import ZoneInfo,ZoneInfoNotFoundError
 from catalog import discover_routes,fingerprint,form_names,source_hashes,template_views
+from settings_reader import settings_fields
 
 HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1]
 SCOPE_NAMES={'admin':'الأدمن','reseller':'الموزع','client':'مركز العميل','manager':'مدير اللوحات','player':'المشغل الكلاسيكي','player_v2':'مشغل الويب الحديث'}
 REQUIRED=('id','scope','route','title_ar','category','summary','prerequisites','steps','fields','actions','verification','troubleshooting','related','sources')
+READER_FIELDS=tuple(key for key in REQUIRED if key!='sources')+('kind',)
 
 def read(path):return json.loads(path.read_text(encoding='utf-8-sig'))
 def write(path,data):path.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n')
@@ -44,6 +46,42 @@ def load_pages(root=ROOT):
         for entry in entries:
             row=dict(entry);row['_document']=path.relative_to(root).as_posix();result.append(row)
     return result
+
+def runtime_artifacts(root):
+    """Protected server data and shared public reader code; no full public catalog."""
+    output={}
+    for path in sorted((root/'docs/manual/pages').glob('*.json')):
+        rows=read(path)['pages']
+        projected=[{key:row[key] for key in READER_FIELDS if key in row} for row in rows]
+        output['panel/src/resources/manual/pages/'+path.name]=json.dumps({'pages':projected},ensure_ascii=False,indent=2)+'\n'
+    if (root/'docs/manual/settings_reader.py').exists():
+        output['panel/src/resources/manual/settings.json']=json.dumps(settings_fields(root),ensure_ascii=False,indent=2)+'\n'
+    for suffix in ('js','css'):
+        source=root/('hosted-ui/public/assets/usage-guide.'+suffix)
+        if source.exists():
+            for scope in ('admin','player','player_v2'):
+                output[f'panel/src/Public/assets/{scope}/xcvm/usage-guide.{suffix}']=source.read_text(encoding='utf-8')
+    for name in ('cairo-panel-400.woff2','cairo-panel-700.woff2','Cairo-OFL.txt'):
+        source=root/'hosted-ui/public/assets'/name
+        if source.exists():
+            for scope in ('player','player_v2'):
+                output[f'panel/src/Public/assets/{scope}/xcvm/{name}']=source.read_bytes()
+    return output
+
+def build_runtime(root):
+    for relative,body in runtime_artifacts(root).items():
+        path=root/relative;path.parent.mkdir(parents=True,exist_ok=True)
+        if isinstance(body,bytes):path.write_bytes(body)
+        else:path.write_text(body,encoding='utf-8',newline='\n')
+
+def check_runtime(root):
+    expected=runtime_artifacts(root)
+    actual={path.relative_to(root).as_posix() for path in (root/'panel/src/resources/manual').rglob('*.json')}
+    wanted={name for name in expected if name.endswith('.json')}
+    assert actual==wanted,'Runtime manual catalog files are stale: run build'
+    for relative,body in expected.items():
+        path=root/relative
+        assert path.is_file() and (path.read_bytes() if isinstance(body,bytes) else path.read_text(encoding='utf-8'))==body,'Runtime manual artifact is stale: '+relative+'; run build'
 
 def check_pages(root=ROOT):
     entries=load_pages(root);seen=set();routes=discover_routes(root);expected={r['id'] for r in routes['pages']}
@@ -77,7 +115,7 @@ def review(root,note,date):
     else:
         try:now=datetime.datetime.now(ZoneInfo('Africa/Cairo')).date().isoformat()
         except ZoneInfoNotFoundError:raise ValueError('Cairo timezone data is unavailable; pass --date with the client date (YYYY-MM-DD)')
-    basis={'schema':1,'reviewed_on':now,'review_note':note.strip(),'basis_revision':code_revision(root),'sources':source_hashes(root),'pages':{r['id']:fingerprint({k:v for k,v in r.items() if not k.startswith('_')}) for r in entries},'settings_reference_sha256':hashlib.sha256((root/'docs/settings-guide-ar.html').read_bytes()).hexdigest()}
+    basis={'schema':1,'reviewed_on':now,'review_note':note.strip(),'basis_revision':code_revision(root),'sources':source_hashes(root),'pages':{r['id']:fingerprint({k:v for k,v in r.items() if not k.startswith('_')}) for r in entries},'settings_reference_sha256':hashlib.sha256((root/'docs/settings-guide-ar.html').read_bytes()).hexdigest(),'journeys_sha256':hashlib.sha256((root/'docs/manual/journeys.json').read_bytes()).hexdigest() if (root/'docs/manual/journeys.json').exists() else None}
     basis['review_id']=fingerprint(basis)
     path=root/'docs/manual/source-review.json'
     history_path=root/'docs/manual/reviews.json';history=read(history_path) if history_path.exists() else {'reviews':[]}
@@ -95,8 +133,11 @@ def check_freshness(root=ROOT):
     entries,_=check_pages(root);actual={r['id']:fingerprint({k:v for k,v in r.items() if not k.startswith('_')}) for r in entries}
     assert actual==record['pages'],'Manual content changed: review and rebuild the generated guide'
     assert hashlib.sha256((root/'docs/settings-guide-ar.html').read_bytes()).hexdigest()==record['settings_reference_sha256'],'The settings volume changed: review and rebuild the full manual'
+    journeys=root/'docs/manual/journeys.json'
+    assert (hashlib.sha256(journeys.read_bytes()).hexdigest() if journeys.exists() else None)==record.get('journeys_sha256'),'The operating journeys changed: review and rebuild the full manual'
     expected=render(root,entries,record)
     assert (root/'docs/manual/index-ar.html').read_text(encoding='utf-8')==expected,'Generated manual is stale: run build'
+    check_runtime(root)
     return {'accepted':True,'documented_pages':len(entries),'route_coverage':len(discover_routes(root)['pages']),'watched_source_files':len(current),'reviewed_on':record['reviewed_on'],'review_id':record['review_id']}
 
 def source_link(entry,revision):
@@ -153,7 +194,7 @@ def main():
     if args.command=='inventory':print(json.dumps(discover_routes(ROOT),ensure_ascii=False,indent=2));return
     if args.command=='review':record=review(ROOT,args.note,args.date);print(json.dumps({'reviewed':True,'review_id':record['review_id'],'source_files':len(record['sources'])}));return
     if args.command=='build':
-        entries,_=check_pages(ROOT);record=read(HERE/'source-review.json');(HERE/'index-ar.html').write_text(render(ROOT,entries,record),encoding='utf-8',newline='\n');print(json.dumps({'built':True,'pages':len(entries)}));return
+        entries,_=check_pages(ROOT);record=read(HERE/'source-review.json');(HERE/'index-ar.html').write_text(render(ROOT,entries,record),encoding='utf-8',newline='\n');build_runtime(ROOT);print(json.dumps({'built':True,'pages':len(entries),'runtime_artifacts':len(runtime_artifacts(ROOT))}));return
     print(json.dumps(check_freshness(ROOT),ensure_ascii=False))
 
 if __name__=='__main__':

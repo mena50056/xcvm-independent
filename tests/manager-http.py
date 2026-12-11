@@ -44,10 +44,14 @@ class OwnerHTTP(unittest.TestCase):
     def test_owner_boundary(self):
         status,session,headers=self.request('session');csrf=session['data']['csrf'];self.assertEqual(status,200);self.assertFalse(session['data']['authenticated']);cookie=headers.get('Set-Cookie','').lower();self.assertIn('path=/manager/',cookie);self.assertIn('secure',cookie);self.assertIn('httponly',cookie);self.assertIn('samesite=strict',cookie)
         self.assertEqual(self.request('overview')[0],401)
+        self.assertEqual(self.request('guide')[0],401)
         self.assertEqual(self.request('login',{'username':'owner','password':self.password},csrf,origin=False)[0],403)
         self.assertEqual(self.request('login',{'username':'owner','password':self.password},'wrong')[0],403)
         self.assertEqual(self.request('login',{'username':'admin','password':self.password},csrf)[0],401)
         s,r,_=self.request('login',{'username':'owner','password':self.password},csrf);self.assertEqual(s,200);csrf=r['data']['csrf'];old_cookie='; '.join(k+'='+v for k,v in self.cookies.items());self.assertEqual(self.request('overview')[0],200)
+        status,guide,_=self.request('guide?scope=client');self.assertEqual(status,200);self.assertEqual(guide['data']['scope'],'manager')
+        self.assertTrue(guide['data']['pages']);self.assertTrue(all(p['id'].startswith('manager:') for p in guide['data']['pages']))
+        self.assertFalse(any('sources' in p for p in guide['data']['pages']))
         import secrets
         data={'request_id':secrets.token_hex(16),'operation':'create','data':{'panel':'SER1','days':30},'account_password':'wrong'};self.assertEqual(self.request('request',data,csrf)[0],403);self.assertEqual(list(self.web.glob('request-*.json')),[])
         data['account_password']=self.password;s,r,_=self.request('request',data,csrf);self.assertEqual(s,200);envelope=(self.web/('request-'+r['data']['id']+'.json')).read_text();self.assertNotIn(self.password,envelope);self.assertNotIn('SER1',envelope)
@@ -68,6 +72,7 @@ class OwnerHTTP(unittest.TestCase):
         account=json.loads((self.web/'owner.json').read_text());self.assertEqual(account['mfa']['last_step'],int(step));self.assertNotIn(secret,json.dumps(account));self.assertNotIn(codes[0],json.dumps(account));self.assertEqual((self.web/'security-key.json').stat().st_mode&0o777,0o600)
         _,r,_=self.request('security');self.assertEqual(r['data']['recovery_remaining'],10);self.assertEqual(len(r['data']['sessions']),1);self.assertNotIn('secret',json.dumps(r));self.assertNotIn('sid_hash',json.dumps(r));self.assertNotIn('HORUS_PLATFORM_OWNER',json.dumps(r))
         first=dict(self.cookies);csrf2,s=self.sign_in();self.assertTrue(s['challenge']);self.assertFalse(s['authenticated']);pending=dict(self.cookies)
+        self.assertEqual(self.request('guide')[0],401,'A pending second factor cannot access the guide')
         for endpoint in ['overview','security','operations','operations/clients?ids=SER1','panel?id=SER1','job?id='+secrets.token_hex(16)]:self.assertEqual(self.request(endpoint)[0],401)
         request={'request_id':secrets.token_hex(16),'operation':'create','data':{'panel':'SER1','days':30},'account_password':self.password};self.assertEqual(self.request('request',request,csrf2)[0],401)
         self.assertEqual(self.request('challenge',{'code':code},csrf2)[0],403,'A TOTP consumed during setup cannot be replayed')

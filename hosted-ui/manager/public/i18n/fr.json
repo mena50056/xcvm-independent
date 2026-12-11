@@ -335,5 +335,13 @@
   "ops_reason_unsupported": "Cette connexion nécessite le runtime MAIN hébergé complet.",
   "opsCacheStale": "Les données de supervision sont anciennes. La connexion actuelle n’est pas confirmée.",
   "opsBackupRunning": "Sauvegarde en cours",
-  "opsProjectionUnavailable": "Les données de supervision sont indisponibles. La gestion des panneaux reste accessible."
+  "opsProjectionUnavailable": "Les données de supervision sont indisponibles. La gestion des panneaux reste accessible.",
+  "guide_title": "Guide d’utilisation",
+  "guide_close": "Fermer",
+  "guide_search": "Rechercher dans le guide",
+  "guide_contents": "Sommaire du guide",
+  "guide_empty": "Aucun sujet correspondant.",
+  "guide_loading": "Chargement du guide de cette page…",
+  "guide_failed": "Impossible de charger le guide. Fermez et réessayez.",
+  "guide_missing": "Aucun guide de cette page n’est disponible pour votre compte. Choisissez un sujet dans le sommaire."
 }

@@ -61,11 +61,15 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
                 check(status==expected,path+' expected '+str(expected)+', received '+str(status)+((' '+str(result.get('error'))) if status!=expected else ''));return result.get('data',result)
             alice=client();csrf=call(alice,'/api/session')['csrf'];request={'operation':'session.status','params':{},'request_id':str(uuid.uuid4())}
             call(alice,'/api/control/status',expected=401)
+            call(alice,'/api/guide',expected=401)
             call(alice,'/api/rpc',request,csrf,401);call(alice,'/api/login',{'username':'alice','password':password},'wrong',403)
             call(alice,'/api/login',{'username':'alice','password':password},csrf,403,'https://evil.example')
             csrf=call(alice,'/api/login',{'username':'alice','password':password},csrf)['csrf'];result=call(alice,'/api/rpc',request,csrf)
             check(result=={'owner':'alice','client_ip':'127.0.0.1'},'Tenant mapping and signed IP ignore spoofed browser headers')
             check(call(alice,'/api/control/status')['ready'] is True,'Canonical paired-account status works without a setup job')
+            guide=call(alice,'/api/guide?scope=manager')
+            check(guide['scope']=='client' and guide['pages'] and all(p['id'].startswith('client:') for p in guide['pages']),'Guide server ignores requested scope and exposes only client topics')
+            check(all('sources' not in p and all(r.startswith('client:') for r in p['related']) for p in guide['pages']),'Guide excludes technical sources and cross-role related topics')
             prepare={'operation':'prepare','data':{'ip':'8.8.4.4','action':'install','ssh_password':secrets.token_urlsafe(32)}}
             call(alice,'/api/control/request',prepare,'bad-csrf',403)
             queued=call(alice,'/api/control/request',prepare,csrf);envelope=(state/('control-request-'+queued['request_id']+'.json')).read_text()
@@ -104,8 +108,10 @@ with tempfile.TemporaryDirectory(prefix='horus-hosted-') as tmp:
             check(call(alice,'/api/control/status')['username']=='alice' and len(calls)==before,'The new setup password works without contacting MAIN')
             accounts['alice']['expires']=int(time.time())-1;save(state/'accounts.json',accounts);call(alice,'/api/rpc',request,csrf,401)
             call(alice,'/api/control/request',prepare,csrf,401)
+            call(alice,'/api/guide',expected=401)
             check(call(bob,'/api/rpc',request,bcsrf)['owner']=='bob','Expiring one account does not affect another tenant')
             accounts['bob']['session_version']=secrets.token_hex(16);save(state/'accounts.json',accounts);call(bob,'/api/rpc',request,bcsrf,401)
+            call(bob,'/api/guide',expected=401)
             bcsrf=call(bob,'/api/login',{'username':'bob','password':password},bcsrf)['csrf'];call(bob,'/api/logout',{},bcsrf);call(bob,'/api/session');call(bob,'/api/rpc',request,bcsrf,403)
             anonymous=client();acsrf=call(anonymous,'/api/session')['csrf']
             # The limiter includes earlier successful attempts on the same IP.

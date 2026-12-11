@@ -1,5 +1,7 @@
 <?php
 
+$router->get('usage_guide', [\XcVm\Public\Controllers\UsageGuideController::class, 'admin']);
+
 $router->api('assistant', [\XcVm\Public\Controllers\Admin\AssistantController::class, 'index']);
 $router->api('iptv_org', [\XcVm\Public\Controllers\Admin\Ajax\IptvOrgAjaxController::class, 'index']);
 $router->get('catalog_mirror', [\XcVm\Public\Controllers\Admin\CatalogMirrorController::class, 'index']);

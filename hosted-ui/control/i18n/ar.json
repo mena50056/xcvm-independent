@@ -422,5 +422,13 @@
   "maintenance_currentRelease": "الإصدار الحالي",
   "maintenance_alreadyInstalled": "أنت على آخر إصدار متاح. هذا الإصدار الموثّق مثبت بالفعل على جميع المكونات المسجّلة.",
   "maintenance_installed": "مثبّت بالفعل",
-  "import_native": "نسخة النظام الأصلية"
+  "import_native": "نسخة النظام الأصلية",
+  "guide_title": "دليل الاستخدام",
+  "guide_close": "إغلاق",
+  "guide_search": "ابحث في دليل الاستخدام",
+  "guide_contents": "موضوعات الدليل",
+  "guide_empty": "لا توجد موضوعات مطابقة.",
+  "guide_loading": "جاري تحميل شرح الصفحة…",
+  "guide_failed": "تعذر تحميل الدليل. أغلقه وحاول مرة أخرى.",
+  "guide_missing": "شرح هذه الصفحة غير متاح ضمن صلاحيات حسابك. اختر موضوعًا من الفهرس."
 }

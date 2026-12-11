@@ -75,16 +75,19 @@ class LayoutRenderer {
 
 		if ($scope === 'player') {
 			require MAIN_HOME . 'Public/Views/layouts/player/header.php';
+			require MAIN_HOME . 'Public/Views/layouts/usage_guide.php';
 			return;
 		}
 
 		if ($scope === 'player_v2') {
 			require MAIN_HOME . 'Public/Views/layouts/player_v2/header.php';
+			require MAIN_HOME . 'Public/Views/layouts/usage_guide.php';
 			return;
 		}
 
 		if ($scope === 'reseller') {
 			require MAIN_HOME . 'Public/Views/layouts/reseller/header.php';
+			require MAIN_HOME . 'Public/Views/layouts/usage_guide.php';
 			// header may set $rModal in local scope; propagate to $GLOBALS so the
 			// footer/renderer can read it later.
 			if (isset($rModal)) {
@@ -94,6 +97,7 @@ class LayoutRenderer {
 		}
 
 		require MAIN_HOME . 'Public/Views/admin/header.php';
+		require MAIN_HOME . 'Public/Views/layouts/usage_guide.php';
 
 		// header.php sets $rModal in local scope; propagate to $GLOBALS so
 		// that renderFooter() can read it later.

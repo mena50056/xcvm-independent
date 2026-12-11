@@ -1,5 +1,7 @@
 <?php
 
+$router->get('usage_guide', [\XcVm\Public\Controllers\UsageGuideController::class, 'player']);
+
 use XcVm\Public\Controllers\Player\EpisodesController;
 use XcVm\Public\Controllers\Player\HomeController;
 use XcVm\Public\Controllers\Player\ListingsController;

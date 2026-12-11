@@ -46,3 +46,10 @@ Do not deploy production or publish a release merely to update the manual.
 When delivering a new user-facing manual export, regenerate and visually inspect
 the local HTML/PDF set. Keep PDFs, credentials, runtime captures and private QA
 artifacts out of Git. See `docs/manual/README.md` for maintenance details.
+
+The in-panel guide is generated from the same canonical manual. `manual.py build`
+also refreshes protected `panel/src/resources/manual` data and native copies of
+`hosted-ui/public/assets/usage-guide.*`; `check` rejects stale generated copies.
+Keep fixed server scopes and permission filtering in all guide endpoints. Never
+serve the complete manual catalog as a public asset or merely hide unauthorized
+sections in the browser. Include contextual help when adding or renaming pages.

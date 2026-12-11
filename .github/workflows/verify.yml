@@ -41,6 +41,11 @@ jobs:
       - run: for test in tests/ui-runtime-*.php; do php "$test"; done
       - run: python3 tests/ui-runtime-deployment.py
       - run: php tests/manager.php
+      - run: php tests/usage-guide-access.php
+      - run: python3 tests/usage-guide-http.py
+      - run: python3 deployment/test_manual_package.py
+      - run: php hosted-ui/test_usage_guide.php
+      - run: node hosted-ui/test_usage_guide_ui.mjs
       - run: php tests/manager-security.php
       - run: php tests/manager-monitor.php
       - run: sudo python3 tests/manager-monitor-probe.py
@@ -76,6 +81,7 @@ jobs:
       - name: Verify Arabic manual coverage and source review
         run: |
           python3 -B tests/manual-docs.py
+          python3 -B tests/manual-settings-reader.py
           python3 docs/manual/manual.py check
       - uses: shivammathur/setup-php@v2
         with:

@@ -422,5 +422,13 @@
   "maintenance_currentRelease": "Version actuelle",
   "maintenance_alreadyInstalled": "Vous êtes à jour. Cette version vérifiée est déjà installée sur tous les composants enregistrés.",
   "maintenance_installed": "Installée",
-  "import_native": "Sauvegarde native"
+  "import_native": "Sauvegarde native",
+  "guide_title": "Guide d’utilisation",
+  "guide_close": "Fermer",
+  "guide_search": "Rechercher dans le guide",
+  "guide_contents": "Sommaire du guide",
+  "guide_empty": "Aucun sujet correspondant.",
+  "guide_loading": "Chargement du guide de cette page…",
+  "guide_failed": "Impossible de charger le guide. Fermez et réessayez.",
+  "guide_missing": "Aucun guide de cette page n’est disponible pour votre compte. Choisissez un sujet dans le sommaire."
 }

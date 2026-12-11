@@ -422,5 +422,13 @@
   "maintenance_currentRelease": "Current release",
   "maintenance_alreadyInstalled": "You are up to date. This verified release is already installed on all registered components.",
   "maintenance_installed": "Installed",
-  "import_native": "Native backup"
+  "import_native": "Native backup",
+  "guide_title": "Usage guide",
+  "guide_close": "Close",
+  "guide_search": "Search your guide",
+  "guide_contents": "Guide contents",
+  "guide_empty": "No matching topics.",
+  "guide_loading": "Loading this page’s guide…",
+  "guide_failed": "The guide could not be loaded. Close and try again.",
+  "guide_missing": "This page has no guide available for your account. Choose a topic from the contents."
 }

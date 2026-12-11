@@ -422,5 +422,13 @@
   "maintenance_currentRelease": "Versión actual",
   "maintenance_alreadyInstalled": "Estás al día. Esta versión verificada ya está instalada en todos los componentes registrados.",
   "maintenance_installed": "Instalada",
-  "import_native": "Copia nativa"
+  "import_native": "Copia nativa",
+  "guide_title": "Guía de uso",
+  "guide_close": "Cerrar",
+  "guide_search": "Buscar en la guía",
+  "guide_contents": "Contenido de la guía",
+  "guide_empty": "No hay temas coincidentes.",
+  "guide_loading": "Cargando la guía de esta página…",
+  "guide_failed": "No se pudo cargar la guía. Cierre e inténtelo de nuevo.",
+  "guide_missing": "La guía de esta página no está disponible para su cuenta. Elija un tema del índice."
 }

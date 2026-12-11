@@ -1,5 +1,7 @@
 <?php
 
+$router->get('usage_guide', [\XcVm\Public\Controllers\UsageGuideController::class, 'reseller']);
+
 $router->api('assistant', [\XcVm\Public\Controllers\Reseller\AssistantController::class, 'index']);
 
 use XcVm\Public\Controllers\Admin\Ajax\CategoryTemplateAjaxController;

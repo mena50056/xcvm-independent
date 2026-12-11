@@ -4,6 +4,8 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 DATA={'config','tmp','content','signals','storage','backups','bin','modules_archives','.module_backups'}
 FORBIDDEN={'.git','node_modules','private','.runtime-state','__pycache__'}
 def sources():
+    for name in ['hosted-ui/server/UsageGuide.php','hosted-ui/public/assets/usage-guide.js','hosted-ui/public/assets/usage-guide.css']:
+        yield name,ROOT/name
     for folder in ['panel/src','hosted-ui/full','hosted-ui/control','hosted-ui/lifecycle','hosted-ui/manager','hosted-ui/maintenance','runtime/ui-shared']:
         base=ROOT/folder
         for directory,dirs,names in os.walk(base,followlinks=False):

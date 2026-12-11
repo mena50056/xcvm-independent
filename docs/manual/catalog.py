@@ -20,6 +20,10 @@ def source_files(root:pathlib.Path)->list[str]:
     result=[];indexed=git_root(root)
     for name in git_files(root):
         path=pathlib.PurePosixPath(name)
+        # Generated runtime projections have their own exact-content check. Including
+        # them in the review hash would make review -> build invalidate itself.
+        if name.startswith('panel/src/resources/manual/'):continue
+        if re.fullmatch(r'panel/src/Public/assets/(admin|player|player_v2)/xcvm/usage-guide\.(js|css)',name):continue
         if not name.startswith(ROOTS) or path.suffix.lower() not in EXTENSIONS:continue
         if any(part in EXCLUDED_PARTS for part in path.parts) or path.name.startswith('test_') or path.name.endswith('_test.go'):continue
         if '/config/' in name and not name.startswith('panel/src/Core/Config/'):continue

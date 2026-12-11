@@ -10,11 +10,13 @@ try{
     $outer=(string)parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);if(!str_starts_with($outer,$base.'/')){http_response_code(404);exit;}$path=substr($outer,strlen($base));
     if(preg_match('~^/assets/(app\.(?:js|css)|operations\.js|i18n/(?:en|ar|fr|es)\.json)$~D',$path,$m)){$file=__DIR__.'/public/'.$m[1];header('Content-Type: '.(['js'=>'text/javascript','css'=>'text/css','json'=>'application/json'][pathinfo($file,PATHINFO_EXTENSION)]));readfile($file);exit;}
     if(preg_match('~^/assets/(horus\.svg|cairo-panel-(?:400|700)\.woff2)$~D',$path,$m)){$file=dirname(__DIR__).'/public/assets/'.$m[1];header('Content-Type: '.(str_ends_with($file,'.svg')?'image/svg+xml':'font/woff2'));readfile($file);exit;}
+    if(preg_match('~^/assets/usage-guide\.(js|css)$~D',$path,$m)){header('Content-Type: '.($m[1]==='js'?'text/javascript':'text/css'));readfile(dirname(__DIR__).'/public/assets/usage-guide.'.$m[1]);exit;}
     if($path==='/assets/qrcode.js'){header('Content-Type: text/javascript');readfile(dirname(__DIR__,2).'/panel/src/Public/assets/admin/vendor/libs/qrcode-generator/qrcode.js');exit;}
     if($path==='/'){header('Content-Type: text/html; charset=utf-8');echo str_replace('@@BASE@@',htmlspecialchars($base,ENT_QUOTES),file_get_contents(__DIR__.'/public/index.html'));exit;}
     if(!str_starts_with($path,'/api/')){http_response_code(404);exit;}
     header('Content-Type: application/json');$config=Common::read($state.'/control.json',8192);$auth=new \Horus\Manager\Auth($state,$base);$auth->start();$method=$_SERVER['REQUEST_METHOD']??'GET';$queue=new \Horus\Manager\Queue($state);
     if($method==='GET'&&$path==='/api/session'){$result=$auth->status();}
+    elseif($method==='GET'&&$path==='/api/guide'){$auth->account();require_once dirname(__DIR__).'/server/UsageGuide.php';$result=HorusHostedUsageGuide::read('manager');}
     elseif($method==='GET'&&$path==='/api/security'){$result=$auth->overview();}
     elseif($method==='GET'&&$path==='/api/overview'){$auth->account();$result=$queue->snapshot();$result['server_time']=time();}
     elseif($method==='GET'&&$path==='/api/operations'){$auth->account();$result=$queue->operations();$result['server_time']=time();}

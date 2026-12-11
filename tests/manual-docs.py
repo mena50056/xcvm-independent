@@ -132,6 +132,7 @@ class ManualDocumentationTests(unittest.TestCase):
         record = manual.review(self.root, REVIEW_NOTE, "2026-12-11")
         entries, _ = manual.check_pages(self.root)
         self.put(GENERATED, fixture_render(self.root, entries, record))
+        manual.build_runtime(self.root)
         return record
 
     def stale(self, expected):
@@ -288,6 +289,32 @@ class ManualDocumentationTests(unittest.TestCase):
     def test_review_requires_a_meaningful_acknowledgement(self):
         with self.assertRaisesRegex(AssertionError, "30\\+ characters"):
             manual.review(self.root, "ok", "2026-12-11")
+
+    def test_runtime_projection_is_protected_and_omits_sources(self):
+        generated = self.root / 'panel/src/resources/manual/pages/fixture.json'
+        row = json.loads(generated.read_text(encoding='utf-8'))['pages'][0]
+        self.assertEqual(row['id'], self.page['id'])
+        self.assertNotIn('sources', row)
+        self.assertFalse((self.root / 'panel/src/Public/manual').exists())
+
+    def test_operating_journey_changes_require_review(self):
+        self.put('docs/manual/journeys.json', '{"journeys": []}\n')
+        with self.assertRaisesRegex(AssertionError, 'operating journeys changed'):
+            manual.check_freshness(self.root)
+
+    def test_stale_runtime_catalog_fails_even_after_source_review(self):
+        path = self.root / 'panel/src/resources/manual/pages/fixture.json'
+        path.write_text('{"pages": []}', encoding='utf-8')
+        with self.assertRaisesRegex(AssertionError, 'Runtime manual artifact is stale'):
+            manual.check_freshness(self.root)
+
+    def test_runtime_assets_must_match_the_shared_reader(self):
+        self.put('hosted-ui/public/assets/usage-guide.js', 'window.reader = true;\n')
+        manual.build_runtime(self.root)
+        self.assertTrue(manual.check_freshness(self.root)['accepted'])
+        self.put('panel/src/Public/assets/player/xcvm/usage-guide.js', 'window.reader = false;\n')
+        with self.assertRaisesRegex(AssertionError, 'Runtime manual artifact is stale'):
+            manual.check_freshness(self.root)
 
     def test_crlf_only_source_changes_do_not_invalidate_semantic_review(self):
         path = self.root / CONTROLLER

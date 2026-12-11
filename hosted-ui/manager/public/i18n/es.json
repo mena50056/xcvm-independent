@@ -335,5 +335,13 @@
   "ops_reason_unsupported": "Esta conexión necesita el entorno MAIN alojado completo.",
   "opsCacheStale": "Los datos de supervisión están desactualizados. No se confirmó la conexión actual.",
   "opsBackupRunning": "Copia en curso",
-  "opsProjectionUnavailable": "No se pueden actualizar los datos de supervisión. La gestión de paneles sigue disponible."
+  "opsProjectionUnavailable": "No se pueden actualizar los datos de supervisión. La gestión de paneles sigue disponible.",
+  "guide_title": "Guía de uso",
+  "guide_close": "Cerrar",
+  "guide_search": "Buscar en la guía",
+  "guide_contents": "Contenido de la guía",
+  "guide_empty": "No hay temas coincidentes.",
+  "guide_loading": "Cargando la guía de esta página…",
+  "guide_failed": "No se pudo cargar la guía. Cierre e inténtelo de nuevo.",
+  "guide_missing": "La guía de esta página no está disponible para su cuenta. Elija un tema del índice."
 }
