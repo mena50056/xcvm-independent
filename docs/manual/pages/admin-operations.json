@@ -1,0 +1,4488 @@
+{
+  "schema": 1,
+  "pages": [
+    {
+      "id": "admin:users",
+      "scope": "admin",
+      "route": "users",
+      "title_ar": "إدارة حسابات الموزعين والمستخدمين الإداريين",
+      "category": "الحسابات والصلاحيات",
+      "summary": "تدير الحسابات التي تدخل إلى لوحة الإدارة أو التوزيع؛ هذه ليست اشتراكات المشاهدة الموجودة في Lines. يعرض الجدول مالك الحساب ومجموعته ورصيده وعدد الخطوط وأجهزة MAG وEnigma التابعة له.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابدأ بالبحث باسم الحساب، أو اختر الموزع الأب من مرشح الموزع.",
+        "استخدم مرشح الحالة لعرض المفعّلين أو المعطّلين، أو اختر مجموعة صلاحيات بعينها.",
+        "افتح إجراء التعديل لقراءة المجموعة والمالك وسقف الباقات قبل تغيير أي رصيد.",
+        "لتعديل الرصيد افتح Adjust Credits، وأدخل المقدار وسبب العملية ثم احفظ مرة واحدة وراجع النتيجة في سجل الائتمان."
+      ],
+      "fields": [
+        {
+          "name": "Search",
+          "description": "بحث الحسابات."
+        },
+        {
+          "name": "Reseller",
+          "description": "تقييد النتائج بحساب أب."
+        },
+        {
+          "name": "Status / Group",
+          "description": "حالة الدخول أو مجموعة الصلاحيات."
+        },
+        {
+          "name": "Credits amount / reason",
+          "description": "قيمة تعديل الرصيد وسبب محاسبي يظهر في السجل."
+        }
+      ],
+      "actions": [
+        "تعديل الحساب، وتعديل الرصيد، والتفعيل والتعطيل والحذف وفق صلاحية المستخدم.",
+        "تعطيل الحساب الإداري ليس نفس إجراء إنهاء اتصالات خط مشاهدة. راجع الملكية والسجلات قبل حذف موزع له عملاء."
+      ],
+      "verification": [
+        "أعد فتح صف الحساب وتأكد من الرصيد والحالة والمالك.",
+        "راجع Credit Logs بدل الاعتماد على قيمة بقيت في نافذة قديمة."
+      ],
+      "troubleshooting": [
+        "غياب زر التعديل يعني غالبًا غياب edit_reguser، وليس خطأ في الجدول.",
+        "لا تكرر طلب تعديل رصيد إذا انقطعت الاستجابة؛ حدّث الجدول والسجل أولًا."
+      ],
+      "related": [
+        "admin:user",
+        "admin:groups",
+        "admin:credit_logs",
+        "admin:user_logs",
+        "admin:lines"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/UsersController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/users.php",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "id": "admin:user",
+      "scope": "admin",
+      "route": "user",
+      "title_ar": "إضافة موزع أو تعديل حساب إداري",
+      "category": "الحسابات والصلاحيات",
+      "summary": "نموذج هوية الدخول والمجموعة والملكية والرصيد وحدود الباقات المتاحة للحساب. فتحه بمعرّف يعدّل الحساب الموجود؛ معرّف غير موجود يعيدك لقائمة المستخدمين.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "للإضافة افتح User دون id؛ وللتعديل افتحه من صف الحساب المطلوب.",
+        "أدخل اسم الدخول وكلمة المرور والبريد، ثم اختر مجموعة الصلاحيات والمالك الأب.",
+        "راجع الرصيد الظاهر، وأدخل سببًا واضحًا عند تعديله. لا تعوّض فرقًا محاسبيًا بتغيير حساب آخر.",
+        "إن أردت تقييد الموزع بباقات محددة، فعّل حد الباقات وحدد القائمة المسموحة، ثم احفظ وأعد فتح الحساب."
+      ],
+      "fields": [
+        {
+          "name": "username / password",
+          "description": "بيانات دخول الموزع أو الإدارة، وليست بيانات خط مشاهدة. عند تعديل حساب قائم يُترك حقل كلمة المرور فارغًا للاحتفاظ بالقديمة."
+        },
+        {
+          "name": "member_group_id",
+          "description": "المجموعة التي تمنح دور الحساب وصلاحياته."
+        },
+        {
+          "name": "owner_id",
+          "description": "الموزع أو الحساب الأب."
+        },
+        {
+          "name": "credits / credits_reason",
+          "description": "الرصيد والتفسير المحاسبي للتعديل."
+        },
+        {
+          "name": "reseller_dns",
+          "description": "عنوان DNS خاص بروابط هذا الموزع حسب مسارات النظام."
+        },
+        {
+          "name": "bouquet_limit_enabled / allowed_bouquets[]",
+          "description": "حد الباقات التي يجوز للحساب استعمالها."
+        },
+        {
+          "name": "reset_2fa",
+          "description": "إعادة ضبط مصادقة الحساب الثنائية؛ لا تستخدمه إلا لاسترداد حساب صاحب الصلاحية."
+        }
+      ],
+      "actions": [
+        "حفظ الحساب أو تعديله؛ إعادة ضبط 2FA إجراء حساس يؤثر في طريقة دخوله."
+      ],
+      "verification": [
+        "راجع أن المجموعة والمالك والرصيد وحد الباقات ظهرت كما قصدت."
+      ],
+      "troubleshooting": [
+        "إذا ظهر تعارض في مراجعة الرصيد أو حد الباقات، أعد تحميل أحدث قيمة بدل إعادة إرسال نموذج قديم.",
+        "لا تخلط هذه الصفحة بمدير اللوحات المركزي؛ صلاحياتهما منفصلة."
+      ],
+      "related": [
+        "admin:users",
+        "admin:group",
+        "admin:packages",
+        "admin:credit_logs"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/UserController.php",
+          "line": 22
+        },
+        {
+          "file": "panel/src/Public/Views/admin/user.php",
+          "line": 29
+        },
+        {
+          "file": "panel/src/Domain/User/UserService.php",
+          "line": 43
+        },
+        {
+          "file": "panel/src/Domain/User/UserCredits.php",
+          "line": 39
+        }
+      ]
+    },
+    {
+      "id": "admin:user_mass",
+      "scope": "admin",
+      "route": "user_mass",
+      "title_ar": "تعديل حسابات الموزعين جماعيًا",
+      "category": "الحسابات والصلاحيات",
+      "summary": "ينقل أو يغيّر بيانات مجموعة حسابات إدارية مختارة في عملية واحدة؛ لا ينشئ اشتراكات مشاهدة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر الحسابات المقصودة في قائمة المصدر أو أدوات الاختيار.",
+        "فعّل مربع c_ المقابل لكل حقل تريد تغييره، ثم اختر المالك أو المجموعة أو DNS أو الحالة الجديدة.",
+        "لتخصيص تكلفة الحزم افتح Package Override، وأدخل أسعار الحزم المقصودة ثم راجع مفتاح تطبيق التجاوز؛ انتبه لسلوك الخلية الفارغة الموضح في النموذج.",
+        "راجع عدد الحسابات والنطاق؛ اترك مفاتيح الحقول الأخرى غير مفعّلة ثم نفّذ الحفظ."
+      ],
+      "fields": [
+        {
+          "name": "users_selected",
+          "description": "معرّفات الحسابات المستهدفة."
+        },
+        {
+          "name": "owner_id / c_owner_id",
+          "description": "نقل الملكية عند تفعيل خيار تطبيقه."
+        },
+        {
+          "name": "member_group_id / c_member_group_id",
+          "description": "تبديل المجموعة المستهدفة."
+        },
+        {
+          "name": "reseller_dns / c_reseller_dns",
+          "description": "تغيير DNS للحسابات المختارة."
+        },
+        {
+          "name": "status / c_status",
+          "description": "تفعيل أو تعطيل الحسابات المختارة."
+        },
+        {
+          "name": "c_override",
+          "description": "تطبيق أسعار حزم خاصة بالحسابات المختارة من تبويب Package Override. خلايا override_ID تحدد السعر؛ لا تعني تغيير رصيد المستخدم مباشرة."
+        }
+      ],
+      "actions": [
+        "حفظ جماعي؛ تغيير المجموعة أو المالك قد يغيّر نطاق الوصول والباقات المسموحة."
+      ],
+      "verification": [
+        "اختبر حسابًا واحدًا من النتيجة ثم راجع بقية الصفوف بالمالك والمجموعة الجديدين."
+      ],
+      "troubleshooting": [
+        "الرقم الموجود في حقل لا يطبّق وحده إذا كان مفتاح c_ الخاص به غير مفعّل."
+      ],
+      "related": [
+        "admin:users",
+        "admin:user",
+        "admin:groups"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/UserMassController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/user_mass.php",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "id": "admin:groups",
+      "scope": "admin",
+      "route": "groups",
+      "title_ar": "قائمة مجموعات الصلاحيات",
+      "category": "الحسابات والصلاحيات",
+      "summary": "تعرض القوالب التي تمنح دور الأدمن أو الموزع وصلاحيات الإدارة وحدود إنشاء العملاء. المجموعة ليست باقة محتوى.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن اسم المجموعة أو رتّب الجدول حسب المعرّف.",
+        "افتح التعديل لمراجعة نوع المجموعة والصلاحيات والحزم المسموحة.",
+        "أنشئ مجموعة منفصلة عند اختلاف دور موظف عن موزع، ثم اربط الحساب المناسب بها."
+      ],
+      "fields": [
+        {
+          "name": "Group",
+          "description": "اسم قالب الصلاحيات."
+        },
+        {
+          "name": "Type / permissions",
+          "description": "هل المجموعة إدارية أو موزعة وما الإجراءات المسموحة لها."
+        }
+      ],
+      "actions": [
+        "إضافة مجموعة أو تعديلها أو حذفها وفق صلاحيات الصفحة. لا تحذف قالبًا مستخدمًا دون مراجعة الحسابات المرتبطة."
+      ],
+      "verification": [
+        "افتح حساب المستخدم وتأكد من المجموعة المرتبطة، ثم تحقق من ظهور الصفحات المسموحة له."
+      ],
+      "troubleshooting": [
+        "إخفاء رابط من القائمة ليس بديلًا عن صلاحية التنفيذ؛ راجع الصلاحيات الفعلية في Group."
+      ],
+      "related": [
+        "admin:group",
+        "admin:users",
+        "admin:packages"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/GroupController.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/admin/groups.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:group",
+      "scope": "admin",
+      "route": "group",
+      "title_ar": "إنشاء مجموعة صلاحيات أو تعديلها",
+      "category": "الحسابات والصلاحيات",
+      "summary": "يضبط دور الحسابات التي ترتبط بالمجموعة، وصلاحياتها المتقدمة والحزم والمجموعات الفرعية المسموحة وحدود الحسابات التجريبية.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "أدخل اسمًا يعبّر عن الدور، وحدد هل المجموعة للأدمن أو للموزعين.",
+        "راجع تبويبات الصلاحيات والحزم والمجموعات واختر ما يحتاجه هذا الدور فقط.",
+        "اضبط قيود التجربة والرصيد وإنشاء الموزعين الفرعيين وطول بيانات الدخول.",
+        "إذا فعّلت Require 2FA فجهّز طريقة تسجيل الحسابات التابعة أولًا، ثم احفظ واختبر مستخدمًا من المجموعة."
+      ],
+      "fields": [
+        {
+          "name": "is_admin / is_reseller",
+          "description": "نوع الدور الذي يمنح للحسابات المرتبطة."
+        },
+        {
+          "name": "permissions_selected",
+          "description": "الصفحات والإجراءات المتقدمة المسموحة."
+        },
+        {
+          "name": "packages_selected / groups_selected",
+          "description": "الحزم والمجموعات الفرعية المتاحة."
+        },
+        {
+          "name": "require_2fa",
+          "description": "اشتراط المصادقة الثنائية للحسابات التابعة."
+        },
+        {
+          "name": "total_allowed_gen_trials / total_allowed_gen_in",
+          "description": "سقف توليد التجارب وفترته."
+        },
+        {
+          "name": "minimum_trial_credits / create_sub_resellers_price",
+          "description": "متطلبات الرصيد وتكلفة إنشاء موزع فرعي."
+        },
+        {
+          "name": "minimum_username_length / minimum_password_length",
+          "description": "حدود طول بيانات دخول العملاء."
+        },
+        {
+          "name": "notice_html",
+          "description": "تنبيه يظهر للحسابات وفق استخدام المجموعة."
+        }
+      ],
+      "actions": [
+        "حفظ قالب الصلاحيات؛ تغيير مجموعة مستخدمة يؤثر في جميع أعضائها."
+      ],
+      "verification": [
+        "راجع القالب بعد الحفظ واختبر الدخول بصلاحيات حساب عادي تابع له."
+      ],
+      "troubleshooting": [
+        "لا تختبر تقليص صلاحياتك الوحيدة دون وجود حساب إدارة صالح للاسترداد."
+      ],
+      "related": [
+        "admin:groups",
+        "admin:users",
+        "admin:package"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/GroupEditController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/group.php",
+          "line": 32
+        }
+      ]
+    },
+    {
+      "id": "admin:lines",
+      "scope": "admin",
+      "route": "lines",
+      "title_ar": "إدارة اشتراكات المشاهدة Lines",
+      "category": "الاشتراكات والباقات",
+      "summary": "قائمة اشتراكات اسم المستخدم وكلمة المرور. تعرض المالك والحالة والاتصالات والانتهاء، وتوفر تنزيل قوائم المشاهدة والتعديل الفردي أو الجماعي.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث باسم الاشتراك، أو اختر مالكه ثم حالة Active أو Disabled أو Banned أو Expired أو Trial وغيرها.",
+        "افتح Edit لتعديل اشتراك بعينه، أو Download لتنزيل القائمة بالصيغة والسيرفر المعروضين.",
+        "للإجراء الجماعي حدد الصفوف أولًا ثم اختر التفعيل أو التعطيل أو الحظر أو رفعه أو إنهاء الاتصال أو الحذف.",
+        "إن احتجت تشخيص المشاهدة، افتح اتصالات الخط أو سجل نشاطه بدل تغيير كلمة مروره مباشرة."
+      ],
+      "fields": [
+        {
+          "name": "Owner / Status",
+          "description": "مرشحات المالك وحالة الاشتراك."
+        },
+        {
+          "name": "Expiration / Connections",
+          "description": "انتهاء الاشتراك وعدد اتصالاته الحالية والمسموحة."
+        },
+        {
+          "name": "Download Playlist",
+          "description": "اختيار صيغة القائمة ورابط الخدمة المولد من إعدادات السيرفر والبروكسي."
+        }
+      ],
+      "actions": [
+        "Enable/Disable وBan/Unban للحساب المختار.",
+        "Kill ينهي الاتصال القائم؛ Delete يحذف سجل الاشتراك.",
+        "التصدير CSV وتنزيل القائمة يعرضان بيانات مشاهدة؛ احتفظ بالملفات لدى صاحب الاشتراك."
+      ],
+      "verification": [
+        "اختبر رابطًا مولدًا جديدًا بعد تعديل الباقات أو بيانات الدخول."
+      ],
+      "troubleshooting": [
+        "المشترك المنتهي لا يعود نشطًا بمجرد Enable إذا بقي تاريخ الانتهاء قديمًا.",
+        "اشتراك MAG أو Enigma يفتح صفحة جهازه عند التعديل بدل النموذج العام."
+      ],
+      "related": [
+        "admin:line",
+        "admin:line_mass",
+        "admin:line_activity",
+        "admin:live_connections",
+        "admin:packages"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/LineListController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/lines.php",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "id": "admin:line",
+      "scope": "admin",
+      "route": "line",
+      "title_ar": "إضافة اشتراك مشاهدة أو تعديله",
+      "category": "الاشتراكات والباقات",
+      "summary": "ينشئ بيانات Xtream للمشاهد، ويحدد مدة الاشتراك والباقات والاتصالات ومخرجات التشغيل والقيود الاختيارية.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "أدخل اسم المستخدم وكلمة المرور أو استعمل أدوات التوليد المتاحة، ثم اختر مالك الاشتراك.",
+        "حدد تاريخ الانتهاء أو No Expire، وعدد الاتصالات، ونوع التجربة أو إعادة البث عند الحاجة.",
+        "اختر الباقات ورتبها، ثم اضبط مخرجات TS/HLS وغيرها وفق ما تسمح به الحزمة.",
+        "استخدم قيود IP وUser Agent والدولة أو السيرفر المفروض فقط إن كانت لديك بيانات ثابتة ومبرر واضح.",
+        "احفظ الاشتراك، ثم افتح تنزيل القائمة من Lines واختبر بياناته بالمشغّل."
+      ],
+      "fields": [
+        {
+          "name": "username / password",
+          "description": "بيانات مشاهدة مستقلة عن حساب الإدارة. عند الإضافة يتيح النموذج توليد القيم الفارغة؛ عند التعديل راجع البيانات الحالية قبل تغييرها."
+        },
+        {
+          "name": "member_id",
+          "description": "مالك الاشتراك."
+        },
+        {
+          "name": "exp_date / no_expire",
+          "description": "موعد الانتهاء أو الاشتراك غير المحدد بموعد."
+        },
+        {
+          "name": "max_connections",
+          "description": "الحد الأقصى للاتصالات المتزامنة."
+        },
+        {
+          "name": "bouquets_selected / bouquet_order",
+          "description": "المحتوى المتاح وترتيب باقاته."
+        },
+        {
+          "name": "access_output[]",
+          "description": "صيغ الإخراج المسموحة."
+        },
+        {
+          "name": "force_server_id / forced_country",
+          "description": "سيرفر أو دولة مفروضان بدل التوزيع العادي."
+        },
+        {
+          "name": "allowed_ips[] / allowed_ua[] / bypass_ua",
+          "description": "قيود عنوان العميل ووكيله والاستثناء من شرط الوكيل."
+        },
+        {
+          "name": "is_isplock / isp_clear",
+          "description": "قفل الشبكة أو مسح ارتباط سابق."
+        },
+        {
+          "name": "category_template_id",
+          "description": "قالب عرض التصنيفات المرتبط بهذا الاشتراك."
+        }
+      ],
+      "actions": [
+        "حفظ الإضافة أو التعديل؛ تغيير كلمة المرور أو الباقات يؤثر في استخدام بيانات المشاهدة الحالية."
+      ],
+      "verification": [
+        "راجع التاريخ والحد والباقات في Lines، ثم اختبر قناة وفيلمًا ضمن الباقات المسموحة."
+      ],
+      "troubleshooting": [
+        "إذا ظهرت قائمة فارغة فراجع الباقات وصيغ الإخراج وتاريخ الانتهاء قبل إضافة محتوى مكرر.",
+        "قيود IP وISP وUser Agent قد ترفض جهازًا صحيح البيانات إذا تغيرت شبكته."
+      ],
+      "related": [
+        "admin:lines",
+        "admin:line_mass",
+        "admin:bouquets",
+        "admin:packages",
+        "admin:line_activity"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/LineController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/line.php",
+          "line": 57
+        },
+        {
+          "file": "panel/src/Domain/Line/LineService.php",
+          "line": 38
+        }
+      ]
+    },
+    {
+      "id": "admin:line_mass",
+      "scope": "admin",
+      "route": "line_mass",
+      "title_ar": "تعديل الاشتراكات جماعيًا",
+      "category": "الاشتراكات والباقات",
+      "summary": "يغيّر مجموعة مختارة من اشتراكات المشاهدة، مع مفاتيح منفصلة تحدد الحقول التي تطبق فعليًا.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد اشتراكات واضحة من الفلاتر أو الاختيار ثم راجع العدد.",
+        "فعّل c_ بجانب الحقل المراد، مثل المالك أو الانتهاء أو الاتصالات أو الباقات.",
+        "اختر السلوك الجديد للحقول المفعّلة واترك بقية المفاتيح مغلقة.",
+        "راجع أثر تغيير الباقات والقيود ثم نفّذ، واختبر اشتراكًا واحدًا من النتيجة."
+      ],
+      "fields": [
+        {
+          "name": "users_selected",
+          "description": "مجموعة الخطوط المستهدفة."
+        },
+        {
+          "name": "c_exp_date / exp_date / no_expire",
+          "description": "تطبيق انتهاء جديد، وليس بالضرورة زيادة مدة من تاريخ كل مشترك."
+        },
+        {
+          "name": "c_max_connections / max_connections",
+          "description": "تغيير الحد المتزامن."
+        },
+        {
+          "name": "c_bouquets / bouquets",
+          "description": "تطبيق تعديل الباقات حسب السلوك المعروض."
+        },
+        {
+          "name": "reset_isp_lock",
+          "description": "مسح القفل الشبكي السابق."
+        },
+        {
+          "name": "c_access_output / access_output[]",
+          "description": "تطبيق صيغ إخراج جديدة."
+        }
+      ],
+      "actions": [
+        "حفظ جماعي لحقول محددة؛ لا يعد هذا زر تجديد محاسبي تلقائي لكل حزمة."
+      ],
+      "verification": [
+        "أعد التصفية وافتح عينات للتحقق من التاريخ والباقات والمخرجات الجديدة."
+      ],
+      "troubleshooting": [
+        "تأكد من مفاتيح c_؛ الحقول غير المؤشرة لا تُختار لمجرد تعبئة قيمتها."
+      ],
+      "related": [
+        "admin:lines",
+        "admin:line",
+        "admin:packages"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/LineMassController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/line_mass.php",
+          "line": 22
+        }
+      ]
+    },
+    {
+      "id": "admin:packages",
+      "scope": "admin",
+      "route": "packages",
+      "title_ar": "قائمة حزم الاشتراك والتسعير",
+      "category": "الاشتراكات والباقات",
+      "summary": "تجمع القوالب التي تحدد مدة الاشتراك وتكلفته الائتمانية وباقاته ومخرجاته والقيود الافتراضية، وتختلف عن Bouquet التي تحدد المحتوى فقط.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن الحزمة المناسبة للتجربة أو للاشتراك الرسمي.",
+        "افتح الحزمة لمراجعة المدة والتكلفة والمجموعات التي يمكنها استعمالها.",
+        "أنشئ حزمة جديدة عندما تختلف المدة أو السعر أو مجموعات الموزعين بدل تعديل حزمة مشتركة بلا مراجعة."
+      ],
+      "fields": [
+        {
+          "name": "Package",
+          "description": "اسم قالب البيع أو التجربة."
+        },
+        {
+          "name": "Credits / duration",
+          "description": "تكلفة الإنشاء ومدته."
+        },
+        {
+          "name": "Groups / bouquets",
+          "description": "من يستطيع استعمال الحزمة وما محتواها."
+        }
+      ],
+      "actions": [
+        "إضافة أو تعديل أو حذف حزمة وفق الصلاحية؛ تعديل القالب ليس وعدًا بتغيير جميع اشتراكات العملاء الموجودة آليًا."
+      ],
+      "verification": [
+        "افتح إنشاء خط أو كود نشط وتأكد من ظهور الحزمة للحساب والمجموعة المقصودين."
+      ],
+      "troubleshooting": [
+        "إذا لم تظهر الحزمة لموزع فراجع مجموعة الموزع ونطاق الحزم المسموح."
+      ],
+      "related": [
+        "admin:package",
+        "admin:groups",
+        "admin:lines",
+        "admin:active_code"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/PackageController.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/admin/packages.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:package",
+      "scope": "admin",
+      "route": "package",
+      "title_ar": "إنشاء حزمة بيع أو تجربة",
+      "category": "الاشتراكات والباقات",
+      "summary": "يعرّف باقات المحتوى والتكلفة والمدة وحد الاتصال ومخرجات التشغيل التي تستعملها إجراءات إنشاء الاشتراكات.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "أدخل اسم الحزمة وحدد إن كانت تجربة أو رسمية، أو فعّل المسارين كما تسمح الواجهة.",
+        "أدخل تكلفة ومدة كل مسار واختر وحدة المدة بدل افتراض أنها أيام دائمًا.",
+        "حدد الباقات والمجموعات المسموحة وعدد الاتصالات وصيغ الإخراج.",
+        "اترك فرض الدولة أو السيرفر فارغًا إلا عند الحاجة، ثم احفظ وجرّب ظهور الحزمة في نموذج إضافة واحد."
+      ],
+      "fields": [
+        {
+          "name": "trial_credits / trial_duration / trial_duration_in",
+          "description": "تكلفة ومدة التجربة ووحدة مدتها."
+        },
+        {
+          "name": "official_credits / official_duration / official_duration_in",
+          "description": "تكلفة الاشتراك الرسمي ومدته ووحدته."
+        },
+        {
+          "name": "bouquets_selected",
+          "description": "الباقات التي تمنحها الحزمة."
+        },
+        {
+          "name": "groups_selected",
+          "description": "المجموعات المسموح لها باستعمالها."
+        },
+        {
+          "name": "max_connections",
+          "description": "الحد الافتراضي المتزامن."
+        },
+        {
+          "name": "output_formats[]",
+          "description": "صيغ الإخراج التي تمنحها الحزمة."
+        },
+        {
+          "name": "force_server_id / forced_country",
+          "description": "تقييد اختياري للتوزيع."
+        }
+      ],
+      "actions": [
+        "حفظ قالب الحزمة؛ تغيير التكلفة يؤثر في عمليات الإنشاء التي تستعمل القالب."
+      ],
+      "verification": [
+        "راجع السعر ووحدة المدة والصيغ بعد الحفظ قبل طرحها للبيع."
+      ],
+      "troubleshooting": [
+        "حزمة بلا باقات صحيحة قد تنتج اشتراكًا لا يعرض المحتوى المطلوب."
+      ],
+      "related": [
+        "admin:packages",
+        "admin:bouquets",
+        "admin:group",
+        "admin:line",
+        "admin:active_code"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/PackageEditController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/package.php",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "id": "admin:active_codes",
+      "scope": "admin",
+      "route": "active_codes",
+      "title_ar": "إدارة أكواد التفعيل والاشتراكات الناتجة",
+      "category": "أكواد التفعيل",
+      "summary": "يعرض الأكواد التي يولّدها النظام لتفعيل الاشتراكات، مع الحزمة والموزع والدفعة والحالة والعميل الناتج عند التفعيل.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر مرشح الدفعة أو الموزع أو الحزمة، ثم ابحث عن الكود المطلوب.",
+        "راجع حالة الكود وبيانات اشتراكه المرتبط قبل إعادة ضبط جهاز أو تمديد مدة.",
+        "استخدم إضافة الأكواد للدفعات الجديدة، أو مدير الدفعات والتعديل الجماعي عند التعامل مع مجموعة كاملة."
+      ],
+      "fields": [
+        {
+          "name": "Code / package",
+          "description": "الكود وحزمة منحه."
+        },
+        {
+          "name": "Reseller / batch",
+          "description": "مالك الكود واسم دفعة الإنشاء."
+        },
+        {
+          "name": "Activation / subscription",
+          "description": "حالة تفعيله والاشتراك الناتج عنه."
+        }
+      ],
+      "actions": [
+        "الإجراءات المتاحة في الصف وفق الحالة والصلاحية، والتصدير وإدارة الدفعات.",
+        "لا تعتبر كود التفعيل نفسه حساب إدارة أو Access Code لفتح مسار اللوحة."
+      ],
+      "verification": [
+        "تأكد من حالة كود معروف ومن وجود الخط المرتبط إذا كان مفعّلًا."
+      ],
+      "troubleshooting": [
+        "الكود غير المستعمل يختلف عن اشتراك منتهٍ سبق تفعيله؛ راجع الحالتين قبل تمديده."
+      ],
+      "related": [
+        "admin:active_code",
+        "admin:active_codes_batch",
+        "admin:active_codes_mass",
+        "admin:codes",
+        "admin:lines"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ActiveCodesController.php",
+          "line": 14
+        },
+        {
+          "file": "panel/src/Public/Views/admin/active_codes.php",
+          "line": 22
+        },
+        {
+          "file": "panel/src/Domain/Line/ActiveCodeService.php",
+          "line": 36
+        }
+      ]
+    },
+    {
+      "id": "admin:active_code",
+      "scope": "admin",
+      "route": "active_code",
+      "title_ar": "معالج توليد أكواد التفعيل",
+      "category": "أكواد التفعيل",
+      "summary": "ينشئ دفعة أكواد بأسماء وإعدادات متناسقة، ويربطها بحزمة ومالك وباقات وعنوان خدمة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر الموزع المستفيد واكتب اسم دفعة يسهل تتبعه لاحقًا.",
+        "حدد شكل الأكواد وعددها وطولها، ثم اختر الحزمة.",
+        "راجع الباقات وعنوان الخدمة والدولة المفروضة إن استعملتها.",
+        "راجع ملخص الدفعة ونفّذ التوليد مرة واحدة، ثم افتح قائمة الأكواد أو مدير الدفعات للتأكد والتصدير."
+      ],
+      "fields": [
+        {
+          "name": "created_by / batch_name",
+          "description": "الموزع ووسم الدفعة."
+        },
+        {
+          "name": "code_format / num_codes / code_length",
+          "description": "شكل الأكواد وعددها؛ الخدمة تقيد العدد بين 1 و500 والطول بين 6 و24 حرفًا."
+        },
+        {
+          "name": "package_id",
+          "description": "حزمة المدة والتكلفة والحدود."
+        },
+        {
+          "name": "bouquets_selected[]",
+          "description": "محتوى الدفعة."
+        },
+        {
+          "name": "dns_base",
+          "description": "عنوان الخدمة الذي يستعمل في الروابط الناتجة."
+        },
+        {
+          "name": "forced_country",
+          "description": "تقييد دولة اختياري."
+        }
+      ],
+      "actions": [
+        "توليد أكواد فعلية؛ لا تعاود التوليد إذا فقدت الاستجابة قبل فحص قائمة الدفعة."
+      ],
+      "verification": [
+        "طابق اسم الدفعة وعدد الأكواد والحزمة مع الملخص، ثم جرّب كود اختبار مخصصًا لذلك."
+      ],
+      "troubleshooting": [
+        "إذا غابت حزمة فراجع صلاحيتها ومجموعاتها؛ لا تستبدلها تلقائيًا بحزمة أعلى."
+      ],
+      "related": [
+        "admin:active_codes",
+        "admin:active_codes_batch",
+        "admin:package"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ActiveCodeController.php",
+          "line": 15
+        },
+        {
+          "file": "panel/src/Public/Views/admin/active_code.php",
+          "line": 53
+        },
+        {
+          "file": "panel/src/Domain/Line/ActiveCodeService.php",
+          "line": 36
+        }
+      ]
+    },
+    {
+      "id": "admin:active_codes_batch",
+      "scope": "admin",
+      "route": "active_codes_batch",
+      "title_ar": "مدير دفعات أكواد التفعيل",
+      "category": "أكواد التفعيل",
+      "summary": "يعرض ملخص الدفعات وأعداد الأكواد وحالاتها ويتيح فتح دفعة أو تصدير بطاقات الأكواد وإجراء عمليات على الدفعة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد الدفعة باسمها وقارن إحصاءاتها بتاريخ الإنشاء والمالك.",
+        "اضغط اسم الدفعة للانتقال إلى أكوادها فقط.",
+        "للتسليم استعمل تصدير Scratch Cards TXT، وراجع أن الملف يخص الدفعة المطلوبة.",
+        "عند تنفيذ إجراء دفعة اقرأ التأكيد والعدد قبل الموافقة."
+      ],
+      "fields": [
+        {
+          "name": "Batch name",
+          "description": "وسم يحدد مجموعة أكواد."
+        },
+        {
+          "name": "Counters",
+          "description": "توزيع الأكواد حسب الحالة."
+        },
+        {
+          "name": "TXT export",
+          "description": "ملف الأكواد القابل للتسليم؛ ليس نسخة احتياطية كاملة للبانل."
+        }
+      ],
+      "actions": [
+        "فتح أكواد الدفعة وتصدير Scratch Cards TXT.",
+        "Enable أو Disable يبدّل حالة أكواد الدفعة؛ Delete يحذف الدفعة وأكوادها بعد التأكيد، وقد يتأثر الخط المرتبط بحسب خدمة الأكواد."
+      ],
+      "verification": [
+        "قارن العدد الظاهر داخل الدفعة مع الملخص والتصدير."
+      ],
+      "troubleshooting": [
+        "تشابه الأسماء لا يعني أن جميع الأكواد تملك نفس حزمة الاشتراك؛ افتح الصفوف عند الشك."
+      ],
+      "related": [
+        "admin:active_codes",
+        "admin:active_code",
+        "admin:active_codes_mass"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ActiveCodesBatchController.php",
+          "line": 13
+        },
+        {
+          "file": "panel/src/Public/Views/admin/active_codes_batch.php",
+          "line": 29
+        },
+        {
+          "file": "panel/src/Domain/Line/ActiveCodeService.php",
+          "line": 36
+        }
+      ]
+    },
+    {
+      "id": "admin:active_codes_mass",
+      "scope": "admin",
+      "route": "active_codes_mass",
+      "title_ar": "إجراءات جماعية على أكواد التفعيل",
+      "category": "أكواد التفعيل",
+      "summary": "يطبق تفعيلًا أو تعطيلًا أو تمديدًا أو تبديل حزمة أو إعادة ضبط جهاز أو حذفًا على نطاق محدد من الأكواد.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر الدفعة أو الموزع المستهدفين، ولا تترك النطاق واسعًا دون قصد.",
+        "اختر نوع العملية: Enable أو Disable أو Extend أو Change Package أو Reset Device أو Delete.",
+        "للتمديد أدخل الأيام، ولتبديل الحزمة اختر الحزمة الجديدة.",
+        "راجع نطاق التأثير ونفّذ Apply مرة واحدة ثم ارجع للقائمة لفحص النتيجة."
+      ],
+      "fields": [
+        {
+          "name": "target_batch / target_reseller",
+          "description": "حدود مجموعة الأكواد."
+        },
+        {
+          "name": "mass_action_type",
+          "description": "نوع العملية الجماعية."
+        },
+        {
+          "name": "days",
+          "description": "أيام التمديد ضمن حدود النموذج."
+        },
+        {
+          "name": "new_package_id",
+          "description": "الحزمة الجديدة عند اختيار تبديل الحزمة."
+        }
+      ],
+      "actions": [
+        "Reset Device يمسح الارتباط بالجهاز بحسب مسار الخدمة.",
+        "Delete يحذف الأكواد والخطوط المرتبطة بها كما ينبه النموذج؛ ليس إخفاء صفوف فقط."
+      ],
+      "verification": [
+        "افحص كودًا مستهدفًا وآخر خارج النطاق لضمان بقاء الثاني دون تغيير."
+      ],
+      "troubleshooting": [
+        "التاريخ الفعلي للاشتراك قد يختلف بين كود غير مفعل وخط سبق تفعيله؛ افحص بيانات النتيجة."
+      ],
+      "related": [
+        "admin:active_codes",
+        "admin:active_codes_batch",
+        "admin:packages"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ActiveCodesMassController.php",
+          "line": 14
+        },
+        {
+          "file": "panel/src/Public/Views/admin/active_codes_mass.php",
+          "line": 16
+        },
+        {
+          "file": "panel/src/Domain/Line/ActiveCodeService.php",
+          "line": 36
+        }
+      ]
+    },
+    {
+      "id": "admin:ips",
+      "scope": "admin",
+      "route": "ips",
+      "title_ar": "عناوين IP المحظورة",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "قائمة قواعد وصول خاصة بـعناوين IP المحظورة؛ يعرض الجدول السجلات وإجراءاتها ولا ينشئ حماية شبكة مستقلة بمجرد فتح الصفحة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن العنوان المحظور قبل إضافة سجل مكرر.",
+        "لإضافة حظر جديد افتح Block IP وأدخل العنوان وسبب الحظر.",
+        "لرفع الحظر استعمل Delete في صف العنوان بعد مراجعة هويته، ثم اختبر طلب عميل مخصصًا للتجربة."
+      ],
+      "fields": [
+        {
+          "name": "ip",
+          "description": "عنوان IPv4 أو IPv6 المراد حظره."
+        },
+        {
+          "name": "notes",
+          "description": "سبب الحظر للتتبع."
+        }
+      ],
+      "actions": [
+        "إضافة عنوان محظور أو حذف الحظر القائم. هذه الواجهة لا تعرض محررًا مستقلًا لتعديل سجل IP موجود."
+      ],
+      "verification": [
+        "تأكد أن القيمة المقصودة وحدها تغيرت."
+      ],
+      "troubleshooting": [
+        "عدم ظهور أثر فوري قد يرتبط بكاش الإعدادات أو بنوع المسار؛ لا تفترض أن قائمة IP تعني قواعد firewall."
+      ],
+      "related": [
+        "admin:ip",
+        "admin:client_logs",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/IpController.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/admin/ips.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:ip",
+      "scope": "admin",
+      "route": "ip",
+      "title_ar": "إضافة عنوان IP إلى الحظر",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "نموذج إضافة حظر IP جديد. لا يحمّل سجل تعديل بمعرّف من الرابط؛ رفع الحظر يتم من قائمة IPs.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Block IP من قائمة العناوين.",
+        "أدخل IP الصحيح وسبب الحظر في Notes، ثم اضغط زر الحفظ.",
+        "بعد الرجوع للقائمة ابحث عن العنوان وتحقق من ظهوره مرة واحدة."
+      ],
+      "fields": [
+        {
+          "name": "ip",
+          "description": "عنوان IPv4 أو IPv6 المراد حظره."
+        },
+        {
+          "name": "notes",
+          "description": "سبب الحظر للتتبع."
+        }
+      ],
+      "actions": [
+        "حفظ القاعدة. حظر عنوان قد يمنع مستخدمين يشتركون في نفس الاتصال العام."
+      ],
+      "verification": [
+        "إعادة فتح القاعدة تعكس الحالة المحفوظة؛ لا تعتمد على قيمة حقل قبل الحفظ."
+      ],
+      "troubleshooting": [
+        "أعد فحص صيغة العنوان أو النص إن رُفض الحفظ.",
+        "القاعدة ليست بيانات دخول مشاهدة ولا بديلًا عن حماية البروكسي."
+      ],
+      "related": [
+        "admin:ips",
+        "admin:client_logs"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/IpEditController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/ip.php",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "id": "admin:isps",
+      "scope": "admin",
+      "route": "isps",
+      "title_ar": "مزودو الإنترنت المحظورون",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "قائمة قواعد وصول خاصة بـمزودو الإنترنت المحظورون؛ يعرض الجدول السجلات وإجراءاتها ولا ينشئ حماية شبكة مستقلة بمجرد فتح الصفحة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن القاعدة الموجودة قبل إضافة قاعدة مكررة.",
+        "افتح التعديل لمراجعة القيمة والحالة والسبب، أو انتقل إلى الإضافة لإنشاء سجل جديد.",
+        "بعد الحفظ اختبر مستخدمًا أو تكاملًا مخصصًا للتجربة ثم راجع سجل الرفض عند الحاجة."
+      ],
+      "fields": [
+        {
+          "name": "isp",
+          "description": "اسم مزود الإنترنت الذي يستعمله مسار التحقق."
+        },
+        {
+          "name": "blocked",
+          "description": "هل يمنع المزود أم يبقى مسموحًا."
+        }
+      ],
+      "actions": [
+        "إضافة وتعديل وإزالة القاعدة حسب الصلاحية. الاسم يعتمد على بيانات GeoIP المتوفرة؛ اسم الدولة ليس اسم المزود."
+      ],
+      "verification": [
+        "تأكد أن القيمة المقصودة وحدها تغيرت."
+      ],
+      "troubleshooting": [
+        "عدم ظهور أثر فوري قد يرتبط بكاش الإعدادات أو بنوع المسار؛ لا تفترض أن قائمة IP تعني قواعد firewall."
+      ],
+      "related": [
+        "admin:isp",
+        "admin:client_logs",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/IspController.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/admin/isps.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:isp",
+      "scope": "admin",
+      "route": "isp",
+      "title_ar": "إضافة سياسة مزود إنترنت",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "نموذج القاعدة الفردية المرتبطة بقائمة مزودو الإنترنت المحظورون، ويُحفظ بإجراء الإدارة المخصص لهذا النوع.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Add من القائمة أو Edit من سجل معروف.",
+        "أدخل القيمة المقصودة والحالة أو الوصف، ثم راجع دقة المطابقة.",
+        "احفظ وانتظر تأكيد الخادم، ثم عد للقائمة وابحث عن القيمة واختبر أثرها على عميل تجريبي."
+      ],
+      "fields": [
+        {
+          "name": "isp",
+          "description": "اسم مزود الإنترنت الذي يستعمله مسار التحقق."
+        },
+        {
+          "name": "blocked",
+          "description": "هل يمنع المزود أم يبقى مسموحًا."
+        }
+      ],
+      "actions": [
+        "حفظ القاعدة. الاسم يعتمد على بيانات GeoIP المتوفرة؛ اسم الدولة ليس اسم المزود."
+      ],
+      "verification": [
+        "إعادة فتح القاعدة تعكس الحالة المحفوظة؛ لا تعتمد على قيمة حقل قبل الحفظ."
+      ],
+      "troubleshooting": [
+        "أعد فحص صيغة العنوان أو النص إن رُفض الحفظ.",
+        "القاعدة ليست بيانات دخول مشاهدة ولا بديلًا عن حماية البروكسي."
+      ],
+      "related": [
+        "admin:isps",
+        "admin:client_logs"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/IspEditController.php",
+          "line": 22
+        },
+        {
+          "file": "panel/src/Public/Views/admin/isp.php",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "admin:hmacs",
+      "scope": "admin",
+      "route": "hmacs",
+      "title_ar": "مفاتيح HMAC المسموحة",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "قائمة قواعد وصول خاصة بـمفاتيح HMAC المسموحة؛ يعرض الجدول السجلات وإجراءاتها ولا ينشئ حماية شبكة مستقلة بمجرد فتح الصفحة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن القاعدة الموجودة قبل إضافة قاعدة مكررة.",
+        "افتح التعديل لمراجعة القيمة والحالة والسبب، أو انتقل إلى الإضافة لإنشاء سجل جديد.",
+        "بعد الحفظ اختبر مستخدمًا أو تكاملًا مخصصًا للتجربة ثم راجع سجل الرفض عند الحاجة."
+      ],
+      "fields": [
+        {
+          "name": "keygen",
+          "description": "مفتاح يولّد من النموذج؛ يبقى مخفيًا عند إعادة فتح تعديل قائم."
+        },
+        {
+          "name": "enabled",
+          "description": "حالة السماح باستعمال المفتاح."
+        }
+      ],
+      "actions": [
+        "إضافة وتعديل وإزالة القاعدة حسب الصلاحية. إعادة توليد المفتاح تغيّر بيانات التكامل الذي يستعمله؛ احتفظ بالقيمة لدى المسؤول المخول."
+      ],
+      "verification": [
+        "تأكد أن القيمة المقصودة وحدها تغيرت."
+      ],
+      "troubleshooting": [
+        "عدم ظهور أثر فوري قد يرتبط بكاش الإعدادات أو بنوع المسار؛ لا تفترض أن قائمة IP تعني قواعد firewall."
+      ],
+      "related": [
+        "admin:hmac",
+        "admin:client_logs",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/HmacController.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/admin/hmacs.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:hmac",
+      "scope": "admin",
+      "route": "hmac",
+      "title_ar": "إنشاء مفتاح HMAC",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "نموذج القاعدة الفردية المرتبطة بقائمة مفاتيح HMAC المسموحة، ويُحفظ بإجراء الإدارة المخصص لهذا النوع.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Add من القائمة أو Edit من سجل معروف.",
+        "أدخل القيمة المقصودة والحالة أو الوصف، ثم راجع دقة المطابقة.",
+        "احفظ وانتظر تأكيد الخادم، ثم عد للقائمة وابحث عن القيمة واختبر أثرها على عميل تجريبي."
+      ],
+      "fields": [
+        {
+          "name": "notes",
+          "description": "وصف يحدد الجهة التي تستخدم المفتاح."
+        },
+        {
+          "name": "keygen",
+          "description": "مفتاح يولّد من النموذج؛ يبقى مخفيًا عند إعادة فتح تعديل قائم."
+        },
+        {
+          "name": "enabled",
+          "description": "حالة السماح باستعمال المفتاح."
+        }
+      ],
+      "actions": [
+        "حفظ القاعدة. إعادة توليد المفتاح تغيّر بيانات التكامل الذي يستعمله؛ احتفظ بالقيمة لدى المسؤول المخول."
+      ],
+      "verification": [
+        "إعادة فتح القاعدة تعكس الحالة المحفوظة؛ لا تعتمد على قيمة حقل قبل الحفظ."
+      ],
+      "troubleshooting": [
+        "أعد فحص صيغة العنوان أو النص إن رُفض الحفظ.",
+        "القاعدة ليست بيانات دخول مشاهدة ولا بديلًا عن حماية البروكسي."
+      ],
+      "related": [
+        "admin:hmacs",
+        "admin:client_logs"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/HmacEditController.php",
+          "line": 22
+        },
+        {
+          "file": "panel/src/Public/Views/admin/hmac.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:rtmp_ips",
+      "scope": "admin",
+      "route": "rtmp_ips",
+      "title_ar": "عناوين صلاحيات RTMP",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "قائمة قواعد وصول خاصة بـعناوين صلاحيات RTMP؛ يعرض الجدول السجلات وإجراءاتها ولا ينشئ حماية شبكة مستقلة بمجرد فتح الصفحة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن القاعدة الموجودة قبل إضافة قاعدة مكررة.",
+        "افتح التعديل لمراجعة القيمة والحالة والسبب، أو انتقل إلى الإضافة لإنشاء سجل جديد.",
+        "بعد الحفظ اختبر مستخدمًا أو تكاملًا مخصصًا للتجربة ثم راجع سجل الرفض عند الحاجة."
+      ],
+      "fields": [
+        {
+          "name": "ip",
+          "description": "عنوان الجهة التي يسمح لها بمسار RTMP."
+        },
+        {
+          "name": "password",
+          "description": "سر المصادقة لهذا التكامل."
+        }
+      ],
+      "actions": [
+        "إضافة وتعديل وإزالة القاعدة حسب الصلاحية. هذه السياسة لا تثبت خدمة RTMP ولا تفتح منفذًا على الجدار الناري."
+      ],
+      "verification": [
+        "تأكد أن القيمة المقصودة وحدها تغيرت."
+      ],
+      "troubleshooting": [
+        "عدم ظهور أثر فوري قد يرتبط بكاش الإعدادات أو بنوع المسار؛ لا تفترض أن قائمة IP تعني قواعد firewall."
+      ],
+      "related": [
+        "admin:rtmp_ip",
+        "admin:client_logs",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/RtmpIpController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/rtmp_ips.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:rtmp_ip",
+      "scope": "admin",
+      "route": "rtmp_ip",
+      "title_ar": "إضافة صلاحية RTMP",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "نموذج القاعدة الفردية المرتبطة بقائمة عناوين صلاحيات RTMP، ويُحفظ بإجراء الإدارة المخصص لهذا النوع.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Add من القائمة أو Edit من سجل معروف.",
+        "أدخل القيمة المقصودة والحالة أو الوصف، ثم راجع دقة المطابقة.",
+        "احفظ وانتظر تأكيد الخادم، ثم عد للقائمة وابحث عن القيمة واختبر أثرها على عميل تجريبي."
+      ],
+      "fields": [
+        {
+          "name": "ip",
+          "description": "عنوان الجهة التي يسمح لها بمسار RTMP."
+        },
+        {
+          "name": "password",
+          "description": "سر المصادقة لهذا التكامل."
+        },
+        {
+          "name": "push / pull",
+          "description": "السماح بإرسال أو سحب RTMP كلٌ على حدة."
+        },
+        {
+          "name": "notes",
+          "description": "وصف الجهة والغرض من القاعدة."
+        }
+      ],
+      "actions": [
+        "حفظ القاعدة. هذه السياسة لا تثبت خدمة RTMP ولا تفتح منفذًا على الجدار الناري."
+      ],
+      "verification": [
+        "إعادة فتح القاعدة تعكس الحالة المحفوظة؛ لا تعتمد على قيمة حقل قبل الحفظ."
+      ],
+      "troubleshooting": [
+        "أعد فحص صيغة العنوان أو النص إن رُفض الحفظ.",
+        "القاعدة ليست بيانات دخول مشاهدة ولا بديلًا عن حماية البروكسي."
+      ],
+      "related": [
+        "admin:rtmp_ips",
+        "admin:client_logs"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/RtmpIpEditController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/rtmp_ip.php",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "admin:useragents",
+      "scope": "admin",
+      "route": "useragents",
+      "title_ar": "قائمة User Agent المحظورة",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "قائمة قواعد وصول خاصة بـقائمة User Agent المحظورة؛ يعرض الجدول السجلات وإجراءاتها ولا ينشئ حماية شبكة مستقلة بمجرد فتح الصفحة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن القاعدة الموجودة قبل إضافة قاعدة مكررة.",
+        "افتح التعديل لمراجعة القيمة والحالة والسبب، أو انتقل إلى الإضافة لإنشاء سجل جديد.",
+        "بعد الحفظ اختبر مستخدمًا أو تكاملًا مخصصًا للتجربة ثم راجع سجل الرفض عند الحاجة."
+      ],
+      "fields": [
+        {
+          "name": "user_agent",
+          "description": "نص وكيل العميل المراد مطابقته."
+        },
+        {
+          "name": "exact_match",
+          "description": "مطابقة حرفية بدل المطابقة الأوسع وفق الخدمة."
+        }
+      ],
+      "actions": [
+        "إضافة وتعديل وإزالة القاعدة حسب الصلاحية. قاعدة عامة قد تمنع مشغلات صحيحة كثيرة؛ اختبر النص على جهاز اختبار."
+      ],
+      "verification": [
+        "تأكد أن القيمة المقصودة وحدها تغيرت."
+      ],
+      "troubleshooting": [
+        "عدم ظهور أثر فوري قد يرتبط بكاش الإعدادات أو بنوع المسار؛ لا تفترض أن قائمة IP تعني قواعد firewall."
+      ],
+      "related": [
+        "admin:useragent",
+        "admin:client_logs",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/UseragentsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/useragents.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:useragent",
+      "scope": "admin",
+      "route": "useragent",
+      "title_ar": "إضافة قاعدة User Agent",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "نموذج القاعدة الفردية المرتبطة بقائمة قائمة User Agent المحظورة، ويُحفظ بإجراء الإدارة المخصص لهذا النوع.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Add من القائمة أو Edit من سجل معروف.",
+        "أدخل القيمة المقصودة والحالة أو الوصف، ثم راجع دقة المطابقة.",
+        "احفظ وانتظر تأكيد الخادم، ثم عد للقائمة وابحث عن القيمة واختبر أثرها على عميل تجريبي."
+      ],
+      "fields": [
+        {
+          "name": "user_agent",
+          "description": "نص وكيل العميل المراد مطابقته."
+        },
+        {
+          "name": "exact_match",
+          "description": "مطابقة حرفية بدل المطابقة الأوسع وفق الخدمة."
+        }
+      ],
+      "actions": [
+        "حفظ القاعدة. قاعدة عامة قد تمنع مشغلات صحيحة كثيرة؛ اختبر النص على جهاز اختبار."
+      ],
+      "verification": [
+        "إعادة فتح القاعدة تعكس الحالة المحفوظة؛ لا تعتمد على قيمة حقل قبل الحفظ."
+      ],
+      "troubleshooting": [
+        "أعد فحص صيغة العنوان أو النص إن رُفض الحفظ.",
+        "القاعدة ليست بيانات دخول مشاهدة ولا بديلًا عن حماية البروكسي."
+      ],
+      "related": [
+        "admin:useragents",
+        "admin:client_logs"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/UseragentController.php",
+          "line": 21
+        },
+        {
+          "file": "panel/src/Public/Views/admin/useragent.php",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "admin:asns",
+      "scope": "admin",
+      "route": "asns",
+      "title_ar": "تصنيف شبكات ASN وحظرها",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "يعرض الشبكات المصنفة إلى ISP أو Hosting أو Education أو Business، مع البلد وعدد العناوين وحالة الحظر لكل ASN.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر نوع الشبكة ثم مرشح Blocked أو Allowed حسب الحالة التي تراجعها.",
+        "راجع اسم الشبكة وبلدها ونطاق تأثيرها قبل تبديل الحظر.",
+        "نفّذ تبديلًا على ASN محدد، ثم راقب رفض الاتصالات الصحيحة قبل تعميم سياسة أوسع."
+      ],
+      "fields": [
+        {
+          "name": "Type",
+          "description": "تصنيف الشبكة، وليس نوع اشتراك العميل."
+        },
+        {
+          "name": "Status",
+          "description": "عرض المحظور أو المسموح."
+        },
+        {
+          "name": "ASN / ISP / Country / IP count",
+          "description": "هوية الشبكة وحجم أثر القاعدة."
+        }
+      ],
+      "actions": [
+        "تبديل Block/Allow في صف الشبكة. حظر ASN قد يشمل آلاف المشتركين المشروعين."
+      ],
+      "verification": [
+        "تأكد من الحالة الجديدة للشبكة ومن عدم ظهور رفض غير مقصود في Client Logs."
+      ],
+      "troubleshooting": [
+        "توفر قاعدة الدولة وحدها لا يضمن تصنيف VPN أو ISP دقيقًا؛ راجع مصدر التصنيف ومزايا الحماية المفعلة."
+      ],
+      "related": [
+        "admin:isps",
+        "admin:ips",
+        "admin:client_logs",
+        "admin:quick_tools"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/AsnsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/asns.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:codes",
+      "scope": "admin",
+      "route": "codes",
+      "title_ar": "إدارة أكواد الوصول إلى الواجهة والبوابات",
+      "category": "أكواد الوصول",
+      "summary": "تدير Access Codes التي تحدد بوابة الوصول أو نوعها والمجموعات والعناوين المسموحة. تختلف عن أكواد التفعيل التي تولّد اشتراك مشاهدة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن الكود أو نوعه في الجدول.",
+        "افتح التعديل لمراجعة نوع البوابة والمجموعات وقائمة العناوين.",
+        "عند إنشاء بوابة تفعيل جديدة راجع نوع الكود ورابط المعاينة قبل توزيعه."
+      ],
+      "fields": [
+        {
+          "name": "Code / Type",
+          "description": "معرّف مسار الوصول ونوعه."
+        },
+        {
+          "name": "Enabled / groups",
+          "description": "حالة البوابة والمجموعات التي تسمح لها."
+        }
+      ],
+      "actions": [
+        "إضافة الكود وتعديله أو تعطيله وحذفه وفق الصلاحية. تعطيل كود وصول قد يمنع فتح البوابة التي تستعمله."
+      ],
+      "verification": [
+        "افتح رابط البوابة المقصود في جلسة اختبار بعد الحفظ."
+      ],
+      "troubleshooting": [
+        "لا تستبدل كود تفعيل عميل بقيمة Access Code؛ الغرضان مختلفان."
+      ],
+      "related": [
+        "admin:code",
+        "admin:active_codes",
+        "admin:groups"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/CodeController.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/admin/codes.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:code",
+      "scope": "admin",
+      "route": "code",
+      "title_ar": "إنشاء كود وصول وتحديد نوع بوابته",
+      "category": "أكواد الوصول",
+      "summary": "يحدد النص المستخدم لمسار البوابة، ونوع الوصول، وحالة التفعيل، والمجموعات والعناوين المقبولة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "أدخل Access Code أو ولّد قيمة من الزر، ثم اختر Access Type.",
+        "اختر المجموعات من تبويب Groups، وأدخل قيود IP من Restrictions إذا لزم.",
+        "راجع رابط المعاينة الذي يظهر لنوع بوابة التفعيل، ثم احفظ.",
+        "اختبر الرابط بالحساب أو النوع المقصود قبل إرساله إلى العملاء."
+      ],
+      "fields": [
+        {
+          "name": "code",
+          "description": "نص كود الوصول بحدود الطول المعروضة."
+        },
+        {
+          "name": "type",
+          "description": "نوع البوابة أو نطاق الوصول."
+        },
+        {
+          "name": "enabled",
+          "description": "هل يقبل الكود الطلبات."
+        },
+        {
+          "name": "groups[]",
+          "description": "المجموعات المسموحة للكود."
+        },
+        {
+          "name": "whitelist[]",
+          "description": "العناوين المسموحة عند استعمال قيد IP."
+        }
+      ],
+      "actions": [
+        "توليد قيمة في المتصفح لا يحفظها وحده؛ الحفظ هو الذي يطبقها."
+      ],
+      "verification": [
+        "تأكد من النوع والمجموعات في إعادة الفتح ومن أن المعاينة تشير إلى البوابة الصحيحة."
+      ],
+      "troubleshooting": [
+        "رابط المعاينة ليس اشتراكًا جديدًا؛ العميل يحتاج كود تفعيل صالحًا إذا كانت البوابة مخصصة لذلك."
+      ],
+      "related": [
+        "admin:codes",
+        "admin:groups",
+        "admin:active_code"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/CodeEditController.php",
+          "line": 22
+        },
+        {
+          "file": "panel/src/Public/Views/admin/code.php",
+          "line": 21
+        }
+      ]
+    },
+    {
+      "id": "admin:mags",
+      "scope": "admin",
+      "route": "mags",
+      "title_ar": "إدارة أجهزة MAG",
+      "category": "الأجهزة",
+      "summary": "يعرض اشتراكات MAG المرتبطة بالأجهزة، مع المالك والحالة والانتهاء وقفل الجهاز؛ يرتبط كل جهاز بخط مشاهدة خلفي.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث بعنوان MAC أو المالك أو بيانات العميل في الجدول.",
+        "افتح التعديل لمراجعة ربط الجهاز والباقات وتاريخ الاشتراك.",
+        "استعمل إجراءات التفعيل والتعطيل أو فك الارتباط المعروضة فقط بعد معرفة سبب العطل.",
+        "للتغيير الواسع انتقل إلى Mass Edit وحدد أجهزة واضحة بدل تكرار طلبات فردية."
+      ],
+      "fields": [
+        {
+          "name": "MAC / owner",
+          "description": "هوية الجهاز ومالك اشتراكه."
+        },
+        {
+          "name": "Status / expiry",
+          "description": "حالة تمكين الاشتراك وانتهائه."
+        },
+        {
+          "name": "Device lock",
+          "description": "هل يقبل الجهاز المرتبط فقط وفق إعداداته."
+        }
+      ],
+      "actions": [
+        "تعديل الجهاز وإجراءات الصف والجماعي بحسب الصلاحيات. حذف الجهاز قد يؤثر في خطه المرتبط، وليس مجرد حذف أيقونة."
+      ],
+      "verification": [
+        "راجع الجهاز من عنوانه الصحيح ثم اختبره على البوابة المخصصة لنوعه."
+      ],
+      "troubleshooting": [
+        "إذا فشل الجهاز مع صحة الحساب فراجع قفل MAC وIP وISP وUser Agent وتاريخ الانتهاء."
+      ],
+      "related": [
+        "admin:mag",
+        "admin:mag_mass",
+        "admin:lines",
+        "admin:mag_events"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/MagsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/mags.php",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "id": "admin:mag",
+      "scope": "admin",
+      "route": "mag",
+      "title_ar": "إضافة أو تعديل جهاز MAG",
+      "category": "الأجهزة",
+      "summary": "نموذج اشتراك الجهاز وهوية الربط والقيود. إعادة فتح جهاز مرتبط بمعرّف صحيح تمنع إنشاء خط عام بديل له دون قصد.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح إضافة جهاز أو صف الجهاز القائم، ثم أدخل MAC الصحيح ومالك الاشتراك.",
+        "حدد المدة والباقات وحالة التجربة والقيود المناسبة.",
+        "راجع معلومات هوية الجهاز قبل تفعيل القفل؛ لا تقفل على معلومات قديمة من جهاز مستبدل.",
+        "احفظ ثم شغّل الجهاز على بوابته، وراجع الأحداث والسجل إذا رُفض."
+      ],
+      "fields": [
+        {
+          "name": "mac",
+          "description": "العنوان الفعلي للجهاز؛ لا تستخدم MAC عميل آخر."
+        },
+        {
+          "name": "pair_id",
+          "description": "الاشتراك أو الجهاز المقترن حسب بيانات الربط."
+        },
+        {
+          "name": "member_id",
+          "description": "مالك الاشتراك."
+        },
+        {
+          "name": "exp_date / no_expire",
+          "description": "مدة الاشتراك."
+        },
+        {
+          "name": "bouquets_selected",
+          "description": "الباقات المتاحة لهذا الجهاز."
+        },
+        {
+          "name": "lock_device",
+          "description": "قفل الهوية على الجهاز المسجل."
+        },
+        {
+          "name": "force_server_id / forced_country / allowed_ips[]",
+          "description": "قيود التوزيع والدخول."
+        },
+        {
+          "name": "category_template_id",
+          "description": "قالب عرض التصنيفات."
+        },
+        {
+          "name": "parent_password",
+          "description": "كلمة مرور الرقابة الأبوية إن استعملها الجهاز."
+        },
+        {
+          "name": "lock_user_agent / allowed_user_agents[]",
+          "description": "سياسة وكيل الجهاز والأنواع المسموحة."
+        },
+        {
+          "name": "sn / stb_type / image_version / hw_version / device_id / device_id2",
+          "description": "بيانات تعريف MAG التي قد تستخدم في القفل والتشخيص."
+        }
+      ],
+      "actions": [
+        "حفظ الجهاز وربطه بالاشتراك. مسح قفل سابق أو تبديل MAC يغيّر من يستطيع استعمال الاشتراك."
+      ],
+      "verification": [
+        "طابق MAC والباقات والانتهاء بعد الحفظ، ثم تحقق من ظهور الجهاز الصحيح في الاتصالات."
+      ],
+      "troubleshooting": [
+        "وجود سجل جهاز لا يثبت نجاح اتصال البوابة؛ افحص رسالة الرفض وقيود الجهاز.",
+        "قائمة Allowed STB Recording في الإعدادات لها خلل ربط موثق؛ لا تعتمد عليها وحدها كضمان سياسة تسجيل."
+      ],
+      "related": [
+        "admin:mags",
+        "admin:mag_mass",
+        "admin:client_logs",
+        "admin:line_activity"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/MagController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/mag.php",
+          "line": 58
+        }
+      ]
+    },
+    {
+      "id": "admin:mag_mass",
+      "scope": "admin",
+      "route": "mag_mass",
+      "title_ar": "تعديل أجهزة MAG جماعيًا",
+      "category": "الأجهزة",
+      "summary": "يغيّر اشتراكات الأجهزة المختارة مع فصل تحديد الحقل عن القيمة؛ لا يساوي إعادة تهيئة الأجهزة المادية.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد الأجهزة المقصودة من قائمة التعديل الجماعي.",
+        "فعّل مربعات تطبيق الحقول التي تريد تغييرها، مثل المالك أو الانتهاء أو الباقات أو قفل الشبكة.",
+        "راجع عدد الأجهزة وأثر فك الأقفال، ثم احفظ واختبر جهازًا واحدًا من النتيجة."
+      ],
+      "fields": [
+        {
+          "name": "Devices selected",
+          "description": "النطاق الفعلي للعملية."
+        },
+        {
+          "name": "c_ apply switches",
+          "description": "تحديد الحقول التي تطبق عليها التغييرات."
+        },
+        {
+          "name": "Expiry / bouquets / owner",
+          "description": "المدة والمحتوى والملكية الجديدة."
+        },
+        {
+          "name": "ISP/device lock controls",
+          "description": "إعادة ضبط ارتباط الشبكة أو الجهاز حين يكون الخيار ظاهرًا."
+        }
+      ],
+      "actions": [
+        "حفظ جماعي لحقول الأجهزة المختارة؛ يمكن أن يمنع تغيير الباقات أو المدة وصولها للمحتوى."
+      ],
+      "verification": [
+        "افتح عينات من الأجهزة المقصودة وأخرى خارج النطاق للتحقق من الأثر."
+      ],
+      "troubleshooting": [
+        "لا يعتبر ملء حقل أمرًا بتطبيقه إذا كان مفتاح تطبيقه غير مفعّل."
+      ],
+      "related": [
+        "admin:mags",
+        "admin:mag",
+        "admin:lines"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/MagMassController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/mag_mass.php",
+          "line": 22
+        }
+      ]
+    },
+    {
+      "id": "admin:enigmas",
+      "scope": "admin",
+      "route": "enigmas",
+      "title_ar": "إدارة أجهزة Enigma2",
+      "category": "الأجهزة",
+      "summary": "يعرض اشتراكات Enigma2 المرتبطة بالأجهزة، مع المالك والحالة والانتهاء وقفل الجهاز؛ يرتبط كل جهاز بخط مشاهدة خلفي.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث بعنوان MAC أو المالك أو بيانات العميل في الجدول.",
+        "افتح التعديل لمراجعة ربط الجهاز والباقات وتاريخ الاشتراك.",
+        "استعمل إجراءات التفعيل والتعطيل أو فك الارتباط المعروضة فقط بعد معرفة سبب العطل.",
+        "للتغيير الواسع انتقل إلى Mass Edit وحدد أجهزة واضحة بدل تكرار طلبات فردية."
+      ],
+      "fields": [
+        {
+          "name": "MAC / owner",
+          "description": "هوية الجهاز ومالك اشتراكه."
+        },
+        {
+          "name": "Status / expiry",
+          "description": "حالة تمكين الاشتراك وانتهائه."
+        },
+        {
+          "name": "Device lock",
+          "description": "هل يقبل الجهاز المرتبط فقط وفق إعداداته."
+        }
+      ],
+      "actions": [
+        "تعديل الجهاز وإجراءات الصف والجماعي بحسب الصلاحيات. حذف الجهاز قد يؤثر في خطه المرتبط، وليس مجرد حذف أيقونة."
+      ],
+      "verification": [
+        "راجع الجهاز من عنوانه الصحيح ثم اختبره على البوابة المخصصة لنوعه."
+      ],
+      "troubleshooting": [
+        "إذا فشل الجهاز مع صحة الحساب فراجع قفل MAC وIP وISP وUser Agent وتاريخ الانتهاء."
+      ],
+      "related": [
+        "admin:enigma",
+        "admin:enigma_mass",
+        "admin:lines",
+        "admin:mag_events"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/EnigmasController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/enigmas.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:enigma",
+      "scope": "admin",
+      "route": "enigma",
+      "title_ar": "إضافة أو تعديل جهاز Enigma2",
+      "category": "الأجهزة",
+      "summary": "نموذج اشتراك الجهاز وهوية الربط والقيود. إعادة فتح جهاز مرتبط بمعرّف صحيح تمنع إنشاء خط عام بديل له دون قصد.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح إضافة جهاز أو صف الجهاز القائم، ثم أدخل MAC الصحيح ومالك الاشتراك.",
+        "حدد المدة والباقات وحالة التجربة والقيود المناسبة.",
+        "راجع معلومات هوية الجهاز قبل تفعيل القفل؛ لا تقفل على معلومات قديمة من جهاز مستبدل.",
+        "احفظ ثم شغّل الجهاز على بوابته، وراجع الأحداث والسجل إذا رُفض."
+      ],
+      "fields": [
+        {
+          "name": "mac",
+          "description": "العنوان الفعلي للجهاز؛ لا تستخدم MAC عميل آخر."
+        },
+        {
+          "name": "pair_id",
+          "description": "الاشتراك أو الجهاز المقترن حسب بيانات الربط."
+        },
+        {
+          "name": "member_id",
+          "description": "مالك الاشتراك."
+        },
+        {
+          "name": "exp_date / no_expire",
+          "description": "مدة الاشتراك."
+        },
+        {
+          "name": "bouquets_selected",
+          "description": "الباقات المتاحة لهذا الجهاز."
+        },
+        {
+          "name": "lock_device",
+          "description": "قفل الهوية على الجهاز المسجل."
+        },
+        {
+          "name": "force_server_id / forced_country / allowed_ips[]",
+          "description": "قيود التوزيع والدخول."
+        },
+        {
+          "name": "category_template_id",
+          "description": "قالب عرض التصنيفات."
+        },
+        {
+          "name": "modem_mac / local_ip",
+          "description": "معرّفات الشبكة التي يرسلها الجهاز."
+        },
+        {
+          "name": "enigma_version / cpu / lversion / token",
+          "description": "خصائص Enigma والرمز المستخدم للربط؛ ليست حقولًا لتخمين بيانات جهاز آخر."
+        }
+      ],
+      "actions": [
+        "حفظ الجهاز وربطه بالاشتراك. مسح قفل سابق أو تبديل MAC يغيّر من يستطيع استعمال الاشتراك."
+      ],
+      "verification": [
+        "طابق MAC والباقات والانتهاء بعد الحفظ، ثم تحقق من ظهور الجهاز الصحيح في الاتصالات."
+      ],
+      "troubleshooting": [
+        "راجع القيود والرمز وإصدار الإضافة على الجهاز إذا لم يتصل."
+      ],
+      "related": [
+        "admin:enigmas",
+        "admin:enigma_mass",
+        "admin:client_logs",
+        "admin:line_activity"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/EnigmaController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/enigma.php",
+          "line": 56
+        }
+      ]
+    },
+    {
+      "id": "admin:enigma_mass",
+      "scope": "admin",
+      "route": "enigma_mass",
+      "title_ar": "تعديل أجهزة Enigma2 جماعيًا",
+      "category": "الأجهزة",
+      "summary": "يغيّر اشتراكات الأجهزة المختارة مع فصل تحديد الحقل عن القيمة؛ لا يساوي إعادة تهيئة الأجهزة المادية.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد الأجهزة المقصودة من قائمة التعديل الجماعي.",
+        "فعّل مربعات تطبيق الحقول التي تريد تغييرها، مثل المالك أو الانتهاء أو الباقات أو قفل الشبكة.",
+        "راجع عدد الأجهزة وأثر فك الأقفال، ثم احفظ واختبر جهازًا واحدًا من النتيجة."
+      ],
+      "fields": [
+        {
+          "name": "Devices selected",
+          "description": "النطاق الفعلي للعملية."
+        },
+        {
+          "name": "c_ apply switches",
+          "description": "تحديد الحقول التي تطبق عليها التغييرات."
+        },
+        {
+          "name": "Expiry / bouquets / owner",
+          "description": "المدة والمحتوى والملكية الجديدة."
+        },
+        {
+          "name": "ISP/device lock controls",
+          "description": "إعادة ضبط ارتباط الشبكة أو الجهاز حين يكون الخيار ظاهرًا."
+        }
+      ],
+      "actions": [
+        "حفظ جماعي لحقول الأجهزة المختارة؛ يمكن أن يمنع تغيير الباقات أو المدة وصولها للمحتوى."
+      ],
+      "verification": [
+        "افتح عينات من الأجهزة المقصودة وأخرى خارج النطاق للتحقق من الأثر."
+      ],
+      "troubleshooting": [
+        "لا يعتبر ملء حقل أمرًا بتطبيقه إذا كان مفتاح تطبيقه غير مفعّل."
+      ],
+      "related": [
+        "admin:enigmas",
+        "admin:enigma",
+        "admin:lines"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/EnigmaMassController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/enigma_mass.php",
+          "line": 21
+        }
+      ]
+    },
+    {
+      "id": "admin:servers",
+      "scope": "admin",
+      "route": "servers",
+      "title_ar": "إدارة سيرفرات المين واللود",
+      "category": "السيرفرات والبروكسي",
+      "summary": "يعرض السيرفرات وأدوارها وحالتها وسعتها، ويضم قسم عقد Cluster حين تتوفر الخدمة؛ الواجهة المنفصلة ليست مين بث إضافيًا.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد MAIN أو اللود الذي تريد مراجعته من اسمه ومعرّفه، ثم افحص الحالة والاتصالات.",
+        "افتح View للمقاييس أو Edit للإعدادات؛ استعمل Install لإضافة سيرفر مناسب بدل نسخ بيانات سيرفر مستخدم.",
+        "في قسم Cluster راجع الهوية والاتصال والشهادة وحالة الالتحاق قبل تغيير وضع العقدة.",
+        "لتفعيل الحماية راجع جاهزية البروكسي وإعداداته ثم نفّذ Enable Proxy على السيرفر المقصود."
+      ],
+      "fields": [
+        {
+          "name": "Role / online",
+          "description": "تمييز المين عن اللود والبروكسي وحالة الخدمة."
+        },
+        {
+          "name": "Capacity / clients",
+          "description": "السعة القصوى وعدد العملاء الحالي."
+        },
+        {
+          "name": "Proxy state",
+          "description": "حالة توجيه هذا السيرفر عبر البروكسي."
+        },
+        {
+          "name": "Cluster node status",
+          "description": "الالتحاق والاتصال وسلامة المسار إلى المين."
+        }
+      ],
+      "actions": [
+        "عرض السيرفر وتعديله وتنصيبه وإجراءات التشغيل التي تسمح بها الصلاحية.",
+        "تبديل Enable Proxy إجراء فعلي يعتمد على بروكسي جاهز وشهادة خلفية موثوقة؛ ليس تغيير لون شارة فقط."
+      ],
+      "verification": [
+        "قارن الحالة بعد الإجراء واختبر رابط مشاهدة من القائمة المولدة."
+      ],
+      "troubleshooting": [
+        "REMOTE_CONTROL_FAILED يتطلب فحص وكيل السيرفر والاتصال والتوثيق؛ تكرار الضغط لا يصلحه.",
+        "اختفاء قسم Cluster حين تكون الخدمة مطفأة لا يعني غياب السيرفر نفسه."
+      ],
+      "related": [
+        "admin:server",
+        "admin:server_view",
+        "admin:server_install",
+        "admin:cluster_nodes",
+        "admin:proxies",
+        "admin:server_order"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ServerListController.php",
+          "line": 28
+        },
+        {
+          "file": "panel/src/Public/Views/admin/servers.php",
+          "line": 34
+        }
+      ]
+    },
+    {
+      "id": "admin:cluster_nodes",
+      "scope": "admin",
+      "route": "cluster_nodes",
+      "title_ar": "رابط إدارة عقد Cluster",
+      "category": "السيرفرات والبروكسي",
+      "summary": "هذا المسار أُدمج في Manage Servers: فتحه يعيد التوجيه إلى Servers. وتبقى إجراءات العقد ترسل إليه ثم تعرض نتيجتها في قائمة السيرفرات.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Servers بدل توقع صفحة عقد مستقلة.",
+        "اعرض قسم Cluster حين تكون Cluster API والنواة متاحتين.",
+        "اختر الإجراء المناسب للعقدة، وراجع Server ID وSAS أو URL أو Mode المطلوب.",
+        "نفّذ الإجراء ثم اقرأ رسالة النتيجة بعد إعادة التوجيه."
+      ],
+      "fields": [
+        {
+          "name": "cluster_action",
+          "description": "نوع إجراء الالتحاق أو العقدة المعروض."
+        },
+        {
+          "name": "server_id",
+          "description": "السيرفر المستهدف."
+        },
+        {
+          "name": "sas / url / mode",
+          "description": "رمز الربط والعنوان أو وضع العقدة حسب العملية."
+        }
+      ],
+      "actions": [
+        "الإجراءات تغير هوية العقدة أو طريقة اتصالها؛ لا تطبق وضعًا جديدًا على جميع اللودات دفعة واحدة دون تحقق."
+      ],
+      "verification": [
+        "تحقق من رسالة النتيجة وحالة العقدة في Servers."
+      ],
+      "troubleshooting": [
+        "رسالة Cluster API off تعني أن خدمة العقد أو امتدادها غير متاحين؛ لا تعالجها بإضافة سيرفر مكرر."
+      ],
+      "related": [
+        "admin:servers",
+        "admin:settings",
+        "admin:server_view"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ClusterNodesController.php",
+          "line": 27
+        }
+      ],
+      "kind": "redirect"
+    },
+    {
+      "id": "admin:server",
+      "scope": "admin",
+      "route": "server",
+      "title_ar": "إعدادات السيرفر والبورتات والتوزيع",
+      "category": "السيرفرات والبروكسي",
+      "summary": "يعدل سجل سيرفر موجود، وعناوينه وسعته وبورتات المشاهدة وHTTPS والجغرافيا وبعض تهيئة النظام.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Edit من السيرفر الصحيح، وراجع اسمه وعنوانه ودوره قبل أي تعديل.",
+        "حدد السعة وعناوين الدومين والبورتات الإضافية دون تعارض، مع مراعاة جدار الحماية والشهادة.",
+        "راجع Enabled وEnable Proxy وTimeshift Only لأنها تغيّر طريقة استخدام السيرفر.",
+        "اضبط الشبكة والجغرافيا وحدود الطلبات أو خيارات النظام عند الحاجة فقط، ثم احفظ وراجع الحالة."
+      ],
+      "fields": [
+        {
+          "name": "server_name / server_ip / private_ip",
+          "description": "هوية السيرفر وعناوينه العامة والداخلية."
+        },
+        {
+          "name": "total_clients / total_services",
+          "description": "حدود السعة والأحمال."
+        },
+        {
+          "name": "domain_name[] / random_ip",
+          "description": "الهوستات وسياسة اختيار العنوان."
+        },
+        {
+          "name": "http_broadcast_ports[] / https_broadcast_ports[] / rtmp_port",
+          "description": "منافذ الاستماع والترويج بحسب الخدمة."
+        },
+        {
+          "name": "enable_https / regenerate_ssl",
+          "description": "تفعيل HTTPS وتجديد مادته عند تنفيذ الخيار."
+        },
+        {
+          "name": "enabled / enable_proxy / timeshift_only",
+          "description": "إتاحة السيرفر ودوره في البروكسي أو الأرشفة."
+        },
+        {
+          "name": "network_interface / network_guaranteed_speed",
+          "description": "واجهة الشبكة وسرعة الربط المعلنة."
+        },
+        {
+          "name": "geoip_type / geoip_countries[]",
+          "description": "قواعد توزيع الطلبات الجغرافية."
+        },
+        {
+          "name": "governor / sysctl / disable_ramdisk",
+          "description": "تهيئة أداء النظام والتخزين المؤقت؛ قد يكون لها أثر تشغيلي واسع."
+        }
+      ],
+      "actions": [
+        "حفظ الإعدادات قد يعيد تهيئة منافذ أو خدمات هذا السيرفر؛ ليس مجرد تعديل وصف."
+      ],
+      "verification": [
+        "اختبر HTTP وHTTPS المعلنين وروابط المشاهدة وتحديث مقاييس السيرفر بعد الحفظ."
+      ],
+      "troubleshooting": [
+        "إضافة بورت في اللوحة لا تضمن فتحه لدى المزود.",
+        "شهادة IP أو الدومين يجب أن تطابق اسم الاتصال الفعلي؛ لا تتجاوز التحقق لإخفاء خطأ إعداد."
+      ],
+      "related": [
+        "admin:servers",
+        "admin:server_view",
+        "admin:proxies",
+        "admin:proxy"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ServerController.php",
+          "line": 24
+        },
+        {
+          "file": "panel/src/Public/Views/admin/server.php",
+          "line": 25
+        }
+      ]
+    },
+    {
+      "id": "admin:server_view",
+      "scope": "admin",
+      "route": "server_view",
+      "title_ar": "تفاصيل السيرفر وتشخيص الموارد",
+      "category": "السيرفرات والبروكسي",
+      "summary": "يجمع حالة السيرفر والاتصالات والمحتوى والمقاييس الحديثة: نظام التشغيل والمعالج والأنوية والذاكرة وSwap والأقراص والشبكة والعمليات والخدمات ومهمة المكتبة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح View لسيرفر بعينه وراجع زمن العينة وحالة حداثتها قبل الحكم على الأرقام.",
+        "اقرأ CPU العام ونسب Work وSteal وIO wait، ثم افتح تفاصيل الأنوية والعمليات إذا ارتفع الحمل.",
+        "راجع RAM المتاحة وSwap ومساحة الأقراص وInodes وأخطاء الشبكة بدل الاكتفاء ببطاقة CPU.",
+        "انتقل إلى جدولي البث والاتصالات لمعرفة مصدر الحمل، ثم راجع تقدم مهمة المكتبة إن كانت تعمل."
+      ],
+      "fields": [
+        {
+          "name": "CPU host / CPU core",
+          "description": "النسبة على إجمالي السيرفر تختلف عن استهلاك عملية على نواة واحدة."
+        },
+        {
+          "name": "Load / logical CPUs",
+          "description": "الحمل وعدد المعالجات المنطقية."
+        },
+        {
+          "name": "Memory / swap / cache",
+          "description": "المتاح فعليًا مقابل صفحات النظام وSwap."
+        },
+        {
+          "name": "Filesystems / inodes / disk IO",
+          "description": "سعة الملفات وعددها وضغط الإدخال والإخراج."
+        },
+        {
+          "name": "Network / processes / services",
+          "description": "أخطاء وحركة الشبكة وأهم العمليات وحالة الخدمات."
+        },
+        {
+          "name": "Library progress",
+          "description": "مرحلة مهمة النسخ وتقدمها؛ عرضها لا ينشئ مزامنة جديدة."
+        }
+      ],
+      "actions": [
+        "أدوات التشغيل أو إنهاء اتصال في الجداول لها أثر فعلي؛ قراءة التشخيص وحدها لا تغيّر البث."
+      ],
+      "verification": [
+        "العينات الحديثة تتقدم زمنيًا وتظهر حالة الخدمة والسيرفر الصحيحين."
+      ],
+      "troubleshooting": [
+        "لا تقارن 100% على نواة واحدة بـ100% على كامل سيرفر متعدد الأنوية.",
+        "إذا كانت العينة قديمة فافحص المراقب والاتصال قبل تفسيرها كحمل حالي."
+      ],
+      "related": [
+        "admin:servers",
+        "admin:process_monitor",
+        "admin:live_connections",
+        "admin:catalog_mirror"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ServerViewController.php",
+          "line": 27
+        },
+        {
+          "file": "panel/src/Public/Views/admin/server_view.php",
+          "line": 51
+        },
+        {
+          "file": "docs/server-diagnostics.md",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "admin:server_install",
+      "scope": "admin",
+      "route": "server_install",
+      "title_ar": "تنصيب لود جديد أو مراجعة إعادة تنصيبه",
+      "category": "السيرفرات والبروكسي",
+      "summary": "بوابة تثبيت السيرفرات التابعة. مسار proxy في النسخة الحالية يحوّلك إلى محرر البروكسي الحديث، بينما خيارات update وreinstall تتوقف على السيرفر والحزمة والسياسة المعروضة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "جهّز سيرفرًا مخصصًا يدعم حزمة التنصيب وافتح Install من Servers.",
+        "أدخل عنوان الهدف وبيانات الوصول المطلوبة ثم راجع هويته ودوره.",
+        "لإعادة تنصيب أو تحديث سجل قائم افتحه من إجراء السيرفر نفسه وراجع أنه المعرف الصحيح، وليس MAIN آخر.",
+        "نفّذ الخطة بعد مراجعتها، ثم تابع حالة المهمة وافتح View وراجع ربط العقدة."
+      ],
+      "fields": [
+        {
+          "name": "Server target / SSH",
+          "description": "عنوان الهدف ووسيلة الاتصال التي يطلبها المثبت."
+        },
+        {
+          "name": "id",
+          "description": "السيرفر القائم عند عملية إعادة التنصيب."
+        },
+        {
+          "name": "proxy",
+          "description": "يحوّل التثبيت إلى صفحة Proxy الحديثة في النسخة الحالية."
+        },
+        {
+          "name": "update",
+          "description": "مسار تحديث تحكمه صلاحية الأدمن ونظام الحزم."
+        }
+      ],
+      "actions": [
+        "التنصيب يغير حزم وخدمات الهدف وقد يمس بياناته عند إعادة التنصيب؛ استخدم خطة ونسخة احتياطية قبل استهداف سيرفر قائم."
+      ],
+      "verification": [
+        "ظهور السجل وحده لا يثبت نجاح التنصيب؛ تحقق من Online والوكيل وشهادة الربط ورابط بث اختباري."
+      ],
+      "troubleshooting": [
+        "مشكلة SSH أو بصمة الهدف أو عدم فراغ السيرفر تتطلب تصحيح السبب قبل طلب جديد."
+      ],
+      "related": [
+        "admin:servers",
+        "admin:server_view",
+        "admin:proxy",
+        "admin:independent_updates"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ServerInstallController.php",
+          "line": 24
+        },
+        {
+          "file": "panel/src/Public/Views/admin/server_install.php",
+          "line": 30
+        }
+      ]
+    },
+    {
+      "id": "admin:server_order",
+      "scope": "admin",
+      "route": "server_order",
+      "title_ar": "ترتيب أولوية السيرفرات",
+      "category": "السيرفرات والبروكسي",
+      "summary": "يعرض السيرفرات بحسب ترتيبها المسجل ويتيح تغيير ترتيب الأولوية الذي تستخدمه المسارات التي تعتمد ترتيب السيرفرات.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "راجع أسماء السيرفرات وأدوارها في قائمة الترتيب.",
+        "غيّر ترتيب العناصر كما يسمح النموذج، ثم احفظ الترتيب مرة واحدة.",
+        "ارجع للقائمة وتحقق أن الأولوية المحفوظة توافق المطلوب، ثم راقب التوزيع الفعلي للطلبات."
+      ],
+      "fields": [
+        {
+          "name": "Server order",
+          "description": "أولوية العناصر؛ لا ينقل ملفات المحتوى أو اتصالات العملاء وحده."
+        }
+      ],
+      "actions": [
+        "حفظ الترتيب؛ ليس زر نقل البث بين السيرفرات ولا بديلًا عن إعدادات GeoIP والسعة."
+      ],
+      "verification": [
+        "أعد فتح الصفحة للتأكد من بقاء الترتيب الجديد."
+      ],
+      "troubleshooting": [
+        "توزيع الطلبات قد يعتمد أيضًا على السعة والجغرافيا وطريقة التشغيل؛ ترتيب القائمة وحده ليس ضمانًا لسيرفر مشاهدة بعينه."
+      ],
+      "related": [
+        "admin:servers",
+        "admin:server"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ServerOrderController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/server_order.php",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "admin:proxies",
+      "scope": "admin",
+      "route": "proxies",
+      "title_ar": "مركز مراقبة البروكسي وتشخيصه",
+      "category": "السيرفرات والبروكسي",
+      "summary": "يدير عقد البروكسي وحالة مزامنتها، ويفحص كل منفذ مؤكد مع التنبيهات وسجل تغييرات الإعدادات وحالة الشهادة وحركة الشبكة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر البروكسي بالاسم أو IP ثم راجع آخر فحص وآخر مزامنة والحالة العامة.",
+        "افتح Ports لمراجعة كل HTTP وHTTPS، وليس نجاح منفذ واحد فقط.",
+        "اضغط Diagnose عند الحاجة لفحص فعلي، ثم اقرأ سبب الفشل ومدة الاستجابة والشهادة.",
+        "راجع Alerts مع مرشح الأعطال المفتوحة، ثم History لمطابقة التطبيق مع آخر مراجعة إعدادات.",
+        "افتح Configure أو Install للبروكسي المقصود؛ تأكد من الهدف قبل تعطيل أو حذف عقدة."
+      ],
+      "fields": [
+        {
+          "name": "Confirmed port coverage",
+          "description": "المنافذ المطبقة والمؤكدة لدى الوكيل، لا مجرد قائمة مسودة."
+        },
+        {
+          "name": "Pending / revision",
+          "description": "إعداد محفوظ لم يتأكد تطبيقه بعد أو مراجعة تحتاج مزامنة."
+        },
+        {
+          "name": "Alerts / recovery",
+          "description": "التعطل والتعافي وفق عتبات الفحص."
+        },
+        {
+          "name": "History",
+          "description": "مراجعات الحفظ والمزامنة والتطبيق."
+        }
+      ],
+      "actions": [
+        "تشخيص العقدة وفحص المنافذ ومزامنتها وإدارة حالتها حسب الصلاحية. تعطيل بروكسي مستخدم قد يمنع المشاهدة التي تمر به."
+      ],
+      "verification": [
+        "اختبر رابط مشاهدة مولدًا على كل بورت معلن، وتأكد من زوال التنبيه عند التعافي."
+      ],
+      "troubleshooting": [
+        "نجاح الفحص المحلي لا يضمن وصول الإنترنت إلى المنفذ؛ راجع جدار المزود.",
+        "Pending لا يعني أن الإعداد المطبوع على النموذج أصبح فعالًا على السيرفر."
+      ],
+      "related": [
+        "admin:proxy",
+        "admin:servers",
+        "admin:server_view"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ProxiesController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/horus_proxies.php",
+          "line": 11
+        },
+        {
+          "file": "panel/src/Public/Views/admin/proxies.php",
+          "line": 23
+        }
+      ]
+    },
+    {
+      "id": "admin:proxy",
+      "scope": "admin",
+      "route": "proxy",
+      "title_ar": "إعداد البروكسي وتنصيبه بالروت",
+      "category": "السيرفرات والبروكسي",
+      "summary": "محرر سياسة البروكسي الحديث: يدعم عدة منافذ وعدة هوستات، وهوستات لنفس الخلفية أو توجيهًا مختلفًا لكل هوست، ومراقبة TLS وتنصيب SSH root على سيرفر مخصص.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب.",
+        "سيرفر بروكسي مخصص فارغ مدعوم؛ تكوين خلفيات صالح وصلاحية إضافة/تعديل سيرفر."
+      ],
+      "steps": [
+        "ابدأ بالاسم وعنوان البروكسي واختر السيرفرات الخلفية والافتراضي منها.",
+        "أدخل بورتات HTTP وHTTPS دون تعارض؛ أول بورت هو الذي يعلن في الروابط.",
+        "أضف الهوستات ومساراتها، وحدد السماح بالـIP ورفض الهوست المجهول وHTTPS المناسب.",
+        "اضبط حدود الشبكة والمراقبة وشهادات الخلفية الموثوقة ثم احفظ وراجع المراجعة المحفوظة.",
+        "للتنصيب افتح Install via SSH root؛ أدخل بورت SSH وكلمة المرور واختر سياسة الشهادة، ثم افحص الخطة وبصمة SSH.",
+        "أكد الخطة فقط للسيرفر الفارغ الصحيح، ثم تابع مراحل التثبيت والتحقق والمزامنة وافتح مركز التشخيص."
+      ],
+      "fields": [
+        {
+          "name": "name / server_ip",
+          "description": "هوية العقدة وعنوانها؛ لا يغيّر عنوان عقدة قائمة عشوائيًا."
+        },
+        {
+          "name": "parent_ids / default_parent_id",
+          "description": "الخلفيات المتاحة ومسار الطلب دون توجيه هوست محدد."
+        },
+        {
+          "name": "http_ports / https_ports",
+          "description": "كل منافذ الاستماع، بفواصل ودون تكرار."
+        },
+        {
+          "name": "hosts / routes",
+          "description": "الهوست المقبول وربطه بالخلفية المطلوبة."
+        },
+        {
+          "name": "allow_ip_access / reject_unknown_hosts",
+          "description": "قبول الطلب بعنوان IP وسياسة الهوست غير المعروف."
+        },
+        {
+          "name": "monitor_interval / timeout / failures / recoveries",
+          "description": "الفاصل والمهلة وعتبات الإنذار والتعافي."
+        },
+        {
+          "name": "trusted_proxies / outbound_bind_ip",
+          "description": "شبكات تمرير عنوان المشاهد الموثوقة وعنوان خروج محلي اختياري."
+        },
+        {
+          "name": "Upstream TLS name / CA",
+          "description": "اسم شهادة الخلفية والثقة بها، مع بقاء فحص TLS."
+        },
+        {
+          "name": "root_password / ssh_port / expected_hostkey",
+          "description": "وصول مؤقت للتنصيب وتثبيت هوية SSH."
+        },
+        {
+          "name": "tls_mode",
+          "description": "ترتيب شهادة عامة لاحقًا أو طلب شهادة IP وفق الخطة وشروطها."
+        }
+      ],
+      "actions": [
+        "الحفظ لا يعني نجاح المزامنة؛ راجع الحالة المؤكدة.",
+        "التثبيت يضيف حزم وخدمات على هدف مخصص فارغ ويفحص المنافذ.",
+        "الفشل الجزئي لا يبرر إعادة المحاولة أو فرمتة الهدف تلقائيًا؛ افحص الحالة أولًا."
+      ],
+      "verification": [
+        "تحقق من البورتات والهوستات والشهادات المطبقة، ثم رابط مشاهدة فعلي عبر العقدة."
+      ],
+      "troubleshooting": [
+        "رفض SSH: راجع كلمة المرور والبورت الحاليين. عدم تطابق البصمة: تحقق من هوية الهدف.",
+        "HTTPS يتطلب شهادة تطابق عنوان الاتصال؛ لا تلغ فحص الخلفية لعلاج شهادة خاطئة.",
+        "طلب شهادة IP عامة يتطلب تفعيل بروفايل البروكسي المحفوظ وإدراج HTTP 80 وإتاحته من الإنترنت؛ راجع هذه الشروط في الخطة."
+      ],
+      "related": [
+        "admin:proxies",
+        "admin:servers",
+        "admin:server_view"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ProxyController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/horus_proxy.php",
+          "line": 108
+        },
+        {
+          "file": "panel/src/Public/Views/admin/proxy.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:dashboard",
+      "scope": "admin",
+      "route": "dashboard",
+      "title_ar": "لوحة المتابعة الرئيسية",
+      "category": "المتابعة والتشخيص",
+      "summary": "ملخص مؤشرات النظام والعملاء والسيرفرات والتنبيهات، مع مكونات اختيارية تتحكم الإعدادات في ظهورها.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "راجع وقت وحداثة الأرقام وحالة التنبيهات قبل اتخاذ قرار تشغيلي.",
+        "انقر بطاقة أو رابطًا للانتقال إلى قائمة الاتصالات أو السيرفر أو المحتوى المعني بدل الاعتماد على الإجمالي وحده.",
+        "إذا ظهر حمل مرتفع انتقل إلى Server View واقرأ الأنوية والعمليات والذاكرة والشبكة."
+      ],
+      "fields": [
+        {
+          "name": "Stats / status",
+          "description": "إجماليات حسب التكوين والصلاحيات."
+        },
+        {
+          "name": "Alerts / history",
+          "description": "أحدث تنبيهات وسجلها عند تفعيلها."
+        },
+        {
+          "name": "Map",
+          "description": "عرض جغرافي يعتمد على قاعدة الموقع والخيارات المفعلة."
+        }
+      ],
+      "actions": [
+        "فتح صفحات التفاصيل والتصفية؛ مجرد قراءة البطاقات لا تشغّل قنوات جديدة."
+      ],
+      "verification": [
+        "قارن إجماليًا بصفحته الأصلية وراجع استمرارية تحديث العينات."
+      ],
+      "troubleshooting": [
+        "غياب الخريطة أو شريط الإحصاء قد يكون إعدادًا مقصودًا.",
+        "عدد اتصالات حي لا يساوي عدد حسابات المشتركين المسجلة."
+      ],
+      "related": [
+        "admin:server_view",
+        "admin:live_connections",
+        "admin:alerts",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/DashboardController.php",
+          "line": 38
+        },
+        {
+          "file": "panel/src/Public/Views/admin/dashboard.php",
+          "line": 22
+        }
+      ]
+    },
+    {
+      "id": "admin:backups",
+      "scope": "admin",
+      "route": "backups",
+      "title_ar": "النسخ الاحتياطي والاستعادة والوجهات الخارجية",
+      "category": "الصيانة والاستعادة",
+      "summary": "ينشئ نسخ بيانات البانل ويضبط جدولها واحتفاظها، ويوفر الوجهات الخارجية وحزمة الاسترداد واختبار الاستعادة. في التصميم المنفصل تنفذ نسخ بيانات المين على المين.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابدأ بنسخة Create Backup Now وتابعها حتى تظهر النتيجة في قائمة النسخ.",
+        "اضبط موعد النسخ وعدد النسخ الدورية المراد الاحتفاظ بها؛ الصفر يحتفظ بكل النسخ وليس إيقاف الجدولة.",
+        "لنسخة خارجية افتح التفاصيل المتقدمة وجهز S3 أو SFTP أو الوجهة المتاحة، ثم اختبر الاتصال والحفظ قبل اعتمادها.",
+        "نفّذ Verify أو Restore Test كما يتيحه المسار لاختبار قابلية الاستعادة دون استبدال الإنتاج.",
+        "للاستعادة الفعلية حدد النسخة الصحيحة واقرأ أثرها؛ تؤخذ نسخة أمان قبلها ثم تابع النتيجة."
+      ],
+      "fields": [
+        {
+          "name": "automatic_backups",
+          "description": "جدول النسخ الدوري."
+        },
+        {
+          "name": "backups_to_keep",
+          "description": "عدد النسخ الدورية المحلية؛ صفر للاحتفاظ بالجميع."
+        },
+        {
+          "name": "Off-site targets",
+          "description": "بيانات مزود التخزين الخارجي ووجهته."
+        },
+        {
+          "name": "Recovery bundle",
+          "description": "حزمة عناصر استرداد النظام، وليست نسخة مشاهدة للمحتوى."
+        },
+        {
+          "name": "Restore / restore test",
+          "description": "استعادة فعلية مقابل تجربة معزولة."
+        }
+      ],
+      "actions": [
+        "إنشاء وتنزيل والتحقق وحذف نسخ، واستعادة وفق الأزرار والصلاحية.",
+        "النسخة تستثني سجلات الاستخدام والاتصالات وحالة التشغيل المؤقتة؛ لا تفترض أنها تنقل ملفات الأفلام نفسها.",
+        "الاستعادة الفعلية قد تستبدل بيانات حالية؛ راجع التاريخ وخطة الرجوع."
+      ],
+      "verification": [
+        "تأكد من اكتمال النسخة ونتيجة التحقق ومكان التخزين، ثم سجل اختبار الاستعادة."
+      ],
+      "troubleshooting": [
+        "وجهة S3 غير مضبوطة لا تصبح صالحة بمجرد تفعيل جدول محلي.",
+        "لا تحذف آخر نسخة صالحة قبل تجربة بديلة ناجحة."
+      ],
+      "related": [
+        "admin:settings",
+        "admin:independent_updates",
+        "admin:server_view"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/BackupsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/backups.php",
+          "line": 7
+        },
+        {
+          "file": "panel/src/Public/Views/admin/backups_offsite.php",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "admin:cache",
+      "scope": "admin",
+      "route": "cache",
+      "title_ar": "إدارة الكاش وRedis Handler",
+      "category": "الصيانة والاستعادة",
+      "summary": "يفصل بين كاش ملفات بيانات اللوحة وبين Redis Handler الذي يدير اتصالات المشاهدين. يحتوي على جدول إعادة البناء وعدد خيوطه والتحديث عند التغيير.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "راجع حالة File Cache وRedis Handler كلًا على حدة.",
+        "اضبط Minute وHour وThread Count وخيار التحديث عند التغييرات، ثم احفظ جدول الكاش.",
+        "استعمل Regenerate Cache لإعادة بناء البيانات عند الحاجة، ثم انتظر اكتمال المهمة.",
+        "لا تضغط Disable Handler أو Clear Database لتسريع صفحة بطيئة؛ افحص الاتصال والخدمة والذاكرة أولًا."
+      ],
+      "fields": [
+        {
+          "name": "minute / hour",
+          "description": "موعد إعادة بناء الكاش."
+        },
+        {
+          "name": "cache_thread_count",
+          "description": "التوازي في إعادة البناء؛ الزيادة لا تعني دائمًا استهلاكًا أقل."
+        },
+        {
+          "name": "cache_changes",
+          "description": "تحديث الكاش استجابة لتغييرات المحتوى."
+        },
+        {
+          "name": "Enable/Disable Cache",
+          "description": "تمكين أو تعطيل مسار الكاش الخاص ببيانات البانل."
+        },
+        {
+          "name": "Enable/Disable Handler",
+          "description": "نقل إدارة الاتصالات الحية بين MySQL وRedis حسب المسار."
+        }
+      ],
+      "actions": [
+        "Regenerate يعيد البناء. Clear Redis يمسح قاعدة Redis المستخدمة.",
+        "إيقاف Handler يفصل اتصالات نشطة؛ تمكينه ينقل الاتصالات من MySQL إلى Redis دون فصل وفق المسار المدعوم. لا تستخدمه كإجراء تجميلي."
+      ],
+      "verification": [
+        "تحقق من الحالة بعد العملية ومن استمرار العدادات واتصال المشاهد، بدل الاعتماد على تغير لون الزر."
+      ],
+      "troubleshooting": [
+        "ظهور إصدار Redis في Versions لا يثبت وحده أن Handler مفعّل.",
+        "إذا فشل الاتصال فراجع الخدمة والتوثيق قبل تغيير القاعدة أو مسحها."
+      ],
+      "related": [
+        "admin:settings",
+        "admin:server_view",
+        "admin:live_connections"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/CacheController.php",
+          "line": 21
+        },
+        {
+          "file": "panel/src/Public/Views/admin/cache.php",
+          "line": 21
+        },
+        {
+          "file": "panel/src/Public/Controllers/Admin/Ajax/CacheAjaxController.php",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "admin:process_monitor",
+      "scope": "admin",
+      "route": "process_monitor",
+      "title_ar": "مراقبة العمليات والمساحة",
+      "category": "المتابعة والتشخيص",
+      "summary": "يعرض عمليات السيرفر ومجلداته ومساحة الأقراص واستهلاك مسارات البث وRAM disk؛ بعض روابطه تنفذ تنظيفًا فعليًا.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر السيرفر في رابط أو مرشح المراقبة قبل قراءة العمليات.",
+        "راجع Mount وSize وUsed وAvailable والنسبة، ثم العمليات والقنوات المرتبطة بالـPID.",
+        "افتح تفاصيل استهلاك مسار البث لمعرفة القنوات الأعلى حجمًا.",
+        "استعمل Clear Temp أو Clear Streams فقط بعد معرفة ما يحذفه على السيرفر المختار.",
+        "إن لزم إنهاء عملية، طابق PID بالسيرفر والقناة ثم أكد Kill للعملية المعنية فقط."
+      ],
+      "fields": [
+        {
+          "name": "server",
+          "description": "معرّف السيرفر الذي تُقرأ عملياته ومساحته."
+        },
+        {
+          "name": "PID / state",
+          "description": "هوية العملية وحالتها مثل Running أو Sleeping."
+        },
+        {
+          "name": "Mount usage / ramdisk",
+          "description": "المساحة المرتبطة بمجلدات البث المؤقتة."
+        }
+      ],
+      "actions": [
+        "Clear Temp يستدعي تنظيف المؤقت؛ Clear Streams يستدعي تنظيف مجلدات البث، وقد يؤثر في مشاهدات نشطة.",
+        "Kill Process ينهي PID المختار بعد تأكيده؛ قد يكون PID لخدمة أو قناة مستخدمة، وليس تنظيفًا آمنًا تلقائيًا."
+      ],
+      "verification": [
+        "راجع المساحة بعد إجراء تنظيف مقصود وحالة القنوات التي كانت تعمل."
+      ],
+      "troubleshooting": [
+        "لا تعتبر كل عملية Sleeping عالقة، ولا تنه عملية لا تعرف وظيفتها.",
+        "ضغط Inodes أو IO قد يسبب مشكلة حتى إذا بقيت سعة بالـGB."
+      ],
+      "related": [
+        "admin:server_view",
+        "admin:servers",
+        "admin:quick_tools"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ProcessMonitorController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/process_monitor.php",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "id": "admin:quick_tools",
+      "scope": "admin",
+      "route": "quick_tools",
+      "title_ar": "الأدوات الجماعية السريعة",
+      "category": "الصيانة والاستعادة",
+      "summary": "مجموعة أوامر تشغيل وتنظيف وإصلاح واسعة الأثر مقسمة إلى المحتوى والخطوط والأجهزة والسجلات والشبكات. ليست صفحة فحص فقط.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر تبويب نوع البيانات وافرأ اسم الأداة بالكامل قبل Run.",
+        "راجع هل الأداة تعيد تشغيل قنوات أو تحذف خطوطًا منتهية أو تنظف سجلات أو تعيد جلب بيانات TMDB.",
+        "ابدأ بإجراء محدود من صفحات المحتوى إذا كنت تستهدف سجلًا واحدًا بدل أداة عامة.",
+        "نفّذ Run مرة واحدة عند الحاجة، ثم تحقق من النتيجة في صفحة النوع المعني."
+      ],
+      "fields": [
+        {
+          "name": "Streams",
+          "description": "تشغيل المتوقف وإيقاف أو إعادة تشغيل القنوات، وفحص VOD والصور والروابط الرمزية بحسب الأداة."
+        },
+        {
+          "name": "Lines / MAG / Enigma",
+          "description": "تنظيف اشتراكات أو تجارب وتغيير أقفال الشبكة والجهاز."
+        },
+        {
+          "name": "Logs",
+          "description": "مسح أنواع سجلات محددة؛ لا يعالج سبب الخطأ الأصلي."
+        },
+        {
+          "name": "General / ASN",
+          "description": "إجراءات حظر وتنظيف وسياسات شبكات وتحديث EPG."
+        }
+      ],
+      "actions": [
+        "Remove/Delete/Clear قد يحذف بيانات أو سجلات على نطاق واسع.",
+        "Force TMDB وRescan يطلقان أعمالًا وطلبات قد ترفع الحمل؛ لا تشغلهما دوريًا بلا حاجة."
+      ],
+      "verification": [
+        "راجع إحصاءات ومحتوى الصفحة المستهدفة وسجل التنفيذ بعد الأداة."
+      ],
+      "troubleshooting": [
+        "إعادة الضغط لا تُعد خطة استرداد إذا فقدت الاستجابة؛ افحص النتيجة أولًا."
+      ],
+      "related": [
+        "admin:mass_delete",
+        "admin:cache",
+        "admin:process_monitor",
+        "admin:lines",
+        "admin:streams"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/QuickToolsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/quick_tools.php",
+          "line": 116
+        }
+      ]
+    },
+    {
+      "id": "admin:mass_delete",
+      "scope": "admin",
+      "route": "mass_delete",
+      "title_ar": "حذف جماعي للمحتوى والاشتراكات",
+      "category": "الصيانة والاستعادة",
+      "summary": "يبني قوائم مرشحة لحذف القنوات والأفلام والراديو والحلقات والمسلسلات والخطوط والموزعين والأجهزة، ثم ينفذ الحذف على القائمة المحددة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر تبويب نوع السجلات المراد حذفها.",
+        "استخدم مرشحات النوع لتكوين القائمة ثم راجع العناصر والعدد المحددين.",
+        "احصل على نسخة احتياطية مناسبة إن كانت البيانات مطلوبة للاسترجاع.",
+        "نفّذ زر Delete الخاص بالتبويب الصحيح فقط بعد مراجعة القائمة، ثم تحقق من السجلات المتبقية."
+      ],
+      "fields": [
+        {
+          "name": "Type tabs",
+          "description": "Streams وMovies وRadios وEpisodes وSeries وLines وUsers وMAG وEnigma."
+        },
+        {
+          "name": "Selected IDs",
+          "description": "القائمة التي سيُحذف محتواها، وليست مجرد مرشح عرض."
+        }
+      ],
+      "actions": [
+        "الحذف فعلي، وقد يشمل روابط وعلاقات مرتبطة بالنوع المحذوف؛ ليس إيقاف خدمة أو إخفاء جدول."
+      ],
+      "verification": [
+        "تحقق من عدد السجلات ومن عينة خارج النطاق لتأكيد عدم مساسها."
+      ],
+      "troubleshooting": [
+        "إذا كانت القائمة واسعة على غير قصد، أعد تعيين المرشحات قبل التنفيذ بدل الاعتماد على التراجع في المتصفح."
+      ],
+      "related": [
+        "admin:backups",
+        "admin:quick_tools",
+        "admin:streams",
+        "admin:lines"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/MassDeleteController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/mass_delete.php",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "id": "admin:settings",
+      "scope": "admin",
+      "route": "settings",
+      "title_ar": "الإعدادات العامة للبانل",
+      "category": "الإعدادات والتكاملات",
+      "summary": "نموذج إعدادات متعدد التبويبات، وليس كل ما يظهر فيه سلوكًا فعالًا دون خدمة أو توثيق مناسب. الدليل التفصيلي المستقل يشرح الحقول الـ382 وافتراضياتها وحالتها.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابدأ بتبويب الهدف: General أو Security أو API أو Streaming أو Cluster أو VOD Import أو MAG أو Web Player أو Logs.",
+        "اقرأ شرح الخيار ووحدته؛ بعض Disable تعني المنع عند التفعيل، وبعض قيم الصفر تعني إبقاء السجلات لا تعطيلها.",
+        "راجع Info وVersions كمعلومات قراءة؛ رقم الإصدار ليس حقل تثبيت خدمة أو دليلًا على تفعيلها.",
+        "غيّر أقل مجموعة لازمة واحفظ Save Changes، ثم أعد فتح الصفحة وتحقق من الأثر في صفحة الاستخدام.",
+        "افتح docs/settings-guide-ar.html للشرح التفصيلي قبل تغيير خيارات البروكسي أو TLS أو الكاش أو المصادقة."
+      ],
+      "fields": [
+        {
+          "name": "General",
+          "description": "الواجهة والتوقيت والتنبيهات والتجارب وبعض سياسات العرض."
+        },
+        {
+          "name": "Security / API",
+          "description": "سياسات طلبات الدخول ومفاتيح التكامل والمخرجات وTMDB وGeoIP."
+        },
+        {
+          "name": "Streaming / Cluster",
+          "description": "التوزيع والبافر والمراقبة وسياسات العقد والشهادات."
+        },
+        {
+          "name": "VOD Import / MAG / Web Player",
+          "description": "مطابقة البيانات والأجهزة والمشغل."
+        },
+        {
+          "name": "Logs",
+          "description": "تسجيل الأحداث ومدد الاحتفاظ؛ الوحدات يجب قراءتها."
+        },
+        {
+          "name": "Info / Database",
+          "description": "تشخيص المكونات وأداة قاعدة بيانات مشروطة بصلاحية وDB_ACCESS_ENABLED."
+        }
+      ],
+      "actions": [
+        "Save Changes يطبق نموذج الإعدادات؛ قد تبدأ آثار بعض القيم في خدمات أو طلبات لاحقة.",
+        "أزرار التحديث أو تنزيل قواعد GeoIP أو الإجراء التشخيصي ليست مساوية لمجرد تغيير تبويب."
+      ],
+      "verification": [
+        "راجع القيم بعد الحفظ واختبر المسار المتأثر تحديدًا."
+      ],
+      "troubleshooting": [
+        "reseller_ssl_domain محفوظ دون أثر مثبت في الكود المراجع.",
+        "قائمة أجهزة التسجيل المحلي لـMAG لها خلل ربط موثق؛ راجع دليل الإعدادات بدل افتراض أنها تحمي التسجيل وحدها.",
+        "اختفاء Database في وضع الواجهة المنفصلة قد يكون سياسة مقصودة."
+      ],
+      "related": [
+        "admin:cache",
+        "admin:alerts",
+        "admin:servers",
+        "admin:magscan_settings",
+        "admin:independent_updates"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/SettingsController.php",
+          "line": 30
+        },
+        {
+          "file": "panel/src/Public/Views/admin/settings.php",
+          "line": 26
+        }
+      ],
+      "related_docs": [
+        "docs/settings-guide-ar.html"
+      ]
+    },
+    {
+      "id": "admin:independent_updates",
+      "scope": "admin",
+      "route": "independent_updates",
+      "title_ar": "رابط تحديثات الحزمة من الإعدادات",
+      "category": "الإعدادات والتكاملات",
+      "summary": "مسار تحكم في تحديث النسخة المستقلة، يفتح قسم التحديثات في Settings ويستقبل طلب الإجراء بصلاحية الأدمن الكامل. نظام مركز العميل للحزم الموقعة والاستعادة مسار مستقل يجب اتباع شروطه.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح القسم من Settings بدل توقع قائمة محتوى مستقلة.",
+        "راجع الإصدار والتوافق وحالة المهمة الحالية قبل طلب Check أو Apply.",
+        "في وضع الحزم الموقعة استعمل مركز العميل للتحديث والاستعادة عندما يرفض مسار التحديث القديم Apply.",
+        "بعد طلب إجراء راقب الحالة ولا تعتبر إعادة التوجيه نجاح تثبيت بحد ذاتها."
+      ],
+      "fields": [
+        {
+          "name": "update_action / version",
+          "description": "الإجراء والإصدار المختاران ضمن السياسة المتاحة."
+        },
+        {
+          "name": "CSRF",
+          "description": "توثيق جلسة النموذج؛ لا يُنسخ إلى جلسة أخرى."
+        }
+      ],
+      "actions": [
+        "Check قد يجلب حالة تحديث، وApply إجراء تثبيت فعلي إذا سمح به النظام؛ يتطلب مراجعة ونسخة أمان وتوافقًا."
+      ],
+      "verification": [
+        "تحقق من نتيجة المهمة وهوية الإصدار والخدمات بعد تحديث مقصود."
+      ],
+      "troubleshooting": [
+        "Signature verified لا تعني أن الحزمة متوافقة مع كل المكونات المثبتة.",
+        "لا تستبدل ملفات إنتاج يدويًا لتجاوز رفض حزمة غير متوافقة."
+      ],
+      "related": [
+        "admin:settings",
+        "admin:backups",
+        "admin:servers"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/IndependentUpdatesController.php",
+          "line": 11
+        }
+      ],
+      "kind": "redirect"
+    },
+    {
+      "id": "admin:modules",
+      "scope": "admin",
+      "route": "modules",
+      "title_ar": "إدارة الحزم الإضافية Modules",
+      "category": "الإعدادات والتكاملات",
+      "summary": "يعرض الإضافات المثبتة وحالتها وإصدارها، مع الرفع والفحص والتحديث وإجراءات الحزمة. متجر الإضافات القديم معطّل في النسخة المستقلة الحالية.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "راجع Installed وابحث عن اسم الإضافة قبل رفع نسخة أخرى.",
+        "افتح تفاصيل النسخة وتبعياتها ثم ارفع حزمة موثوقة من Upload.",
+        "تابع مهمة التثبيت أو التحديث في الخلفية، ثم اعتمد الحالة التي أعادها الخادم.",
+        "فعّل أو عطّل الإضافة واختبر صفحاتها؛ أي صفحات تضيفها حزمة مستقبلًا تحتاج شرحًا جديدًا في هذا الدليل."
+      ],
+      "fields": [
+        {
+          "name": "Installed / version / state",
+          "description": "المثبت فعليًا وحالته، لا الحالة التي طلبتها الواجهة فقط."
+        },
+        {
+          "name": "Upload",
+          "description": "حزمة إضافة جديدة."
+        },
+        {
+          "name": "Check updates",
+          "description": "فحص الإصدارات المتاحة للإضافات."
+        },
+        {
+          "name": "Store",
+          "description": "تبويب قديم غير متاح في وضع النسخة المستقلة."
+        }
+      ],
+      "actions": [
+        "التفعيل والتعطيل قد يغيران قوائم ووظائف وصلاحيات؛ التثبيت والتحديث يمران بمهمة خلفية."
+      ],
+      "verification": [
+        "انتظر حالة نجاح مؤكدة ثم اختبر الإضافة ووظيفتها، لا مجرد ظهور صفها."
+      ],
+      "troubleshooting": [
+        "تعطيل Store مقصود في هذا النمط.",
+        "حزمة غير متوافقة أو غير موثوقة لا تُعالج بتجاوز التحقق."
+      ],
+      "related": [
+        "admin:settings",
+        "admin:backups"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ModulesController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/modules.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:magscan_settings",
+      "scope": "admin",
+      "route": "magscan_settings",
+      "title_ar": "ضبط حماية تخمين عناوين MAG",
+      "category": "الحماية وقوائم الوصول",
+      "summary": "ثلاث قوائم يستعملها حارس تخمين MAC: سماح MAC وحظر MAC وسماح IP. لا تولد هذه القوائم جهازًا أو اشتراكًا جديدًا.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح تبويب القائمة المطلوبة: MAC Whitelist أو MAC Blacklist أو IP Whitelist.",
+        "أدخل القيم بالصيغة المعروضة وتجنب إدراج نطاق عريض في استثناء الحماية.",
+        "احفظ وانتظر الرجوع بحالة نجاح، ثم أعد فتح القوائم للتأكد.",
+        "راجع محاولة دخول تجريبية وسجلها لتحديد أثر السماح أو الحظر."
+      ],
+      "fields": [
+        {
+          "name": "MAC whitelist",
+          "description": "استثناءات MAC وفق حارس الفحص."
+        },
+        {
+          "name": "MAC blacklist",
+          "description": "عناوين MAG المحظورة."
+        },
+        {
+          "name": "IP whitelist",
+          "description": "عناوين مصدر موثوقة تستثنى وفق منطق الحارس."
+        }
+      ],
+      "actions": [
+        "حفظ القوائم يغيّر قرارات الحارس ويزيل كاش الإعدادات."
+      ],
+      "verification": [
+        "تطابق القوائم بعد إعادة الفتح ونتيجة الحارس في اختبار محدود."
+      ],
+      "troubleshooting": [
+        "هذه ليست قائمة أجهزة العملاء؛ إنشاء جهاز يتم من MAG."
+      ],
+      "related": [
+        "admin:mags",
+        "admin:mag",
+        "admin:client_logs",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/MagscanSettingsController.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/admin/magscan_settings.php",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "id": "admin:translations",
+      "scope": "admin",
+      "route": "translations",
+      "title_ar": "إدارة ترجمات الواجهة",
+      "category": "الإعدادات والتكاملات",
+      "summary": "تحرير نصوص اللغات ومفاتيح الترجمة المتاحة في البانل. يختلف ذلك عن ترجمة أسماء الأفلام أو تصنيفات العميل.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر لغة من قائمة اللغات وراجع نسبة الترجمة، ثم افتح المحرر.",
+        "ابحث عن المفتاح أو النص واستعمل Missing Only لعزل الناقص، ثم عدل الترجمة دون حذف متغيراتها.",
+        "يمكن تنزيل ملف INI للغة ورفع ترجمة عبر الأدوات المتاحة؛ راجع اللغة والملف قبل الرفع.",
+        "احفظ واختبر النص في الصفحة المستهدفة، مع اتجاه العربية والموبايل."
+      ],
+      "fields": [
+        {
+          "name": "Language / key",
+          "description": "اللغة ومفتاح الرسالة."
+        },
+        {
+          "name": "Translation text",
+          "description": "النص المعروض، مع إبقاء متغيرات التنسيق سليمة."
+        }
+      ],
+      "actions": [
+        "تحميل ملف لغة INI، ورفع ترجمة، وتحرير المفاتيح وحفظها من المحرر."
+      ],
+      "verification": [
+        "اختبر ظهور الرسالة في اللغة المستهدفة دون رموز أو متغيرات ناقصة."
+      ],
+      "troubleshooting": [
+        "النصوص الخاصة ببعض مساحات العمل الحديثة قد تأتي من ملفات i18n مستقلة؛ تحقق من المصدر قبل افتراض أن كل نص يمر بنفس المحرر."
+      ],
+      "related": [
+        "admin:settings",
+        "admin:edit_profile"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/TranslationsController.php",
+          "line": 24
+        },
+        {
+          "file": "panel/src/Public/Views/admin/translations.php",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "id": "admin:report_issue",
+      "scope": "admin",
+      "route": "report_issue",
+      "title_ar": "تجهيز بلاغ عن مشكلة",
+      "category": "الإعدادات والتكاملات",
+      "summary": "يجهز رابط بلاغ خارجي مع معلومات البيئة والإصدار، وقد يتيح مقتطف سجل منقح لصاحب صلاحية قراءة السجل. الصفحة لا تنشئ بلاغ GitHub تلقائيًا.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر نوع المشكلة واكتب خطوات تكرار واضحة ونتيجة متوقعة وفعلية.",
+        "راجع معلومات البيئة وأي مقتطف سجل قبل مشاركته.",
+        "افحص جهة البلاغ الخارجي؛ المسار الحالي يشير إلى مستودع النظام الأصلي، وليس نظام دعم خاصًا بالعميل.",
+        "افتح الرابط وراجع البلاغ هناك ثم أرسله بحسابك فقط إذا كانت هذه الجهة مقصودة."
+      ],
+      "fields": [
+        {
+          "name": "Issue type / summary",
+          "description": "نوع المشكلة وملخصها."
+        },
+        {
+          "name": "Environment",
+          "description": "معلومات تشخيصية تُعبأ من النظام."
+        },
+        {
+          "name": "Log excerpt",
+          "description": "مقتطف محدود ومنقح يظهر لمن يملك صلاحية السجل."
+        }
+      ],
+      "actions": [
+        "فتح موقع خارجي وتجهيز بلاغ؛ الإرسال الفعلي يتم هناك بواسطة المستخدم. الثغرات الأمنية لها مسار خاص لا بلاغ عام."
+      ],
+      "verification": [
+        "تحقق من الجهة والمحتوى قبل الضغط على إرسال بالموقع الخارجي."
+      ],
+      "troubleshooting": [
+        "تنقيح السجل آليًا لا يضمن إزالة كل معلومة حساسة؛ راجع النص بنفسك."
+      ],
+      "related": [
+        "admin:panel_logs",
+        "admin:server_view",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ReportIssueController.php",
+          "line": 40
+        },
+        {
+          "file": "panel/src/Public/Views/admin/report_issue.php",
+          "line": 18
+        }
+      ]
+    },
+    {
+      "id": "admin:profiles",
+      "scope": "admin",
+      "route": "profiles",
+      "title_ar": "قائمة ملفات إعداد إعادة الترميز",
+      "category": "المصادر وإعادة الترميز",
+      "summary": "قوالب إعدادات FFmpeg للفيديو والصوت والـGPU والشعار؛ لا تعني أن أي قناة ستُعاد ترميزها دون إسناد هذا الملف إليها.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن الملف الذي يناسب نوع المخرج المطلوب.",
+        "افتح التعديل لقراءة الكودك والدقة والبتريت والمعالج قبل ربطه بمحتوى.",
+        "استخدم ملفًا تجريبيًا منفصلًا عند تجربة إعداد جديد بدل تغيير ملف تستعمله قنوات حية كثيرة."
+      ],
+      "fields": [
+        {
+          "name": "Profile name",
+          "description": "اسم القالب."
+        },
+        {
+          "name": "Codec / CPU / GPU",
+          "description": "نوع المعالجة الذي يصفه القالب."
+        }
+      ],
+      "actions": [
+        "إضافة وتعديل وحذف ملف؛ تغيير قالب مستخدم قد يؤثر عند إعادة تشغيل أو معالجة المحتوى المرتبط."
+      ],
+      "verification": [
+        "اختبر الملف على قناة أو فيلم تجريبي وقارن الجودة واستهلاك المعالج."
+      ],
+      "troubleshooting": [
+        "اختيار GPU لا يثبت بطاقة أو تعريفًا أو بناء FFmpeg مناسبًا."
+      ],
+      "related": [
+        "admin:profile",
+        "admin:stream",
+        "admin:movie",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ProfileController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/profiles.php",
+          "line": 21
+        }
+      ]
+    },
+    {
+      "id": "admin:profile",
+      "scope": "admin",
+      "route": "profile",
+      "title_ar": "بناء قالب ترميز للفيديو والصوت",
+      "category": "المصادر وإعادة الترميز",
+      "summary": "يضبط كيف يعالج FFmpeg المحتوى عند استعمال هذا الملف، من نوع الكودك إلى الدقة والبتريت والصوت والفلاتر والشعار.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "أدخل اسمًا واضحًا للقالب واختر CPU أو كودك GPU المتاح فعليًا.",
+        "اضبط كودك الصوت ومعدل البت والدقة والفريمات وفق المصدر والمخرج المطلوبين.",
+        "راجع Preset وCRF وحدود البتريت والبافر والتشابك والشعار، ثم احفظ.",
+        "اربطه بمحتوى اختبار يحتاج ترميزًا، وشغّل الاختبار وراجع الجودة والحمل قبل تعميمه."
+      ],
+      "fields": [
+        {
+          "name": "video_codec_cpu / video_codec_gpu / gpu_device",
+          "description": "نوع ترميز الفيديو ومعالج GPU المطلوب."
+        },
+        {
+          "name": "audio_codec / audio_bitrate / audio_channels / samplerate",
+          "description": "ترميز الصوت ومعدل نقله وقنواته وعينته."
+        },
+        {
+          "name": "video_bitrate / min_tolerance / max_tolerance / buffer_size",
+          "description": "معدل البت وحدوده وبافر التحكم."
+        },
+        {
+          "name": "resize / scaling / framerate / aspect_ratio",
+          "description": "هندسة الصورة ومعدلها ونسبتها."
+        },
+        {
+          "name": "preset / profile / crf_value",
+          "description": "التوازن بين السرعة والجودة والتوافق."
+        },
+        {
+          "name": "software_decoding / deint / yadif_filter",
+          "description": "طريقة فك المصدر وإزالة التشابك."
+        },
+        {
+          "name": "logo_path / logo_pos",
+          "description": "مصدر الشعار وموضعه."
+        },
+        {
+          "name": "threads",
+          "description": "توازي المعالجة؛ ليس عدد المشاهدين."
+        }
+      ],
+      "actions": [
+        "حفظ ملف ترميز؛ لا يعيد تشغيل كل القنوات بمجرد فتحه."
+      ],
+      "verification": [
+        "مخرج الاختبار يعمل بصوت وصورة متزامنين والدقة والبتريت المقصودين."
+      ],
+      "troubleshooting": [
+        "قيمة غير مدعومة من البناء أو الكودك قد تمنع FFmpeg؛ اقرأ سجل فشل القناة بدل زيادة threads عشوائيًا."
+      ],
+      "related": [
+        "admin:profiles",
+        "admin:stream",
+        "admin:movie",
+        "admin:server_view"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ProfileEditController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/profile.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:providers",
+      "scope": "admin",
+      "route": "providers",
+      "title_ar": "قائمة مزودي المصادر",
+      "category": "المصادر وإعادة الترميز",
+      "summary": "تعرض بيانات مزودي الخدمة أو المصادر المحفوظة التي يستخدمها النظام في مساراته، ولا تنفذ نسخ مكتبة كاملًا بمجرد إضافة مزود.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن المزود الموجود قبل إنشاء سجل جديد.",
+        "افتح التعديل لمراجعة عنوانه ومنفذه وبيانات دخوله.",
+        "إذا كان المطلوب مزامنة مكتبة وتصنيفات وباقات تلقائيًا، استعمل Library Mirror بدل افتراض أن Providers يقوم بذلك."
+      ],
+      "fields": [
+        {
+          "name": "Name / address",
+          "description": "اسم المزود وعنوان خدمته."
+        },
+        {
+          "name": "Credentials",
+          "description": "وسيلة الوصول التي تتطلبها الخدمة."
+        }
+      ],
+      "actions": [
+        "إضافة وتعديل وحذف سجل المزود وفق الصلاحية."
+      ],
+      "verification": [
+        "تأكد من الاسم والعنوان بعد الحفظ، ثم افحص استخدامه في المسار الذي يعتمد عليه."
+      ],
+      "troubleshooting": [
+        "نجاح حفظ بيانات المزود لا يثبت أن مصادره تعمل أو أن الحساب يسمح بإعادة البث."
+      ],
+      "related": [
+        "admin:provider",
+        "admin:catalog_mirror",
+        "admin:stream"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ProviderController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/providers.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:provider",
+      "scope": "admin",
+      "route": "provider",
+      "title_ar": "حفظ بيانات مزود مصدر",
+      "category": "المصادر وإعادة الترميز",
+      "summary": "نموذج عنوان مزود الخدمة وبيانات دخوله؛ بيانات المزود تختلف عن اسم مستخدم عميل المشاهدة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح إضافة مزود أو عدّل معرّفًا موجودًا.",
+        "أدخل الاسم وIP أو العنوان والمنفذ واسم المستخدم وكلمة المرور وفق الخدمة.",
+        "احفظ ثم اختبر الوصول بالمهمة أو المحتوى الذي يستخدم هذا المزود."
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "description": "وصف يميز المزود."
+        },
+        {
+          "name": "ip / port",
+          "description": "عنوان خدمة المزود ومنفذها."
+        },
+        {
+          "name": "username / password",
+          "description": "حساب المصدر؛ لا تضع بيانات عميل نهائي بالخطأ."
+        }
+      ],
+      "actions": [
+        "حفظ أو تعديل سجل وصول مصدر؛ لا يولد باقات أو تصنيفات تلقائيًا بمفرده."
+      ],
+      "verification": [
+        "راجع الحقول المحفوظة وحالة مصدر اختبار من هذا المزود."
+      ],
+      "troubleshooting": [
+        "إذا استمر فشل المصدر فراجع حد اتصالات الحساب والسماح بالعنوان والمنفذ، وليس الحفظ فقط."
+      ],
+      "related": [
+        "admin:providers",
+        "admin:catalog_mirror",
+        "admin:stream"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ProviderEditController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/provider.php",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "id": "admin:login_logs",
+      "scope": "admin",
+      "route": "login_logs",
+      "title_ar": "سجل تسجيل الدخول",
+      "category": "المتابعة والسجلات",
+      "summary": "يسجل محاولات دخول حسابات البانل وحالتها وعناوينها.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح الجدول وراجع ترتيب الزمن وحجم الصفحة. ",
+        "ابحث عن اسم الحساب أو عنوانه وراجع وقت المحاولة ونتيجتها قبل تغيير كلمة المرور.",
+        "استعمل البحث والترتيب في الجدول ثم افتح تفاصيل العنصر أو Whois إذا وفره الصف."
+      ],
+      "fields": [
+        {
+          "name": "User / IP / time / result",
+          "description": "هوية محاولة الدخول وتوقيتها ونتيجتها."
+        }
+      ],
+      "actions": [
+        "العرض والبحث والتفاصيل؛ حذف سجل أو مسحه إن ظهر زر مخصص يفقد الدليل التشخيصي ولا يصلح سبب المشكلة."
+      ],
+      "verification": [
+        "طابق سجلًا معروفًا بزمنه ومعرّفه، ثم انتقل إلى العنصر الأصلي للتحقق."
+      ],
+      "troubleshooting": [
+        "الجدول الفارغ قد يعني أن التسجيل مطفأ أو أن فترة الاحتفاظ انقضت، لا عدم حدوث أي محاولة مطلقًا."
+      ],
+      "related": [
+        "admin:users",
+        "admin:ips",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/LoginLogController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/login_logs.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:admin_actions",
+      "scope": "admin",
+      "route": "admin_actions",
+      "title_ar": "سجل إجراءات الإدارة",
+      "category": "المتابعة والسجلات",
+      "summary": "أثر تدقيق يوضح من نفذ إجراءً ومتى وما العنصر أو الإعدادات التي تغيرت، دون اعتباره نسخة بيانات للاسترجاع.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح الجدول وراجع ترتيب الزمن وحجم الصفحة. ",
+        "ابحث عن المستخدم أو الإجراء أو المورد وقت التغيير، وقارن العملية بالمراجعة المقصودة.",
+        "استعمل البحث والترتيب في الجدول ثم افتح تفاصيل العنصر أو Whois إذا وفره الصف."
+      ],
+      "fields": [
+        {
+          "name": "Actor / action / target / time",
+          "description": "المنفذ والإجراء والهدف والتوقيت."
+        }
+      ],
+      "actions": [
+        "العرض والبحث والتفاصيل؛ حذف سجل أو مسحه إن ظهر زر مخصص يفقد الدليل التشخيصي ولا يصلح سبب المشكلة."
+      ],
+      "verification": [
+        "طابق سجلًا معروفًا بزمنه ومعرّفه، ثم انتقل إلى العنصر الأصلي للتحقق."
+      ],
+      "troubleshooting": [
+        "الجدول الفارغ قد يعني أن التسجيل مطفأ أو أن فترة الاحتفاظ انقضت، لا عدم حدوث أي محاولة مطلقًا."
+      ],
+      "related": [
+        "admin:users",
+        "admin:settings",
+        "admin:backups"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/AdminActionController.php",
+          "line": 19
+        },
+        {
+          "file": "panel/src/Public/Views/admin/admin_actions.php",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "admin:mysql_syslog",
+      "scope": "admin",
+      "route": "mysql_syslog",
+      "title_ar": "سجل اتصال قاعدة البيانات",
+      "category": "المتابعة والسجلات",
+      "summary": "يعرض أحداث النظام المرتبطة باتصالات قاعدة البيانات والسيرفرات حين يتم تسجيلها.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح الجدول وراجع ترتيب الزمن وحجم الصفحة. ",
+        "حدد الحدث والسيرفر والعنوان وراجع الرسالة؛ افتح السيرفر المقابل إذا كانت المشكلة في لود محدد.",
+        "استعمل البحث والترتيب في الجدول ثم افتح تفاصيل العنصر أو Whois إذا وفره الصف."
+      ],
+      "fields": [
+        {
+          "name": "Server / IP / message",
+          "description": "جهة الاتصال ورسالة الحدث."
+        }
+      ],
+      "actions": [
+        "العرض والبحث والتفاصيل؛ حذف سجل أو مسحه إن ظهر زر مخصص يفقد الدليل التشخيصي ولا يصلح سبب المشكلة."
+      ],
+      "verification": [
+        "طابق سجلًا معروفًا بزمنه ومعرّفه، ثم انتقل إلى العنصر الأصلي للتحقق."
+      ],
+      "troubleshooting": [
+        "الجدول الفارغ قد يعني أن التسجيل مطفأ أو أن فترة الاحتفاظ انقضت، لا عدم حدوث أي محاولة مطلقًا."
+      ],
+      "related": [
+        "admin:servers",
+        "admin:server_view",
+        "admin:cluster_nodes"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/MysqlSyslogController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/mysql_syslog.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:mag_events",
+      "scope": "admin",
+      "route": "mag_events",
+      "title_ar": "أحداث أجهزة MAG",
+      "category": "المتابعة والسجلات",
+      "summary": "يعرض أحداث أو رسائل الأجهزة المرسلة والمسجلة وحالتها.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح الجدول وراجع ترتيب الزمن وحجم الصفحة. ",
+        "راجع الجهاز والرسالة والتوقيت وحالة الحدث؛ لا تحذف حدثًا قبل الاستفادة منه في تشخيص الجهاز.",
+        "استعمل البحث والترتيب في الجدول ثم افتح تفاصيل العنصر أو Whois إذا وفره الصف."
+      ],
+      "fields": [
+        {
+          "name": "MAC / event / status",
+          "description": "الجهاز ونوع الحدث وحالته."
+        }
+      ],
+      "actions": [
+        "العرض والبحث والتفاصيل؛ حذف سجل أو مسحه إن ظهر زر مخصص يفقد الدليل التشخيصي ولا يصلح سبب المشكلة."
+      ],
+      "verification": [
+        "طابق سجلًا معروفًا بزمنه ومعرّفه، ثم انتقل إلى العنصر الأصلي للتحقق."
+      ],
+      "troubleshooting": [
+        "الجدول الفارغ قد يعني أن التسجيل مطفأ أو أن فترة الاحتفاظ انقضت، لا عدم حدوث أي محاولة مطلقًا."
+      ],
+      "related": [
+        "admin:mags",
+        "admin:mag",
+        "admin:client_logs"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/MagEventController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/mag_events.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:restream_logs",
+      "scope": "admin",
+      "route": "restream_logs",
+      "title_ar": "سجل كشف إعادة البث",
+      "category": "المتابعة والسجلات",
+      "summary": "يعرض نتائج الاشتباه أو الرفض المرتبطة بمسارات إعادة البث وبيانات العميل.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح الجدول وراجع ترتيب الزمن وحجم الصفحة. ",
+        "ابحث عن العميل أو IP وراجع سبب الكشف والتوقيت قبل حظر حسابه أو شبكته.",
+        "استعمل البحث والترتيب في الجدول ثم افتح تفاصيل العنصر أو Whois إذا وفره الصف."
+      ],
+      "fields": [
+        {
+          "name": "Line / IP / reason",
+          "description": "الاشتراك والعنوان وسبب الحدث."
+        }
+      ],
+      "actions": [
+        "العرض والبحث والتفاصيل؛ حذف سجل أو مسحه إن ظهر زر مخصص يفقد الدليل التشخيصي ولا يصلح سبب المشكلة."
+      ],
+      "verification": [
+        "طابق سجلًا معروفًا بزمنه ومعرّفه، ثم انتقل إلى العنصر الأصلي للتحقق."
+      ],
+      "troubleshooting": [
+        "الجدول الفارغ قد يعني أن التسجيل مطفأ أو أن فترة الاحتفاظ انقضت، لا عدم حدوث أي محاولة مطلقًا."
+      ],
+      "related": [
+        "admin:lines",
+        "admin:asns",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/RestreamLogController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/restream_logs.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:panel_logs",
+      "scope": "admin",
+      "route": "panel_logs",
+      "title_ar": "سجل أخطاء البانل",
+      "category": "المتابعة والسجلات",
+      "summary": "رسائل أخطاء وتشخيص من البانل والسيرفرات؛ ليست قائمة نشاط المشاهدين.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح الجدول وراجع ترتيب الزمن وحجم الصفحة. ",
+        "حدد الخطأ ووقته والسيرفر، ثم حاول ربطه بالإجراء الذي سبقه بدل مسح السجل مباشرة.",
+        "استعمل البحث والترتيب في الجدول ثم افتح تفاصيل العنصر أو Whois إذا وفره الصف."
+      ],
+      "fields": [
+        {
+          "name": "Server / error / date",
+          "description": "مكان الخطأ ورسالة التشخيص وتاريخه."
+        }
+      ],
+      "actions": [
+        "العرض والبحث والتفاصيل؛ حذف سجل أو مسحه إن ظهر زر مخصص يفقد الدليل التشخيصي ولا يصلح سبب المشكلة."
+      ],
+      "verification": [
+        "طابق سجلًا معروفًا بزمنه ومعرّفه، ثم انتقل إلى العنصر الأصلي للتحقق."
+      ],
+      "troubleshooting": [
+        "الجدول الفارغ قد يعني أن التسجيل مطفأ أو أن فترة الاحتفاظ انقضت، لا عدم حدوث أي محاولة مطلقًا."
+      ],
+      "related": [
+        "admin:server_view",
+        "admin:report_issue",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/PanelLogController.php",
+          "line": 23
+        },
+        {
+          "file": "panel/src/Public/Views/admin/panel_logs.php",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "admin:line_activity",
+      "scope": "admin",
+      "route": "line_activity",
+      "title_ar": "سجل مشاهدة الخطوط",
+      "category": "المتابعة والسجلات",
+      "summary": "سجل جلسات المشاهدة ونشاط الاشتراكات، يربط المستخدم بالمحتوى والسيرفر والوقت. يختلف عن جدول الاتصالات الحية.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر المستخدم أو القناة أو السيرفر، ثم الفترة الزمنية.",
+        "راجع بداية النشاط وانتهائه ومدة الاتصال والعنوان ووكيل العميل عند توفرها.",
+        "افتح بيانات الخط أو القناة لتفسير جلسة غير متوقعة بدل اعتبار كل جلسة اتصالًا قائمًا."
+      ],
+      "fields": [
+        {
+          "name": "filter-user / filter-stream / filter-server",
+          "description": "تضييق السجل إلى الاشتراك والمحتوى والسيرفر."
+        },
+        {
+          "name": "filter-range",
+          "description": "المدة التاريخية المعروضة."
+        }
+      ],
+      "actions": [
+        "عرض سجل النشاط وWhois وفق صلاحيات الصفحة؛ لا يعيد تشغيل بث."
+      ],
+      "verification": [
+        "تأكد من أن السجل يخص الاشتراك والوقت المقصودين."
+      ],
+      "troubleshooting": [
+        "حفظ الاتصالات المغلقة وفترة keep_activity يؤثران في وجود التاريخ المعروض."
+      ],
+      "related": [
+        "admin:lines",
+        "admin:live_connections",
+        "admin:client_logs",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/LineActivityController.php",
+          "line": 22
+        },
+        {
+          "file": "panel/src/Public/Views/admin/line_activity.php",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "id": "admin:line_ips",
+      "scope": "admin",
+      "route": "line_ips",
+      "title_ar": "عناوين IP التي استعملت الخطوط",
+      "category": "المتابعة والسجلات",
+      "summary": "يعرض ارتباط الاشتراكات بالعناوين خلال نطاق زمني، ليس إعداد allowed_ips الذي يفرض قيدًا على العميل.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد الفترة من Range ثم ابحث عن اسم الخط أو معرّفه.",
+        "راجع عدد العناوين المميزة ثم افتح رابط سجل النشاط للخط لمعرفة العناوين ومحاولاتها الفعلية.",
+        "راجع طبيعة شبكة العميل قبل تقييدها؛ عداد العناوين ليس قائمة حظر."
+      ],
+      "fields": [
+        {
+          "name": "Range",
+          "description": "All Time أو آخر 7 أيام أو 24 ساعة أو ساعة؛ يعاد حساب عرض التجميع عند اختيار المدى."
+        },
+        {
+          "name": "User / IP Count",
+          "description": "المستخدم وعدد عناوينه المميزة خلال الفترة. تفاصيل العناوين نفسها تراجع من نشاط الخط."
+        }
+      ],
+      "actions": [
+        "قراءة الارتباطات؛ تعديل سياسة IP يتم من الخط أو قوائم الحماية لا بمجرد عرض السجل."
+      ],
+      "verification": [
+        "قارن النتيجة بسجل النشاط في الفترة نفسها."
+      ],
+      "troubleshooting": [
+        "قد يستعمل عدة مستخدمين عنوانًا عامًا واحدًا، وقد يتغير IP لمستخدم واحد."
+      ],
+      "related": [
+        "admin:line_activity",
+        "admin:line",
+        "admin:ips"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/LineIpsController.php",
+          "line": 20
+        },
+        {
+          "file": "panel/src/Public/Views/admin/line_ips.php",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "id": "admin:client_logs",
+      "scope": "admin",
+      "route": "client_logs",
+      "title_ar": "أسباب رفض اتصالات العملاء",
+      "category": "المتابعة والسجلات",
+      "summary": "يساعد في تشخيص فشل المشاهدة من سبب الرفض أو العميل أو الوقت، ويفصل فشل المصادقة والقيود عن فشل المصدر نفسه.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر Reason والفترة الزمنية ثم ابحث عن العميل أو العنوان.",
+        "اقرأ السبب المرتبط بوقت المحاولة وقارنه بانتهاء الاشتراك والباقات والقيود.",
+        "صحح السبب في صفحة الخط أو الجهاز أو الحماية، ثم اختبر طلبًا جديدًا بدل مسح كل القيود."
+      ],
+      "fields": [
+        {
+          "name": "filter-reason",
+          "description": "نوع الرفض أو الخطأ المسجل."
+        },
+        {
+          "name": "filter-range",
+          "description": "الفترة الزمنية."
+        },
+        {
+          "name": "IP / user / user agent",
+          "description": "بيانات الطلب التي تفسر الرفض."
+        }
+      ],
+      "actions": [
+        "العرض والبحث وWhois؛ السجل ليس زر إصلاح تلقائي."
+      ],
+      "verification": [
+        "اختبار جديد ينجح أو يظهر سببًا مختلفًا مفهومًا بعد التصحيح."
+      ],
+      "troubleshooting": [
+        "إذا كان التسجيل مطفأ أو keep_client قصيرًا فقد لا تجد محاولة قديمة."
+      ],
+      "related": [
+        "admin:line",
+        "admin:mag",
+        "admin:enigma",
+        "admin:settings",
+        "admin:line_activity"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/ClientLogController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/client_logs.php",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "id": "admin:user_logs",
+      "scope": "admin",
+      "route": "user_logs",
+      "title_ar": "سجل عمليات الموزعين",
+      "category": "المتابعة والسجلات",
+      "summary": "يتتبع أفعال الموزعين على حساباتهم والعملاء، مع مرشحات الموزع ونوع الإجراء والفترة. ليس سجل مشاهدة ولا كشف رصيد مفصلًا.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد الموزع ثم نوع الإجراء والفترة المطلوبة.",
+        "راجع صاحب العملية والهدف والنتيجة، وانتقل إلى الخط أو الحساب المعني عند الحاجة.",
+        "إذا كان السؤال عن مبلغ رصيد افتح Credit Logs بدل الاستنتاج من وصف الإجراء فقط."
+      ],
+      "fields": [
+        {
+          "name": "filter-reseller / filter-action / filter-range",
+          "description": "الموزع والإجراء والفترة."
+        }
+      ],
+      "actions": [
+        "عرض وتصفية سجلات الموزعين وفق الصلاحية."
+      ],
+      "verification": [
+        "طابق عملية معروفة بمعرف المستخدم والوقت."
+      ],
+      "troubleshooting": [
+        "قد تختلف صلاحية مشاهدة السجل عن صلاحية تعديل حساب الموزع."
+      ],
+      "related": [
+        "admin:users",
+        "admin:credit_logs",
+        "admin:admin_actions"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/UserLogsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/user_logs.php",
+          "line": 18
+        }
+      ]
+    },
+    {
+      "id": "admin:credit_logs",
+      "scope": "admin",
+      "route": "credit_logs",
+      "title_ar": "سجل حركة الرصيد",
+      "category": "المتابعة والسجلات",
+      "summary": "مرجع محاسبي لحركات الرصيد المرتبطة بالموزعين، وسبب الحركة وتوقيتها بدل الاكتفاء برصيد حالي.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر الموزع والفترة ثم ابحث عن عملية تعديل أو شراء محددة.",
+        "راجع المبلغ والسبب والجهة المرتبطة وقارنها بما قصدته عملية Adjust Credits.",
+        "عند اختلاف الرصيد راجع أحدث حركة قبل تنفيذ تعويض جديد."
+      ],
+      "fields": [
+        {
+          "name": "filter-reseller / filter-range",
+          "description": "حساب الموزع وفترة كشف الحركة."
+        },
+        {
+          "name": "Amount / reason",
+          "description": "المبلغ ووصف سبب الحركة."
+        }
+      ],
+      "actions": [
+        "قراءة سجل الرصيد؛ تعديل الرصيد يتم من الحساب وليس بتعديل السجل المعروض."
+      ],
+      "verification": [
+        "تطابق الرصيد الحالي مع الحركات المعروفة والعملية الأخيرة."
+      ],
+      "troubleshooting": [
+        "لا تكرر إضافة رصيد عندما تكون الاستجابة غامضة؛ راجع السجل أولًا."
+      ],
+      "related": [
+        "admin:users",
+        "admin:user",
+        "admin:packages"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/CreditLogsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/credit_logs.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:live_connections",
+      "scope": "admin",
+      "route": "live_connections",
+      "title_ar": "الاتصالات النشطة للمشاهدين",
+      "category": "المتابعة والتشخيص",
+      "summary": "يعرض الجلسات الحية لا تاريخ جميع العملاء، مع المستخدم والمحتوى والسيرفر ونوع البث والعنوان والمدة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "حدد المستخدم أو القناة أو السيرفر ثم نوع المحتوى من المرشحات.",
+        "راجع رقم أو هوية الاتصال ووقته وعنوانه قبل إنهائه.",
+        "افتح Whois أو صفحة الخط أو المحتوى من الصف عند التشخيص.",
+        "إذا احتجت فصل جلسة محددة استعمل Kill لذلك الاتصال فقط ثم حدّث الجدول."
+      ],
+      "fields": [
+        {
+          "name": "User / stream / server / type",
+          "description": "نطاق الاتصالات المطلوب."
+        },
+        {
+          "name": "Connection identity",
+          "description": "معرف اتصال حي قد يختلف حسب Redis Handler."
+        },
+        {
+          "name": "Duration / IP / user agent",
+          "description": "زمن المشاهدة ومصدر طلب العميل."
+        }
+      ],
+      "actions": [
+        "Kill يفصل الجلسة القائمة وقد يعيد المشغل الاتصال؛ لا يساوي تعطيل الاشتراك."
+      ],
+      "verification": [
+        "اختفاء الجلسة المقصودة وبقاء جلسة اختبار أخرى غير مستهدفة."
+      ],
+      "troubleshooting": [
+        "العميل الذي يعيد الاتصال آليًا قد يظهر بجلسة جديدة بعد Kill؛ راجع سبب الحاجة للحظر أو التعطيل."
+      ],
+      "related": [
+        "admin:line",
+        "admin:line_activity",
+        "admin:server_view",
+        "admin:cache"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/LiveConnectionsController.php",
+          "line": 22
+        },
+        {
+          "file": "panel/src/Public/Views/admin/live_connections.php",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "id": "admin:rtmp_monitor",
+      "scope": "admin",
+      "route": "rtmp_monitor",
+      "title_ar": "متابعة اتصالات RTMP",
+      "category": "المتابعة والتشخيص",
+      "summary": "يعرض اتصالات RTMP التي يتيحها المسار التشغيلي، ولا يثبت أن هذا البروتوكول مفعّل على كل سيرفر أو لود حديث.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر السيرفر أو مرشح الاتصال المتاح، ثم راجع بيانات جلسات RTMP.",
+        "طابق المصدر بالعميل وعنوانه وتصريح Push/Pull عند فشل الجلسة.",
+        "استعمل إجراء إنهاء الاتصال المعروض فقط للجلسة المعنية."
+      ],
+      "fields": [
+        {
+          "name": "live_filter",
+          "description": "مرشح الاتصالات المعروض في صفحة RTMP."
+        },
+        {
+          "name": "Session / stream / IP",
+          "description": "الجلسة والمحتوى وعنوان الطرف."
+        }
+      ],
+      "actions": [
+        "إجراءات الجلسة قد تفصل اتصال RTMP فعليًا."
+      ],
+      "verification": [
+        "قارن الاتصال بخدمة RTMP المفعلة وبقائمة RTMP IPs."
+      ],
+      "troubleshooting": [
+        "جدول فارغ على دور لا يشغل RTMP لا يعني توقف TS أو HLS."
+      ],
+      "related": [
+        "admin:rtmp_ips",
+        "admin:servers",
+        "admin:live_connections"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/RtmpMonitorController.php",
+          "line": 21
+        },
+        {
+          "file": "panel/src/Public/Views/admin/rtmp_monitor.php",
+          "line": 25
+        }
+      ]
+    },
+    {
+      "id": "admin:theft_detection",
+      "scope": "admin",
+      "route": "theft_detection",
+      "title_ar": "فحص الاشتباه في سحب VOD",
+      "category": "المتابعة والتشخيص",
+      "summary": "يعرض نتائج كشف سلوك تنزيل أو سحب VOD المسجلة في كاش الكشف، مع مرشح نطاق. النتيجة مؤشر يحتاج مراجعة، وليست إثباتًا قطعيًا لكل حالة.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر Range المناسب ثم راجع المستخدم والمحتوى والسرعة أو المؤشرات المعروضة.",
+        "قارن النتيجة بنشاط الخط ونوع الجهاز قبل اتخاذ إجراء حظر.",
+        "راقب محاولة اختبار أو فترة لاحقة بعد تعديل سياسة الوصول."
+      ],
+      "fields": [
+        {
+          "name": "Range",
+          "description": "نطاق نتائج الكشف."
+        },
+        {
+          "name": "Cached detection result",
+          "description": "قراءة نتائج مهمة الكشف المتوفرة، لا تنفيذ مسح شبكة جديد."
+        }
+      ],
+      "actions": [
+        "القراءة والتصفية؛ الحظر أو تعديل الاشتراك يتمان من الصفحات المخصصة لذلك."
+      ],
+      "verification": [
+        "راجع زمن النتيجة ووجود النشاط المؤيد لها."
+      ],
+      "troubleshooting": [
+        "الكاش الفارغ أو غير المحدث لا يثبت خلو كل المشاهدات من سلوك غير مرغوب."
+      ],
+      "related": [
+        "admin:line_activity",
+        "admin:client_logs",
+        "admin:line",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/TheftDetectionController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/theft_detection.php",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "id": "admin:tickets",
+      "scope": "admin",
+      "route": "tickets",
+      "title_ar": "إدارة تذاكر الدعم",
+      "category": "الدعم والملف الشخصي",
+      "summary": "قائمة محادثات الدعم مع الموزعين، مع المالك والعنوان والحالة وتاريخ الإنشاء وآخر رد.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "ابحث عن عنوان التذكرة أو صاحبها ورتب الجدول بآخر رد.",
+        "افتح View لقراءة الحوار كاملًا أو Reply للرد.",
+        "استعمل Close بعد إنهاء الطلب، أو Reopen لاستئناف نفس الموضوع بدل إنشاء تذكرة مكررة."
+      ],
+      "fields": [
+        {
+          "name": "Title / reseller",
+          "description": "موضوع الطلب وصاحبه."
+        },
+        {
+          "name": "Status / last reply",
+          "description": "الحالة وآخر تحديث للحوار."
+        }
+      ],
+      "actions": [
+        "عرض ورد وإغلاق وإعادة فتح وحذف بحسب الصلاحية؛ الحذف يفقد المحادثة."
+      ],
+      "verification": [
+        "تظهر الرسالة الجديدة وتاريخ الرد والحالة الصحيحة بعد الإجراء."
+      ],
+      "troubleshooting": [
+        "غياب الرد أو أزرار الإغلاق قد يكون قيد adv/ticket."
+      ],
+      "related": [
+        "admin:ticket_view",
+        "admin:ticket",
+        "admin:users"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/TicketsController.php",
+          "line": 18
+        },
+        {
+          "file": "panel/src/Public/Views/admin/tickets.php",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "id": "admin:ticket",
+      "scope": "admin",
+      "route": "ticket",
+      "title_ar": "كتابة رد على تذكرة",
+      "category": "الدعم والملف الشخصي",
+      "summary": "نموذج رد على تذكرة قائمة، لا قائمة إعدادات إرسال بريد أو قناة تنبيه.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Reply من التذكرة الصحيحة واقرأ الموضوع قبل الكتابة.",
+        "أدخل Message واضحة، تتضمن ما فُحص وما يلزم العميل دون أسرار اتصال حساسة.",
+        "أرسل الرد مرة واحدة، ثم افتح المحادثة لتأكيد وصوله."
+      ],
+      "fields": [
+        {
+          "name": "respond",
+          "description": "معرّف التذكرة المقصودة."
+        },
+        {
+          "name": "message",
+          "description": "نص الرد الذي يضاف للمحادثة."
+        }
+      ],
+      "actions": [
+        "إرسال رد فعلي إلى سجل التذكرة وصاحبها بحسب مسار الدعم."
+      ],
+      "verification": [
+        "يظهر الرد في Ticket View بالحساب والتوقيت الصحيحين."
+      ],
+      "troubleshooting": [
+        "إذا انقطعت الاستجابة راجع المحادثة قبل إعادة الإرسال لتفادي رد مكرر."
+      ],
+      "related": [
+        "admin:tickets",
+        "admin:ticket_view"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/TicketController.php",
+          "line": 21
+        },
+        {
+          "file": "panel/src/Public/Views/admin/ticket.php",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "id": "admin:ticket_view",
+      "scope": "admin",
+      "route": "ticket_view",
+      "title_ar": "قراءة محادثة التذكرة ومتابعتها",
+      "category": "الدعم والملف الشخصي",
+      "summary": "يعرض الرسائل مرتبة مع تمييز ردود الإدارة عن الموزع، ويوفر ردًا سريعًا وإغلاقًا أو إعادة فتح لصاحب الصلاحية.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "راجع العنوان وصاحب الطلب وسياق الرسائل قبل تفسير آخر رسالة وحدها.",
+        "اكتب ردًا سريعًا أو افتح Add Response للنموذج الكامل.",
+        "بعد معالجة الطلب أغلقه، وأعد فتحه عند استمرار نفس المشكلة."
+      ],
+      "fields": [
+        {
+          "name": "Conversation",
+          "description": "سجل الرسائل والجهة المرسلة."
+        },
+        {
+          "name": "Quick reply",
+          "description": "إضافة رسالة من صفحة الحوار."
+        },
+        {
+          "name": "Close / Reopen",
+          "description": "حالة متابعة الطلب وليست حذف المحادثة."
+        }
+      ],
+      "actions": [
+        "رد فعلي وتغيير حالة التذكرة وفق adv/ticket."
+      ],
+      "verification": [
+        "تأكد من إضافة الرد مرة واحدة وبقاء الرسائل السابقة."
+      ],
+      "troubleshooting": [
+        "قد يسمح حساب بقراءة الحوار دون تعديل حالته؛ هذا لا يعني عطلًا."
+      ],
+      "related": [
+        "admin:tickets",
+        "admin:ticket"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/TicketViewController.php",
+          "line": 21
+        },
+        {
+          "file": "panel/src/Public/Views/admin/ticket_view.php",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "id": "admin:edit_profile",
+      "scope": "admin",
+      "route": "edit_profile",
+      "title_ar": "الملف الشخصي لحساب الدخول",
+      "category": "الدعم والملف الشخصي",
+      "summary": "يعدل تفضيلات وبيانات الحساب الذي سجل الدخول نفسه: البريد وكلمة المرور والمنطقة الزمنية واللغة والمظهر ومفتاح API المتاح له. وفي بطاقة Two-factor sign-in يفعّل المصادقة الثنائية لهذا الحساب ويولد أكواد استرداده.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "افتح Edit Profile وأكّد أنه حسابك الحالي.",
+        "غيّر البريد أو اللغة أو المنطقة الزمنية والمظهر، وأدخل كلمة مرور جديدة فقط عند رغبتك في تبديلها.",
+        "إذا ولّدت أو مسحت مفتاح API، راجع التكاملات التي تستخدمه قبل الحفظ.",
+        "احفظ وأعد تحميل الواجهة؛ اختبر الدخول بالبيانات الجديدة عند تغيير كلمة المرور.",
+        "لتفعيل 2FA افتح Turn On، وامسح QR بتطبيق المصادقة ثم أدخل رمز التحقق الأول لإثبات الربط.",
+        "احفظ أكواد الاسترداد المعروضة في مكان خاص قبل Continue. عند إعادة توليدها راجع أن المجموعة السابقة لم تعد المعتمد عليها."
+      ],
+      "fields": [
+        {
+          "name": "password / email",
+          "description": "بيانات الحساب الحالية."
+        },
+        {
+          "name": "timezone / lang",
+          "description": "توقيت العرض ولغة الواجهة."
+        },
+        {
+          "name": "theme / hue",
+          "description": "تفضيلات المظهر."
+        },
+        {
+          "name": "api_key",
+          "description": "مفتاح التكامل الخاص بالحساب إن سمحت صلاحياته؛ لا يظهر في هذا الدليل."
+        },
+        {
+          "name": "Two-factor code / recovery codes",
+          "description": "رمز تطبيق المصادقة وأكواد استرداد حسابك. بطاقة 2FA لها إجراء مستقل عن حفظ تفضيلات الملف."
+        }
+      ],
+      "actions": [
+        "تغيير كلمة المرور أو مفتاح API يؤثر في دخول الحساب أو تكاملاته.",
+        "تفعيل 2FA أو توليد أكواد استرداد جديدة أو تعطيله بإثبات حالي؛ قد ترفض المجموعة التعطيل إذا كانت تشترطه."
+      ],
+      "verification": [
+        "تظهر اللغة والتفضيلات الجديدة ويستمر الوصول المصرح به للحساب."
+      ],
+      "troubleshooting": [
+        "هذه الصفحة لا تعدل رصيد موزع آخر أو مدة اشتراكه؛ استخدم User لذلك."
+      ],
+      "related": [
+        "admin:users",
+        "admin:user",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/EditProfileController.php",
+          "line": 19
+        },
+        {
+          "file": "panel/src/Public/Views/admin/edit_profile.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Views/layouts/profile_2fa.php",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "admin:alerts",
+      "scope": "admin",
+      "route": "alerts",
+      "title_ar": "قنوات التنبيه وقواعد الأعطال",
+      "category": "المتابعة والتنبيهات",
+      "summary": "تجمع وجهات التنبيه وقواعد إطلاقه وآخر رسائله. تدعم قنوات Telegram وWebhook وSMTP Email؛ إنشاء قناة وحده لا يثبت نجاح الإرسال.",
+      "prerequisites": [
+        "حساب إدارة مسجّل الدخول، مع صلاحية الصفحة والإجراء المطلوب."
+      ],
+      "steps": [
+        "اختر نوع القناة وأدخل اسمًا يصف وجهتها، ثم املأ بيانات النوع المطلوب.",
+        "احفظ القناة وراجع حالتها، ثم استخدم Test لإرسال رسالة اختبار مقصودة إلى الجهة المختارة.",
+        "اضبط قواعد التنبيه والعتبات والتكرار بحسب الأحداث المعروضة، ثم احفظ القواعد.",
+        "راجع History عند حدوث عطل أو تعافٍ، وطابق الرسالة بالسيرفر أو الخدمة المعنية."
+      ],
+      "fields": [
+        {
+          "name": "type / name / enabled",
+          "description": "نوع الوجهة واسمها وهل تستقبل التنبيهات."
+        },
+        {
+          "name": "Telegram bot_token / chat_id",
+          "description": "بيانات بوت ووجهة تملك تصريح استخدامها."
+        },
+        {
+          "name": "Webhook url / secret",
+          "description": "نقطة استقبال HTTP وتوثيقها."
+        },
+        {
+          "name": "SMTP host / port / security / username / password / from / to",
+          "description": "خادم البريد والتوثيق والمرسل والمستقبل."
+        },
+        {
+          "name": "Rules / thresholds",
+          "description": "الحالات والحدود التي تطلق التنبيه وفق المعروض."
+        },
+        {
+          "name": "History",
+          "description": "التنبيهات التي نفذت ونتائجها المسجلة."
+        }
+      ],
+      "actions": [
+        "حفظ قناة أو حذفها أو اختبارها، وحفظ قواعد التنبيه. زر Test يرسل رسالة فعلية ولا يعد مجرد فحص محلي.",
+        "ترك حقل سر فارغًا عند تعديل قناة يحتفظ به حين يوضح النموذج ذلك؛ لا يعني مسحه."
+      ],
+      "verification": [
+        "تأكد من وصول رسالة الاختبار إلى الوجهة ومن ظهور نتيجة واضحة في السجل."
+      ],
+      "troubleshooting": [
+        "عدم وصول الرسائل قد ينتج عن تعطيل القناة أو خطأ التوثيق أو الشبكة أو عدم بلوغ العتبة، لا غياب التنبيه بالضرورة.",
+        "لا تضع بيانات بريد أو بوت في بلاغ عام أثناء تشخيص الإرسال."
+      ],
+      "related": [
+        "admin:server_view",
+        "admin:proxies",
+        "admin:settings"
+      ],
+      "sources": [
+        {
+          "file": "panel/src/Public/Controllers/Admin/AlertController.php",
+          "line": 21
+        },
+        {
+          "file": "panel/src/Public/Views/admin/alerts.php",
+          "line": 25
+        },
+        {
+          "file": "panel/src/Public/Controllers/Admin/Ajax/AlertAjaxController.php",
+          "line": 1
+        },
+        {
+          "file": "panel/src/Domain/Alert/AlertChannels.php",
+          "line": 1
+        }
+      ]
+    }
+  ]
+}
