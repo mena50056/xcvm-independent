@@ -28,12 +28,12 @@ class ResellerCategoryTemplateController extends BaseResellerController {
 		}
 
 		$template = CategoryTemplateService::getTemplateById($id);
-		if (!$template) {
+		$user = $GLOBALS['rUserInfo'] ?? [];
+		if (!$template || !CategoryTemplateService::canAccessTemplate($template, $user, false)) {
 			header('Location: category_templates');
 			exit;
 		}
 
-		$user = $GLOBALS['rUserInfo'] ?? [];
 		$userId = (int) ($user['id'] ?? 0);
 		$isOwner = ((int) $template['owner_id'] === $userId);
 		$isSystem = ((int) $template['is_system'] === 1);

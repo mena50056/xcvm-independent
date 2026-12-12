@@ -58,11 +58,16 @@ class ResellerPostController extends BaseResellerController {
 
 			case 'edit_profile':
 				$rReturn = ResellerAPI::editResellerProfile($rData);
-				setcookie('hue', $rData['hue'], time() + 315360000);
-				setcookie('theme', $rData['theme'], time() + 315360000);
-				$language::setLanguage($rData['lang'] ?? 'en');
 
 				if ($rReturn['status'] == STATUS_SUCCESS) {
+					foreach (['hue', 'theme'] as $preference) {
+						if (isset($rData[$preference]) && is_scalar($rData[$preference])) {
+							setcookie($preference, (string) $rData[$preference], time() + 315360000);
+						}
+					}
+					if (isset($rData['lang']) && is_string($rData['lang'])) {
+						$language::setLanguage($rData['lang']);
+					}
 					echo json_encode(['result' => true, 'location' => 'edit_profile?status=' . intval($rReturn['status']), 'status' => $rReturn['status'], 'reload' => true]);
 					exit();
 				}

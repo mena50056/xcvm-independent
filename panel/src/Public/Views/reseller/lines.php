@@ -429,7 +429,7 @@ LayoutRenderer::renderFooter('reseller');
                     className: 'text-nowrap',
                     render: function(d, t, row) {
                         if (row.active_connections > 0 && d) {
-                            var name = row.stream_display_name ? '<a href="stream_view?id=' + encodeURIComponent(row.stream_id) + '" class="text-body">' + esc(row.stream_display_name) + '</a>' : '<span class="text-body">#' + esc(row.stream_id) + '</span>';
+                            var name = row.stream_display_name ? (canLive ? '<a href="live_connections?stream_id=' + encodeURIComponent(row.stream_id) + '" class="text-body">' + esc(row.stream_display_name) + '</a>' : '<span class="text-body">' + esc(row.stream_display_name) + '</span>') : '<span class="text-body">#' + esc(row.stream_id) + '</span>';
                             return name + '<br><small class="text-success">Online: ' + fmtUptime(Math.floor(Date.now() / 1000) - d) + '</small>';
                         }
                         if (row.last_str) { var p = String(row.last_str).split(' '); return esc(p[0]) + (p[1] ? '<br><small class="text-body-secondary">' + esc(p[1]) + '</small>' : ''); }

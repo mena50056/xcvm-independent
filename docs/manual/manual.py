@@ -34,6 +34,13 @@ def clean_ar(text):
 def plain(value):
     if isinstance(value,dict):return value.get('description',value.get('label',value.get('text',json.dumps(value,ensure_ascii=False))))
     return str(value)
+
+def content_strings(value):
+    if isinstance(value,str):yield value
+    elif isinstance(value,dict):
+        for item in value.values():yield from content_strings(item)
+    elif isinstance(value,list):
+        for item in value:yield from content_strings(item)
 def bullet(items,ordered=False):
     tag='ol' if ordered else 'ul'
     return '<'+tag+'>'+''.join('<li>'+escape(clean_ar(plain(row)))+'</li>' for row in items)+'</'+tag+'>'
@@ -89,6 +96,8 @@ def check_pages(root=ROOT):
         missing=[key for key in REQUIRED if key not in row];assert not missing,f'{row.get("id")}: missing {missing}'
         assert row['id'] not in seen,'Duplicate page '+row['id'];seen.add(row['id'])
         assert row['scope'] in SCOPE_NAMES,'Unknown scope '+row['scope']
+        for key in ('title_ar','category','summary','prerequisites','steps','fields','actions','verification','troubleshooting'):
+            assert all(clean_ar(value)==value for value in content_strings(row.get(key))),f'{row["id"]}: invalid Arabic text encoding in {key}; repair UTF-8 source before building'
         assert row['summary'] and len(row['summary'])>=35,'A substantive page summary is required: '+row['id']
         for key in ('steps','verification','troubleshooting','sources'):assert row[key],f'{row["id"]}: empty {key}'
         for key in ('steps','prerequisites','fields','actions','verification','troubleshooting','related','sources'):assert isinstance(row[key],list),f'{row["id"]}: {key} is not a list'
@@ -162,7 +171,9 @@ def render(root,entries,record):
     output.append('<nav class="scope-index">'+''.join('<a href="#scope-'+scope+'">'+SCOPE_NAMES[scope]+' ('+str(count)+')</a>' for scope,count in scopes.items())+'</nav>')
     output.append('<div class="toolbar"><input id="manual-search" type="search" placeholder="اسم الصفحة أو مسارها أو الإجراء الذي تحتاجه" aria-label="بحث في الدليل"><select id="manual-scope" aria-label="نوع المستخدم"><option value="">كل الصلاحيات</option>'+''.join('<option value="'+s+'">'+v+'</option>' for s,v in SCOPE_NAMES.items())+'</select><button id="manual-print" type="button">طباعة</button><span id="manual-count" aria-live="polite">'+str(len(entries))+' بندًا</span></div>')
     current_scope=None
-    for (scope,category),rows in sections.items():
+    # A document may append a utility for a scope after another scope's pages.
+    # Keep each scope contiguous so its heading/anchor appears exactly once.
+    for (scope,category),rows in sorted(sections.items(),key=lambda item:list(scopes).index(item[0][0])):
         if scope!=current_scope:
             if current_scope is not None:output.append('</section>')
             output.append('<section class="scope-section" id="scope-'+scope+'"><h2>'+SCOPE_NAMES[scope]+'</h2>');current_scope=scope

@@ -27,6 +27,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          tools: phpunit:10.5.63
           extensions: curl, mbstring, pdo_mysql, pdo_sqlite, igbinary, dom, xml, simplexml, gd, zip, sodium
           coverage: none
       - uses: actions/setup-go@v5
@@ -42,6 +43,9 @@ jobs:
       - run: python3 tests/ui-runtime-deployment.py
       - run: php tests/manager.php
       - run: php tests/usage-guide-access.php
+      - run: php tests/reseller-permissions.php
+      - run: php tests/reseller-ui-contract.php
+      - run: node tests/reseller-epg.mjs
       - run: python3 tests/usage-guide-http.py
       - run: python3 deployment/test_manual_package.py
       - run: php hosted-ui/test_usage_guide.php
@@ -61,6 +65,7 @@ jobs:
       - run: php tests/migration-contract.php
       - run: sudo apt-get update -qq
       - run: sudo apt-get install -y --no-install-recommends mariadb-server-core-10.6 mariadb-client-10.6
+      - run: python3 tests/reseller-workflows.py
       - run: npm install --prefix "$RUNNER_TEMP/horus-migration-browser" --no-save --ignore-scripts playwright-core@1.65.1
       - run: python3 tests/migration-mysql.py
         env:

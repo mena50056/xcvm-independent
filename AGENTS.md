@@ -53,3 +53,7 @@ also refreshes protected `panel/src/resources/manual` data and native copies of
 Keep fixed server scopes and permission filtering in all guide endpoints. Never
 serve the complete manual catalog as a public asset or merely hide unauthorized
 sections in the browser. Include contextual help when adding or renaming pages.
+Read and write documentation and translations with explicit UTF-8 encoding;
+Windows' default code page can silently corrupt Arabic. Fix source text rather
+than relying on HTML rendering to repair it. The manual check rejects garbled
+Arabic, and every scope must have one unique heading/anchor in the full reader.

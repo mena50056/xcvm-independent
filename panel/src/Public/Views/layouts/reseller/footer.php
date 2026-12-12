@@ -77,6 +77,19 @@ if (count(get_included_files()) == 1) {
      shared with the admin scope so both surfaces resolve one vendor map. -->
 <?php require_once dirname(__DIR__, 2) . '/admin/vendors.php'; ?>
 <?php xc_newui_vendor_js(xc_newui_vendors_wanted()); ?>
+<script>
+(function(){
+    if (!window.jQuery || !jQuery.fn.dataTable) return;
+    var locale = <?= json_encode($language::current(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var labels = {
+        ar: {emptyTable:'لا توجد بيانات في هذا الجدول',info:'عرض _START_ إلى _END_ من _TOTAL_ سجل',infoEmpty:'لا توجد سجلات',infoFiltered:'(من إجمالي _MAX_ سجل)',lengthMenu:'عرض _MENU_ سجل',loadingRecords:'جارٍ التحميل…',processing:'جارٍ المعالجة…',search:'بحث:',zeroRecords:'لا توجد نتائج مطابقة',paginate:{first:'الأول',previous:'السابق',next:'التالي',last:'الأخير'}},
+        fr: {emptyTable:'Aucune donnée disponible',info:'Affichage de _START_ à _END_ sur _TOTAL_ entrées',infoEmpty:'Aucune entrée',infoFiltered:'(filtré sur _MAX_ entrées)',lengthMenu:'Afficher _MENU_ entrées',loadingRecords:'Chargement…',processing:'Traitement…',search:'Rechercher :',zeroRecords:'Aucun résultat',paginate:{first:'Premier',previous:'Précédent',next:'Suivant',last:'Dernier'}},
+        es: {emptyTable:'No hay datos disponibles',info:'Mostrando _START_ a _END_ de _TOTAL_ registros',infoEmpty:'No hay registros',infoFiltered:'(filtrado de _MAX_ registros)',lengthMenu:'Mostrar _MENU_ registros',loadingRecords:'Cargando…',processing:'Procesando…',search:'Buscar:',zeroRecords:'No hay resultados',paginate:{first:'Primero',previous:'Anterior',next:'Siguiente',last:'Último'}}
+    };
+    // English remains the bundled default. Localized labels apply before each page initializes its tables.
+    if (labels[locale]) jQuery.extend(true, jQuery.fn.dataTable.defaults, {language: labels[locale]});
+})();
+</script>
 
 <?php if (!isset($_GET['modal'])): ?>
     <!-- Main (menu init, theme switcher wiring, waves, scrollbars) -->
@@ -265,7 +278,7 @@ if (count(get_included_files()) == 1) {
     });
 </script>
 
-<?php if (!isset($_GET['modal']) && !empty($rSettings['header_stats'])): ?>
+<?php if (!isset($_GET['modal'])): ?>
     <!-- Self-contained reseller header-stats + credits poller.
          header_stats → #header_connections / #header_users (1s cadence);
          stats        → #owner_credits (reseller owner balance). -->
@@ -274,13 +287,15 @@ if (count(get_included_files()) == 1) {
             var box = document.getElementById('header_stats');
             var credits = document.getElementById('owner_credits');
             if (!box && !credits) { return; }
-            var nf = new Intl.NumberFormat('en-US');
+            var nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+            var creditFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
             var set = function(id, v) {
                 var el = document.getElementById(id);
                 if (el) el.textContent = nf.format(v);
             };
 
             function pollStats() {
+                if (document.hidden) { setTimeout(pollStats, 5000); return; }
                 fetch('./api?action=header_stats', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
                     .then(function(r) { return r.json(); })
                     .then(function(d) {
@@ -293,10 +308,11 @@ if (count(get_included_files()) == 1) {
 
             function pollCredits() {
                 if (!credits) { return; }
+                if (document.hidden) { setTimeout(pollCredits, 10000); return; }
                 fetch('./api?action=stats', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
                     .then(function(r) { return r.json(); })
                     .then(function(d) {
-                        if (d.owner_credits != null) { credits.textContent = nf.format(d.owner_credits); }
+                        if (d.owner_credits != null) { credits.textContent = creditFormat.format(d.owner_credits); }
                     })
                     .catch(function() { /* keep last value */ })
                     .finally(function() { setTimeout(pollCredits, 10000); });

@@ -91,6 +91,7 @@ use XcVm\Core\Util\LayoutRenderer;
 <?php if (0 < count($rStreamIDs)) { ?>
     <div class="card mb-3">
         <div class="card-body">
+            <div class="reseller-epg-scroll" role="region" aria-label="<?= htmlspecialchars($language::get('tv_guide'), ENT_QUOTES); ?>" tabindex="0" dir="ltr">
             <!-- Grid DOM required by XC_VM.Listings.Grid/Nav/Settings (assets/js/listings.js) — kept verbatim. -->
             <div class="listings-grid-container">
                 <a href="#" class="listings-direction-link left day-nav-arrow js-day-nav-arrow" data-direction="prev"><span class="isvg isvg-left-dir"></span></a>
@@ -118,6 +119,7 @@ use XcVm\Core\Util\LayoutRenderer;
                         <div class="js-listings-container"></div>
                     </div>
                 </div>
+            </div>
             </div>
         </div>
     </div>
@@ -188,14 +190,14 @@ LayoutRenderer::renderFooter('reseller');
     // Reseller programme detail. No "Record" button — the reseller panel has no
     // record route, so only the programme title / time / description are shown.
     function showGuide(rID, rStreamID) {
-        $("#programmeLabel").html("");
-        $("#programmeDescription").html("");
-        $("#programmeStart").html("");
+        $("#programmeLabel").text("");
+        $("#programmeDescription").text("");
+        $("#programmeStart").text("");
         $.getJSON("./api?action=get_programme&id=" + rID + "&stream_id=" + rStreamID + "&timezone=" + Intl.DateTimeFormat().resolvedOptions().timeZone, function(data) {
             if (data.result == true) {
-                $("#programmeLabel").html(data.data.title);
-                $("#programmeDescription").html(data.data.description);
-                $("#programmeStart").html(data.data.date);
+                $("#programmeLabel").text(data.data.title);
+                $("#programmeDescription").text(data.data.description);
+                $("#programmeStart").text(data.data.date);
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('programmeModal')).show();
             }
         });

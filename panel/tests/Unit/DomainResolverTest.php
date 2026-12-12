@@ -63,6 +63,22 @@ final class DomainResolverTest extends TestCase {
 		$this->assertSame('http://cdn.example.tv:8080/', DomainResolver::resolve(1));
 	}
 
+	#[RunInSeparateProcess]
+	public function testHostedInterfaceHostNeverBecomesTheBroadcastHost(): void {
+		define('HORUS_FULL_UI', true);
+		$_SERVER['HTTP_HOST'] = 'interface.example.test:443';
+		$this->assertSame('https://my.tv:8443/', DomainResolver::resolve(1, true));
+		$this->assertSame('interface.example.test:443', $_SERVER['HTTP_HOST']);
+	}
+
+	#[RunInSeparateProcess]
+	public function testHostedInterfaceUsesMainIpWhenNoBroadcastDomainExists(): void {
+		define('HORUS_FULL_UI', true);
+		$GLOBALS['rServers'][1]['domain_name'] = '';
+		$_SERVER['HTTP_HOST'] = 'interface.example.test';
+		$this->assertSame('http://198.51.100.9:8080/', DomainResolver::resolve(1));
+	}
+
 	public function testKeepProtocolUsesHttpsOnPort443(): void {
 		$GLOBALS['rSettings']['keep_protocol'] = 1;
 		$_SERVER['SERVER_PORT'] = 443;

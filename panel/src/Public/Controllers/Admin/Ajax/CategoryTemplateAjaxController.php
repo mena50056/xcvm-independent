@@ -3,6 +3,7 @@
 namespace XcVm\Public\Controllers\Admin\Ajax;
 
 use XcVm\Core\Auth\PageAuthorization;
+use XcVm\Core\Auth\Authorization;
 use XcVm\Core\Http\RequestManager;
 use XcVm\Domain\Stream\CategoryTemplateService;
 
@@ -30,17 +31,25 @@ class CategoryTemplateAjaxController extends BaseAjaxController {
 	 */
 	private function getAuthContext(): array {
 		$user = $GLOBALS['rUserInfo'] ?? ($GLOBALS['rAdminUserInfo'] ?? null);
-		if (!$user) {
+		if (!$user || empty($user['id'])) {
 			$this->fail(['message' => 'Unauthenticated']);
 		}
 		// The page's own permission: its actions (create, save, delete, apply
 		// to every stream) ran for any signed-in group.
-		if (!PageAuthorization::checkPermissions('category_templates')) {
+		$permissions = $GLOBALS['rPermissions'] ?? [];
+		$resellerScope = in_array($_SERVER['XC_SCOPE'] ?? '', ['reseller', 'includes/api/reseller'], true)
+			|| (empty($permissions['is_admin']) && !empty($permissions['is_reseller']));
+		if ($resellerScope) {
+			if (empty($permissions['is_reseller']) || !PageAuthorization::checkResellerPermissions('category_templates')) {
+				$this->fail(['message' => 'No permission']);
+			}
+			return ['user' => $user, 'isAdmin' => false];
+		}
+		if (empty($permissions['is_admin']) || !Authorization::check('adv', 'categories')) {
 			$this->fail(['message' => 'No permission']);
 		}
 
-		$isAdmin = (int) ($user['is_admin'] ?? 0) === 1 || (int) ($user['member_group_id'] ?? 0) === 1;
-		return ['user' => $user, 'isAdmin' => $isAdmin];
+		return ['user' => $user, 'isAdmin' => true];
 	}
 
 	/**

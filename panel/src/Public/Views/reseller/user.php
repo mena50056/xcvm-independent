@@ -23,6 +23,7 @@ use XcVm\Core\Util\LayoutRenderer;
 
 $rIsEdit  = isset($rUser);
 $rCost    = (float) $rPermissions['create_sub_resellers_price'];
+$rCreditText = static fn($value) => rtrim(rtrim(number_format((float) $value, 4), '0'), '.');
 $rNoFunds = !$rIsEdit && ($rUserInfo['credits'] - $rCost < 0);
 
 // Numeric status -> user message map (mirrors the legacy callbackForm 'user' switch).
@@ -145,9 +146,9 @@ $rStatusMessages = [
                         </thead>
                         <tbody>
                             <tr>
-                                <td class="text-center"><?= number_format($rUserInfo['credits'], 0); ?></td>
-                                <td class="text-center" id="cost_credits"><?= number_format($rCost, 0); ?></td>
-                                <td class="text-center" id="remaining_credits"><?= number_format($rUserInfo['credits'] - $rCost, 0); ?></td>
+                                <td class="text-center"><?= $rCreditText($rUserInfo['credits']); ?></td>
+                                <td class="text-center" id="cost_credits"><?= $rCreditText($rCost); ?></td>
+                                <td class="text-center" id="remaining_credits"><?= $rCreditText($rUserInfo['credits'] - $rCost); ?></td>
                             </tr>
                         </tbody>
                     </table>

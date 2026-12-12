@@ -109,15 +109,16 @@ $xmIsRtl       = \XcVm\Core\Localization\Translator::isRtl($xmCurrentLang);
     <?php require __DIR__ . '/../ui_prefs_head.php'; ?>
 <link rel="stylesheet" href="assets/xcvm/console-native.css?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/console-native.css'); ?>">
 <script defer src="assets/xcvm/console-native.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/console-native.js'); ?>"></script>
+<link rel="stylesheet" href="assets/xcvm/reseller-review.css?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/reseller-review.css'); ?>">
 </head>
 
 <?php if (isset($_GET['modal'])): /* iframe modal shell — no sidebar / navbar / topbar */ ?>
 
-    <body class="xm-modal-body">
+    <body class="xm-modal-body xc-reseller-console">
         <div class="container-fluid p-4">
         <?php else: ?>
 
-            <body>
+            <body class="xc-reseller-console">
                 <div class="layout-wrapper layout-content-navbar">
                     <div class="layout-container">
 
@@ -159,7 +160,7 @@ $xmIsRtl       = \XcVm\Core\Localization\Translator::isRtl($xmCurrentLang);
                                         <li class="nav-item me-2">
                                             <span class="badge bg-label-primary rounded-pill d-inline-flex align-items-center" title="<?= htmlspecialchars($language::get('credits'), ENT_QUOTES); ?>">
                                                 <i class="icon-base ti tabler-coin icon-18px me-1"></i>
-                                                <span id="owner_credits"><?= number_format((float) ($rUserInfo['credits'] ?? 0), 0); ?></span>
+                                                <span id="owner_credits"><?= rtrim(rtrim(number_format((float) ($rUserInfo['credits'] ?? 0), 4), '0'), '.'); ?></span>
                                             </span>
                                         </li>
 

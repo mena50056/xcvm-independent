@@ -60,7 +60,7 @@ class UserAjaxController extends BaseResellerAjaxController {
 							exit();
 						}
 						$db->query('INSERT INTO `users_credits_logs`(`target_id`, `admin_id`, `amount`, `date`, `reason`) VALUES(?, ?, ?, ?, ?);', $rUserInfo['id'], $rUserInfo['id'], $rReturned, time(), 'Deleted user: ' . $rUser['username']);
-						$db->query("INSERT INTO `users_logs`(`owner`, `type`, `action`, `log_id`, `package_id`, `cost`, `credits_after`, `date`, `deleted_info`) VALUES(?, 'user', ?, ?, null, ?, ?, ?, ?);", $rUserInfo['id'], 'delete', RequestManager::get('user_id'), intval($rReturned), intval(UserCredits::balance($rUserInfo['id'])), time(), json_encode($rUser));
+						$db->query("INSERT INTO `users_logs`(`owner`, `type`, `action`, `log_id`, `package_id`, `cost`, `credits_after`, `date`, `deleted_info`) VALUES(?, 'user', ?, ?, null, ?, ?, ?, ?);", $rUserInfo['id'], 'delete', RequestManager::get('user_id'), $rReturned, UserCredits::balance($rUserInfo['id']), time(), json_encode($rUser));
 						$db->commit();
 						echo json_encode(['result' => true]);
 						exit();
@@ -111,7 +111,7 @@ class UserAjaxController extends BaseResellerAjaxController {
 					$rCredits = intval(RequestManager::get('credits'));
 					if (UserCredits::transfer($rUserInfo['id'], $rUser['id'], $rCredits)) {
 						$db->query('INSERT INTO `users_credits_logs`(`target_id`, `admin_id`, `amount`, `date`, `reason`) VALUES(?, ?, ?, ?, ?);', $rUser['id'], $rUserInfo['id'], $rCredits, time(), RequestManager::get('reason'));
-						$db->query("INSERT INTO `users_logs`(`owner`, `type`, `action`, `log_id`, `package_id`, `cost`, `credits_after`, `date`, `deleted_info`) VALUES(?, 'user', ?, ?, null, ?, ?, ?, ?);", $rUserInfo['id'], 'adjust_credits', RequestManager::get('id'), $rCredits, intval(UserCredits::balance($rUserInfo['id'])), time(), json_encode($rUser));
+						$db->query("INSERT INTO `users_logs`(`owner`, `type`, `action`, `log_id`, `package_id`, `cost`, `credits_after`, `date`, `deleted_info`) VALUES(?, 'user', ?, ?, null, ?, ?, ?, ?);", $rUserInfo['id'], 'adjust_credits', RequestManager::get('id'), $rCredits, UserCredits::balance($rUserInfo['id']), time(), json_encode($rUser));
 						echo json_encode(['result' => true]);
 						exit();
 					}

@@ -57,7 +57,9 @@ class DomainResolver {
 			}
 		}
 
-		$rHost = ($_SERVER['HTTP_HOST'] ?? '');
+		// Hosted admin/reseller pages run on a separate interface origin. That
+		// HTTP Host cannot be a broadcast host; use the MAIN/proxy configuration.
+		$rHost = defined('HORUS_FULL_UI') && HORUS_FULL_UI ? '' : ($_SERVER['HTTP_HOST'] ?? '');
 		if (strpos($rHost, ':') !== false) {
 			list($rDomain, $rAccessPort) = explode(':', $rHost, 2);
 		} else {

@@ -131,7 +131,7 @@ if (count($rAllReports) > 0 && count($rReservedGroups = GroupService::reservedGr
             <div class="modal-body">
                 <div class="mb-3">
                     <label class="form-label" for="credits-amount"><?= $language::get('credits'); ?></label>
-                    <input type="number" class="form-control" id="credits-amount" value="0">
+                    <input type="number" class="form-control" id="credits-amount" value="0" step="1">
                 </div>
                 <div class="mb-0">
                     <label class="form-label" for="credits-reason"><?= $language::get('reason'); ?></label>

@@ -25,6 +25,7 @@ spec = importlib.util.spec_from_file_location("manual_docs_under_test", DOCS / "
 assert spec is not None and spec.loader is not None
 manual = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(manual)
+REAL_RENDER = manual.render
 import catalog  # noqa: E402 - deliberately use the same static discovery module.
 
 
@@ -296,6 +297,27 @@ class ManualDocumentationTests(unittest.TestCase):
         self.assertEqual(row['id'], self.page['id'])
         self.assertNotIn('sources', row)
         self.assertFalse((self.root / 'panel/src/Public/manual').exists())
+
+    def test_interleaved_scope_categories_have_only_one_heading_and_anchor(self):
+        for relative, body in {
+            'panel/src/Public/assets/admin/xcvm/cairo-panel-400.woff2': 'fixture font',
+            'panel/src/Public/assets/admin/xcvm/cairo-panel-700.woff2': 'fixture bold font',
+            'docs/manual/manual.css': 'body{}', 'docs/manual/manual.js': '',
+            'hosted-ui/public/assets/Cairo-OFL.txt': 'fixture license',
+        }.items():
+            self.put(relative, body)
+        rows = [dict(self.page), dict(self.page, id='reseller:dashboard', scope='reseller'),
+                dict(self.page, id='admin:utility', category='Utilities', kind='utility')]
+        rendered = REAL_RENDER(self.root, rows, manual.read(self.root / 'docs/manual/source-review.json'))
+        self.assertEqual(rendered.count('id="scope-admin"'), 1)
+        self.assertEqual(rendered.count('id="scope-reseller"'), 1)
+        self.assertLess(rendered.index('id="p-admin-utility"'), rendered.index('id="scope-reseller"'))
+
+    def test_garbled_arabic_source_is_rejected_before_generation(self):
+        self.page['summary'] = self.page['summary'].encode('utf-8').decode('cp1256')
+        self.save_page()
+        with self.assertRaisesRegex(AssertionError, 'invalid Arabic text encoding in summary'):
+            manual.check_pages(self.root)
 
     def test_operating_journey_changes_require_review(self):
         self.put('docs/manual/journeys.json', '{"journeys": []}\n')

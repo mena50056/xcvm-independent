@@ -18,9 +18,11 @@ $rStatusMessages = [
 ];
 $rYears = (date('Y') === '2025') ? '2025' : '2025–' . date('Y');
 $rRecaptcha = (bool)($rSettings['recaptcha_enable'] ?? false);
+$rLoginLang = \XcVm\Core\Localization\Translator::current();
+$rLoginRtl = \XcVm\Core\Localization\Translator::isRtl($rLoginLang);
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= htmlspecialchars($rLoginLang, ENT_QUOTES, 'UTF-8'); ?>" dir="<?= $rLoginRtl ? 'rtl' : 'ltr'; ?>">
 
 <head>
     <meta charset="UTF-8">

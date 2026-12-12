@@ -126,7 +126,7 @@ LayoutRenderer::renderFooter('reseller');
                     data: 'id',
                     className: 'text-center',
                     render: function(d) {
-                        return '<a href="stream_view?id=' + encodeURIComponent(d) + '" class="text-body">' + esc(d) + '</a>';
+                        return '<span class="badge bg-label-secondary">' + esc(d) + '</span>';
                     }
                 },
                 {
@@ -142,7 +142,7 @@ LayoutRenderer::renderFooter('reseller');
                     responsivePriority: 1,
                     render: function(d, t, row) {
                         var badge = row.archive ? ' <i class="icon-base ti tabler-player-record text-danger" title="Archive"></i>' : '';
-                        return '<a href="stream_view?id=' + encodeURIComponent(row.id) + '" class="text-body"><span class="fw-medium">' + esc(d) + '</span>' + badge + '</a>';
+                        return '<span class="fw-medium text-body">' + esc(d) + '</span>' + badge;
                     }
                 },
                 {

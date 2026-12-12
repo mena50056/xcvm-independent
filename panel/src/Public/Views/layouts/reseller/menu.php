@@ -137,6 +137,11 @@ if (!class_exists('XcResellerMenuBuilder')) {
             }
 
             $isTrialPage = (string) ($_GET['trial'] ?? '') === '1';
+            $isEditPage = isset($_GET['id']) && in_array($this->page, ['line', 'mag', 'enigma', 'user'], true);
+            if ($isEditPage) {
+                $listPages = ['line' => 'lines', 'mag' => 'mags', 'enigma' => 'enigmas', 'user' => 'users'];
+                return $urlBase === $listPages[$this->page];
+            }
             if (str_contains($url, 'trial=1')) {
                 return $urlBase === $this->page && $isTrialPage;
             }

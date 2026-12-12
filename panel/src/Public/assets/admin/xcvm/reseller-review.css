@@ -1,0 +1,18 @@
+/* Reseller-only fit rules; tables keep their responsive detail controls. */
+@media(max-width:359px){.xc-reseller-console #layout-navbar{padding-inline:6px!important}.xc-reseller-console #layout-navbar>.layout-menu-toggle{margin-inline-end:2px!important}}
+.xc-reseller-console #mass-action-bar{min-width:0!important;width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px)!important;flex-wrap:wrap}
+.xc-reseller-console .category-item-row{min-width:0;flex-wrap:wrap}
+.xc-reseller-console .category-item-row .category-orig-name,.xc-reseller-console .category-item-row .category-custom-input{min-width:0!important;flex-basis:200px}
+.xc-reseller-console .category-item-row input{min-width:0;max-width:100%}
+.xc-reseller-console .card-header>.d-flex{flex-wrap:wrap}
+.xc-reseller-console .reseller-epg-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;-webkit-overflow-scrolling:touch}
+.xc-reseller-console .reseller-epg-scroll .listings-grid-container{min-width:760px}
+@media(max-width:575px){
+ .xc-reseller-console #mass-action-bar>div:last-child{width:100%;margin-inline-start:0!important}
+ .xc-reseller-console #mass-action-bar>.vr{display:none}
+ .xc-reseller-console #mass-action-bar .btn{flex:1 1 auto}
+ .xc-reseller-console .category-item-row .category-orig-name{flex-basis:calc(100% - 90px)}
+ .xc-reseller-console .category-item-row .category-custom-input{flex-basis:100%}
+ .xc-reseller-console .category-item-row .btn-group{margin-inline-start:auto}
+ .xc-reseller-console .card-header .btn{white-space:normal}
+}

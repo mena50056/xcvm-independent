@@ -4,6 +4,7 @@ namespace XcVm\Public\Controllers\Reseller;
 
 use XcVm\Core\Config\SettingsManager;
 use XcVm\Domain\Stream\CategoryService;
+use XcVm\Infrastructure\Cache\CacheReader;
 
 /**
  * ResellerEpgViewController — EPG preview.
@@ -19,18 +20,13 @@ class ResellerEpgViewController extends BaseResellerController {
 	public function index() {
 		$this->requirePermission();
 
-		$rMobile = $GLOBALS['rMobile'] ?? false;
-		if ($rMobile) {
-			header('Location: dashboard');
-			exit;
-		}
-
 		$rRequest     = $GLOBALS['rRequest'] ?? [];
 		$rPermissions = $GLOBALS['rPermissions'] ?? [];
 		$db           = $GLOBALS['db'];
 
 		$rPageInt = (intval($rRequest['page'] ?? 0) > 0 ? intval($rRequest['page']) : 1);
-		$rLimit   = (intval($rRequest['entries'] ?? 0) > 0 ? intval($rRequest['entries']) : SettingsManager::get('default_entries'));
+		$rLimit   = intval($rRequest['entries'] ?? SettingsManager::get('default_entries'));
+		$rLimit   = $rLimit > 0 ? min(1000, $rLimit) : 25;
 		$rStart   = ($rPageInt - 1) * $rLimit;
 
 		$rStreamIDs = [];
@@ -60,7 +56,8 @@ class ResellerEpgViewController extends BaseResellerController {
 			if (!empty($rRequest['sort']) && isset($rOrder[$rRequest['sort']])) {
 				$rOrderBy = $rOrder[$rRequest['sort']];
 			} else {
-				$rChannelOrder = igbinary_unserialize(file_get_contents(CACHE_TMP_PATH . 'channel_order'));
+				$rCachedOrder = CacheReader::get('channel_order');
+				$rChannelOrder = is_array($rCachedOrder) ? array_values(array_filter(array_map('intval', $rCachedOrder), static fn($id) => $id > 0)) : [];
 
 				if (SettingsManager::get('channel_number_type') != 'manual' && count($rChannelOrder) > 0) {
 					$rOrderBy = 'FIELD(`id`,' . implode(',', $rChannelOrder) . ')';

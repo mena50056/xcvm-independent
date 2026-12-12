@@ -4,6 +4,7 @@ namespace XcVm\Public\Controllers\Reseller;
 
 use XcVm\Core\Auth\ApiTokens;
 use XcVm\Core\Auth\AuthRepository;
+use XcVm\Core\Auth\PageAuthorization;
 use XcVm\Core\Config\SettingsManager;
 use XcVm\Core\Http\RequestManager;
 use XcVm\Core\Util\NetworkUtils;
@@ -99,6 +100,14 @@ class ResellerTableController extends BaseResellerController {
 		}
 
 		$rType = RequestManager::get('id');
+		$rPage = ['reg_user_logs' => 'user_logs', 'reg_users' => 'users'][$rType] ?? $rType;
+		// API-key requests hydrate their own permissions above. Do not check the
+		// ambient signed-in account, nor expose vouchers/logs after revocation.
+		if (!PageAuthorization::checkResellerPermissions(is_string($rPage) ? $rPage : '', $rPermissions)) {
+			http_response_code(403);
+			echo json_encode($rIsAPI ? ['status' => 'STATUS_FAILURE', 'error' => 'No permissions.', 'data' => []] : $rReturn);
+			return;
+		}
 		$rStart = intval(RequestManager::get('start'));
 		$rLimit = intval(RequestManager::get('length'));
 		if (1000 < $rLimit || $rLimit <= 0) {

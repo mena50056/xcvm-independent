@@ -29,6 +29,30 @@
       "review_note": "Reviewed contextual help in native pages and modal forms, fixed server scopes and permission filtering, safe restricted-account summaries, hosted client and manager readers, 386 detailed settings defaults, generated catalogs and Cairo assets, and read-only browser, HTTP and package tests.",
       "basis_revision": "179285f8990d330d37c5cf78fd9d85828ac0dd93",
       "review_id": "9abdbd336a540d48d807649ebe1183857bdb87e0af1839d33e9ba02f787cea70"
+    },
+    {
+      "reviewed_on": "2026-12-12",
+      "review_note": "Reviewed all reseller routes and views after panel updates: page/API/table capability checks, hierarchy ownership, private package previews, template editing, hosted MAIN/proxy voucher URLs, four-decimal billing displays and audit logs, mobile EPG and plain-text programme titles, profile saves and GeoIP errors. Updated the reseller manual and settings address notes; isolated controller, SQL and template checks cover the changes.",
+      "basis_revision": "916e8bce088267415ef9c54f20358bf2be384bdb",
+      "review_id": "a6ab9fa44dec7d4e33e17ccd5da4699b03dcec7e67aebbb5c448fc9ad0337e2b"
+    },
+    {
+      "reviewed_on": "2026-12-12",
+      "review_note": "Reviewed reseller readiness: scoped page/API/table permissions and package previews; private-template ownership and reseller editing; hosted MAIN/proxy voucher URLs with encoded credentials; four-decimal billing previews and financial audit logs; mobile EPG and escaped programme text; successful-only profile preferences and graceful GeoIP errors; localized tables and responsive headers down to 320px. Updated the affected manual topics and settings notes.",
+      "basis_revision": "916e8bce088267415ef9c54f20358bf2be384bdb",
+      "review_id": "4a6fe0fa47bd841b42e22f0f6db11957774d2edefb7ed6cd82921c44e287c380"
+    },
+    {
+      "reviewed_on": "2026-12-12",
+      "review_note": "Reviewed all reseller readiness fixes and manuals: page/API/table capabilities, ownership and private package previews, reseller category templates, hosted MAIN/proxy voucher origins, four-decimal price/audit precision, mobile EPG and plain-text programme titles, profile/GeoIP error handling, localized table controls and 320px headers. Also grouped interleaved manual categories by scope to keep role anchors unique, with a real HTML renderer regression.",
+      "basis_revision": "916e8bce088267415ef9c54f20358bf2be384bdb",
+      "review_id": "c2b84007eb91907c265bbe328245edd524cc3bd7db7a4546002d78b19b4ae11d"
+    },
+    {
+      "reviewed_on": "2026-12-12",
+      "review_note": "Reviewed reseller permissions, ownership, package previews, templates, MAIN/proxy voucher URLs, decimal price/audit values, mobile EPG, profile/GeoIP handling and responsive localized views. Updated affected Arabic instructions and settings notes; kept manual scopes contiguous and added source-encoding validation so protected reader JSON cannot ship garbled Arabic. Verified repaired unchanged summaries against the approved UTF-8 source.",
+      "basis_revision": "916e8bce088267415ef9c54f20358bf2be384bdb",
+      "review_id": "782d55634cbd63bb0204852ac5a610c2130553c76cb64d3d3fedb50c043fbcd3"
     }
   ]
 }

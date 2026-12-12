@@ -32,7 +32,7 @@ class StreamAjaxController extends BaseResellerAjaxController {
 			$rReturn = ['total_count' => 0, 'items' => [], 'result' => true];
 
 			if (RequestManager::has('search')) {
-				$rPage = RequestManager::has('page') ? intval(RequestManager::get('page')) : 1;
+				$rPage = max(1, RequestManager::has('page') ? intval(RequestManager::get('page')) : 1);
 
 				$db->query('SELECT COUNT(`id`) AS `id` FROM `streams` WHERE `stream_display_name` LIKE ? AND `id` IN (' . implode(',', array_map('intval', $rPermissions['stream_ids'])) . ');', '%' . RequestManager::get('search') . '%');
 				$rReturn['total_count'] = $db->get_row()['id'];
@@ -59,14 +59,15 @@ class StreamAjaxController extends BaseResellerAjaxController {
 		$db = self::db();
 		if ($rPermissions['can_view_vod']) {
 			if (count($rPermissions['stream_ids']) != 0) {
-				$rTimezone = (RequestManager::get('timezone') ?: 'Europe/London');
+				$rTimezone = (string) (RequestManager::get('timezone') ?: 'Europe/London');
+				if (!in_array($rTimezone, timezone_identifiers_list(), true)) { $rTimezone = 'Europe/London'; }
 				date_default_timezone_set($rTimezone);
 				$rReturn = ['Channels' => []];
 				// The streams of this reseller's packages only: the list is the request's.
 				$rChannels = array_values(array_intersect(array_map('intval', explode(',', RequestManager::get('channels'))), array_map('intval', $rPermissions['stream_ids'])));
 
 				if (count($rChannels) != 0) {
-					$rHours = (intval(RequestManager::get('hours')) ?: 3);
+					$rHours = max(1, min(24, intval(RequestManager::get('hours')) ?: 3));
 					$rStartDate = (intval(strtotime((string) RequestManager::get('startdate'))) ?: time());
 					$rFinishDate = $rStartDate + $rHours * 3600;
 					$rPerUnit = floatval(100 / ($rHours * 60));
@@ -163,7 +164,8 @@ class StreamAjaxController extends BaseResellerAjaxController {
 		[, $rPermissions] = $this->begin();
 		$db = self::db();
 		if ($rPermissions['can_view_vod']) {
-			$rTimezone = (RequestManager::get('timezone') ?: 'Europe/London');
+			$rTimezone = (string) (RequestManager::get('timezone') ?: 'Europe/London');
+			if (!in_array($rTimezone, timezone_identifiers_list(), true)) { $rTimezone = 'Europe/London'; }
 			date_default_timezone_set($rTimezone);
 
 			if (RequestManager::has('id') && in_array(intval(RequestManager::get('stream_id')), array_map('intval', (array) ($rPermissions['stream_ids'] ?? [])), true)) {

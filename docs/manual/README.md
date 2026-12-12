@@ -41,6 +41,11 @@ The review date defaults to Africa/Cairo. Use an explicit client date with
 `--date YYYY-MM-DD` if timezone data is unavailable. `inventory` prints the
 current route registry for reconciliation.
 
+Use explicit UTF-8 when reading and writing source JSON/HTML, especially on
+Windows. Validation rejects recoverable Arabic encoding corruption before the
+protected runtime JSON is built. Scope categories render contiguously even when
+their entries appear in different source documents, preserving unique anchors.
+
 The guard reads tracked application source, not private files or server state.
 It fails when a route is undocumented, an application fingerprint changes without
 review, a related link or source reference breaks, content changes without review,

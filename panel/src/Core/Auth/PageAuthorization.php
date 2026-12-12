@@ -34,8 +34,8 @@ class PageAuthorization {
 	 * @param string|null $rPage Page key, or null to derive from the request.
 	 * @return bool True if access is allowed (true for ungated pages).
 	 */
-	public static function checkResellerPermissions(?string $rPage = null): bool {
-		global $rPermissions;
+	public static function checkResellerPermissions(?string $rPage = null, ?array $permissions = null): bool {
+		$rPermissions = $permissions ?? ($GLOBALS['rPermissions'] ?? []);
 
 		if (!$rPage) {
 			$rPage = self::requestedPage();
@@ -44,19 +44,23 @@ class PageAuthorization {
 		switch ($rPage) {
 			case 'user':
 			case 'users':
-				return $rPermissions['create_sub_resellers'];
+			case 'user_logs':
+				return !empty($rPermissions['create_sub_resellers']);
 
 			case 'line':
 			case 'lines':
-				return $rPermissions['create_line'];
+			case 'active_code':
+			case 'active_codes':
+			case 'active_codes_batch':
+				return !empty($rPermissions['create_line']);
 
 			case 'mag':
 			case 'mags':
-				return $rPermissions['create_mag'];
+				return !empty($rPermissions['create_mag']);
 
 			case 'enigma':
 			case 'enigmas':
-				return $rPermissions['create_enigma'];
+				return !empty($rPermissions['create_enigma']);
 
 			case 'epg_view':
 			case 'streams':
@@ -64,11 +68,11 @@ class PageAuthorization {
 			case 'movies':
 			case 'episodes':
 			case 'radios':
-				return $rPermissions['can_view_vod'];
+				return !empty($rPermissions['can_view_vod']);
 
 			case 'live_connections':
 			case 'line_activity':
-				return $rPermissions['reseller_client_connection_logs'];
+				return !empty($rPermissions['reseller_client_connection_logs']);
 		}
 
 		return true;

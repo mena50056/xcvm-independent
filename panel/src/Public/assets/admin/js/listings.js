@@ -1064,13 +1064,13 @@ window.XC_VM = window.XC_VM || {}, window.XC_VM.Affixer = function () {
         return " show-overlay"
     },
     35: function (e, n, t, a) {
-        var i, s;
+        var i, s, c;
         if (e.Archive && e.End <= moment().unix()) {
             c = "<i class='icon ion-md-radio-button-on icon-archive'></i>";
         } else {
             c = "";
         }
-        return '<span class="title-inner">' + c + (null != (s = null != (s = n.Title || (null != e ? e.Title : e)) ? s : n.helperMissing, i = "function" == typeof s ? s.call(e, {
+        return '<span class="title-inner">' + c + this.escapeExpression(null != (s = null != (s = n.Title || (null != e ? e.Title : e)) ? s : n.helperMissing, i = "function" == typeof s ? s.call(e, {
             name: "Title",
             hash: {},
             data: a

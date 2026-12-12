@@ -219,28 +219,36 @@ class LineAjaxController extends BaseResellerAjaxController {
 	 */
 	public function ipWhois(): void {
 		$this->begin();
-		$db = self::db();
 		$rIP = RequestManager::get('ip');
-		$rReader = new \MaxMind\Db\Reader(GEOLITE2C_BIN);
-		$rResponse = $rReader->get($rIP);
-		if (isset($rResponse['location']['time_zone'])) {
-			$rDate = new \DateTime('now', new \DateTimeZone($rResponse['location']['time_zone']));
-			$rResponse['location']['time'] = $rDate->format('Y-m-d H:i:s');
+		if (!is_string($rIP) || !filter_var($rIP, FILTER_VALIDATE_IP)) {
+			echo json_encode(['result' => false, 'error' => 'Invalid IP address.']);
+			exit();
 		}
-		$rReader->close();
-		if (RequestManager::has('isp')) {
-			$rReader = new \MaxMind\Db\Reader(GEOISP_BIN);
-			$rResponse['isp'] = $rReader->get($rIP);
-			$rReader->close();
-		}
-		$rResponse['type'] = null;
-		if (!empty($rResponse['isp']['autonomous_system_number'])) {
-			$db->query('SELECT `type` FROM `blocked_asns` WHERE `asn` = ?;', $rResponse['isp']['autonomous_system_number']);
-			if ($db->num_rows() > 0) {
-				$rResponse['type'] = $db->get_row()['type'];
+		try {
+			$db = self::db();
+			$rReader = new \MaxMind\Db\Reader(GEOLITE2C_BIN);
+			$rResponse = $rReader->get($rIP) ?: [];
+			if (isset($rResponse['location']['time_zone'])) {
+				$rDate = new \DateTime('now', new \DateTimeZone($rResponse['location']['time_zone']));
+				$rResponse['location']['time'] = $rDate->format('Y-m-d H:i:s');
 			}
+			$rReader->close();
+			if (RequestManager::has('isp')) {
+				$rReader = new \MaxMind\Db\Reader(GEOISP_BIN);
+				$rResponse['isp'] = $rReader->get($rIP);
+				$rReader->close();
+			}
+			$rResponse['type'] = null;
+			if (!empty($rResponse['isp']['autonomous_system_number'])) {
+				$db->query('SELECT `type` FROM `blocked_asns` WHERE `asn` = ?;', $rResponse['isp']['autonomous_system_number']);
+				if ($db->num_rows() > 0) {
+					$rResponse['type'] = $db->get_row()['type'];
+				}
+			}
+			echo json_encode(['result' => true, 'data' => $rResponse]);
+		} catch (\Throwable $error) {
+			echo json_encode(['result' => false, 'error' => 'GeoIP data is unavailable.']);
 		}
-		echo json_encode(['result' => true, 'data' => $rResponse]);
 		exit();
 	}
 
@@ -248,10 +256,11 @@ class LineAjaxController extends BaseResellerAjaxController {
 	 * Output package details/options (JSON) and exit.
 	 */
 	public function getPackage(): void {
-		[$rUserInfo] = $this->begin();
+		[$rUserInfo, $rPermissions] = $this->begin();
+		$rPreviewLine = $this->packagePreviewContext($rUserInfo, $rPermissions, false);
 		$db = self::db();
 		$rReturn = [];
-		$rOverride = json_decode($rUserInfo['override_packages'], true);
+		$rOverride = json_decode((string) ($rUserInfo['override_packages'] ?? '{}'), true) ?: [];
 		$db->query('SELECT `id`, `bouquets`, `official_credits` AS `cost_credits`, `official_duration`, `official_duration_in`, `max_connections`, `check_compatible`, `is_isplock` FROM `users_packages` WHERE `id` = ?;', RequestManager::get('package_id'));
 
 		if ($db->num_rows() == 1) {
@@ -271,7 +280,7 @@ class LineAjaxController extends BaseResellerAjaxController {
 
 			$rUser = null;
 			if (RequestManager::has('user_id') && $rData['compatible']) {
-				$rUser = UserRepository::getLineById(RequestManager::get('user_id'));
+				$rUser = $rPreviewLine;
 				if ($rUser) {
 					if (time() < $rUser['exp_date']) {
 						$rData['exp_date'] = date('Y-m-d H:i', strtotime('+' . intval($rData['official_duration']) . ' ' . $rData['official_duration_in'], $rUser['exp_date']));
@@ -312,7 +321,8 @@ class LineAjaxController extends BaseResellerAjaxController {
 	 * Output trial package details (JSON) and exit.
 	 */
 	public function getPackageTrial(): void {
-		[$rUserInfo] = $this->begin();
+		[$rUserInfo, $rPermissions] = $this->begin();
+		$this->packagePreviewContext($rUserInfo, $rPermissions, true);
 		$db = self::db();
 		$rReturn = [];
 		$db->query('SELECT `bouquets`, `trial_credits` AS `cost_credits`, `trial_duration`, `trial_duration_in`, `max_connections`, `is_isplock` FROM `users_packages` WHERE `id` = ?;', RequestManager::get('package_id'));
@@ -345,6 +355,44 @@ class LineAjaxController extends BaseResellerAjaxController {
 		} else {
 			echo json_encode(['result' => false]);
 		}
+		exit();
+	}
+
+	/** Preview the same group/type package choices as the reseller's forms. */
+	private function packagePreviewContext(array $user, array $permissions, bool $trial): ?array {
+		$types = ['create_line' => 'is_line', 'create_mag' => 'is_mag', 'create_enigma' => 'is_e2'];
+		$flags = array_values(array_intersect_key($types, array_filter($permissions)));
+		if (!$flags) {
+			$this->denyPackagePreview();
+		}
+		$owner = RequestManager::get('member_id');
+		if ($owner !== null && $owner !== '' && (!is_scalar($owner) || !ctype_digit((string) $owner) || !Authorization::check('user', (int) $owner))) {
+			$this->denyPackagePreview();
+		}
+		$line = null;
+		if (RequestManager::has('user_id')) {
+			$id = RequestManager::get('user_id');
+			if (!is_scalar($id) || !ctype_digit((string) $id) || !Authorization::check('line', (int) $id)
+				|| !($line = UserRepository::getLineById((int) $id))) {
+				$this->denyPackagePreview();
+			}
+		}
+		if (RequestManager::has('orig_id') && (!$line || (int) RequestManager::get('orig_id') !== (int) ($line['package_id'] ?? 0))) {
+			$this->denyPackagePreview();
+		}
+		$id = RequestManager::get('package_id');
+		$package = is_scalar($id) && ctype_digit((string) $id)
+			? (PackageService::getAll((int) ($user['member_group_id'] ?? 0))[(int) $id] ?? null) : null;
+		if (!$package || empty($package[$trial ? 'is_trial' : 'is_official'])
+			|| !array_filter($flags, static fn($flag) => !empty($package[$flag]))) {
+			$this->denyPackagePreview();
+		}
+		return $line;
+	}
+
+	private function denyPackagePreview(): never {
+		http_response_code(403);
+		echo json_encode(['result' => false, 'error' => 'No permissions.']);
 		exit();
 	}
 }

@@ -122,7 +122,7 @@ LayoutRenderer::renderFooter('reseller');
                     data: 'id',
                     className: 'text-center',
                     render: function(d) {
-                        return '<a href="stream_view?id=' + encodeURIComponent(d) + '" class="text-body">' + esc(d) + '</a>';
+                        return '<span class="badge bg-label-secondary">' + esc(d) + '</span>';
                     }
                 },
                 {
@@ -137,7 +137,7 @@ LayoutRenderer::renderFooter('reseller');
                     data: 'title',
                     responsivePriority: 1,
                     render: function(d, t, row) {
-                        return '<a href="stream_view?id=' + encodeURIComponent(row.id) + '" class="text-body"><span class="fw-medium">' + esc(d) + '</span></a>';
+                        return '<span class="fw-medium text-body">' + esc(d) + '</span>';
                     }
                 },
                 {

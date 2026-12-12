@@ -7,6 +7,7 @@ use XcVm\Core\Http\RequestManager;
 use XcVm\Core\Localization\Translator;
 use XcVm\Domain\Line\ActiveCodeService;
 use XcVm\Domain\Line\PackageService;
+use XcVm\Domain\Server\ServerRepository;
 use XcVm\Infrastructure\Database\DatabaseAware;
 
 /**
@@ -22,6 +23,16 @@ use XcVm\Infrastructure\Database\DatabaseAware;
  */
 class ActiveCodeAjaxController extends BaseResellerAjaxController {
 	use DatabaseAware;
+
+	protected function begin(): array {
+		$context = parent::begin();
+		if (empty($context[1]['create_line'])) {
+			http_response_code(403);
+			echo json_encode(['result' => false, 'error' => 'No permissions.']);
+			exit();
+		}
+		return $context;
+	}
 
 	/**
 	 * Handle Active Code Details AJAX (modal view)
@@ -64,15 +75,18 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 			if (!preg_match('#^https?://#i', $portalUrl)) {
 				$portalUrl = "{$currentScheme}://{$portalUrl}";
 			}
-		} elseif (!empty($_SERVER['HTTP_HOST'])) {
+		} elseif (!(defined('HORUS_FULL_UI') && HORUS_FULL_UI) && !empty($_SERVER['HTTP_HOST'])) {
 			$portalUrl = "{$currentScheme}://{$_SERVER['HTTP_HOST']}";
 		} else {
-			$portalUrl = rtrim(DomainResolver::resolve(SERVER_ID, $isHttps), '/');
+			$servers = defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null;
+			$portalUrl = rtrim(DomainResolver::resolve(SERVER_ID, $isHttps, $servers), '/');
 		}
 		$portalParsed = parse_url($portalUrl);
 
-		$m3uHls = "{$portalUrl}/get.php?username={$code['sub_username']}&password={$code['sub_password']}&type=m3u_plus&output=hls";
-		$m3uTs  = "{$portalUrl}/get.php?username={$code['sub_username']}&password={$code['sub_password']}&type=m3u_plus&output=ts";
+		$lineUsername = rawurlencode((string) $code['sub_username']);
+		$linePassword = rawurlencode((string) $code['sub_password']);
+		$m3uHls = "{$portalUrl}/get.php?username={$lineUsername}&password={$linePassword}&type=m3u_plus&output=hls";
+		$m3uTs  = "{$portalUrl}/get.php?username={$lineUsername}&password={$linePassword}&type=m3u_plus&output=ts";
 
 		$portalCode = null;
 		$db->query("SELECT `code` FROM `access_codes` WHERE `type` = 7 AND `enabled` = 1 LIMIT 1;");
@@ -113,7 +127,7 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 			'username' => $code['sub_username'],
 			'password' => $code['sub_password'],
 			'server' => $portalParsed['host'] ?? 'localhost',
-			'port' => $portalParsed['port'] ?? (isset($_SERVER['SERVER_PORT']) ? (int) $_SERVER['SERVER_PORT'] : 80),
+			'port' => $portalParsed['port'] ?? (strtolower($portalParsed['scheme'] ?? '') === 'https' ? 443 : 80),
 			'portal_url' => $portalUrl,
 			'activation_portal_url' => $subscriberPortalUrl,
 			'direct_activate_url' => $directActivateUrl,

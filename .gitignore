@@ -13,3 +13,6 @@
 *token*.txt
 __pycache__/
 *.pyc
+/panel/tests/.tmp/
+/panel/tests/.cache/
+/panel/tests/phpunit.phar

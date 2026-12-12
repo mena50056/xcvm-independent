@@ -4,6 +4,7 @@ namespace XcVm\Domain\Line;
 
 use XcVm\Core\Config\DomainResolver;
 use XcVm\Core\Config\SettingsManager;
+use XcVm\Domain\Server\ServerRepository;
 use XcVm\Domain\User\GroupService;
 use XcVm\Domain\User\UserCredits;
 use XcVm\Domain\User\UserRepository;
@@ -568,10 +569,10 @@ class ActiveCodeService {
 			if (!preg_match('#^https?://#i', $portalHost)) {
 				$portalHost = "{$currentScheme}://{$portalHost}";
 			}
-		} elseif (!empty($_SERVER['HTTP_HOST'])) {
+		} elseif (!(defined('HORUS_FULL_UI') && HORUS_FULL_UI) && !empty($_SERVER['HTTP_HOST'])) {
 			$portalHost = "{$currentScheme}://{$_SERVER['HTTP_HOST']}";
 		} else {
-			$portalHost = rtrim(DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, $isHttps), '/');
+			$portalHost = rtrim(DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, $isHttps, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null), '/');
 		}
 		$portalParsed = parse_url($portalHost);
 		$serverDomain = $portalParsed['host'] ?? $_SERVER['HTTP_HOST'] ?? 'localhost';
@@ -1153,7 +1154,7 @@ class ActiveCodeService {
 		$first = $codes[0];
 		$pkg = PackageService::getById($first['package_id']);
 		$pkgName = $pkg['package_name'] ?? 'IPTV Subscription';
-		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1);
+		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null);
 		if (!empty($first['dns_base'])) {
 			$portalUrl = rtrim($first['dns_base'], '/');
 		}
@@ -1423,19 +1424,21 @@ class ActiveCodeService {
 		}
 
 		// Resolve portal & streaming URLs
-		$portalHost = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1);
+		$portalHost = rtrim(DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null), '/');
 		if (!empty($codeRow['dns_base'])) {
 			$portalHost = rtrim($codeRow['dns_base'], '/');
-		} elseif (!empty($_SERVER['HTTP_HOST'])) {
+		} elseif (!(defined('HORUS_FULL_UI') && HORUS_FULL_UI) && !empty($_SERVER['HTTP_HOST'])) {
 			$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 			$portalHost = "{$scheme}://{$_SERVER['HTTP_HOST']}";
 		}
 
 		$lineUser = $line['username'] ?? '';
 		$linePass = $line['password'] ?? '';
+		$urlUser = rawurlencode((string) $lineUser);
+		$urlPass = rawurlencode((string) $linePass);
 
-		$m3uHls = "{$portalHost}/get.php?username={$lineUser}&password={$linePass}&type=m3u_plus&output=hls";
-		$m3uTs = "{$portalHost}/get.php?username={$lineUser}&password={$linePass}&type=m3u_plus&output=ts";
+		$m3uHls = "{$portalHost}/get.php?username={$urlUser}&password={$urlPass}&type=m3u_plus&output=hls";
+		$m3uTs = "{$portalHost}/get.php?username={$urlUser}&password={$urlPass}&type=m3u_plus&output=ts";
 
 		return [
 			'id' => (int) $codeRow['id'],
@@ -1630,7 +1633,7 @@ class ActiveCodeService {
 		$pkg = PackageService::getById($pkgId);
 		$pkgName = $pkg['package_name'] ?? 'Premium IPTV';
 
-		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1);
+		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null);
 		if (!empty($codes[0]['dns_base'])) {
 			$portalUrl = rtrim($codes[0]['dns_base'], '/');
 		}

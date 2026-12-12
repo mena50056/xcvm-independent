@@ -384,7 +384,7 @@ $dnsList = array_filter(array_map('trim', explode(',', (string)($rUserInfo['rese
                 <div class="d-flex align-items-center justify-content-between p-3 rounded-3 bg-label-primary mb-4">
                     <div>
                         <small class="text-muted text-uppercase fw-semibold d-block mb-1"><?= $language::get('ac_your_current_balance') ?></small>
-                        <h3 class="text-primary fw-bolder mb-0" id="card-current-balance"><?= number_format($userCredits, 2); ?> <span class="fs-6 fw-normal text-muted"><?= $language::get('ac_credits') ?></span></h3>
+                        <h3 class="text-primary fw-bolder mb-0" id="card-current-balance"><?= rtrim(rtrim(number_format($userCredits, 4), '0'), '.'); ?> <span class="fs-6 fw-normal text-muted"><?= $language::get('ac_credits') ?></span></h3>
                     </div>
                     <div class="avatar avatar-md bg-primary text-white rounded-circle shadow-sm d-flex align-items-center justify-content-center">
                         <i class="ti tabler-coins fs-3"></i>
@@ -422,7 +422,7 @@ $dnsList = array_filter(array_map('trim', explode(',', (string)($rUserInfo['rese
                         <i class="ti tabler-scale fs-5 text-info"></i>
                         <?= $language::get('ac_balance_after_generation') ?>:
                     </span>
-                    <span class="fw-bold text-heading fs-6" id="card-balance-after"><?= number_format($userCredits, 2); ?> <?= $language::get('ac_credits') ?></span>
+                    <span class="fw-bold text-heading fs-6" id="card-balance-after"><?= rtrim(rtrim(number_format($userCredits, 4), '0'), '.'); ?> <?= $language::get('ac_credits') ?></span>
                 </div>
 
                 <!-- Insufficient Balance Alert -->
@@ -532,6 +532,8 @@ LayoutRenderer::renderFooter('reseller');
             });
 
             // Dynamic Credit Calculator
+            const creditFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
+            const creditLabel = <?= json_encode($language::get('ac_credits'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
             function updateCalculator() {
                 const pkgId = jQuery('#package_id').val();
                 const qty = Math.max(1, parseInt(jQuery('#num_codes').val(), 10) || 1);
@@ -542,13 +544,14 @@ LayoutRenderer::renderFooter('reseller');
                     costPerCode = parseFloat(jQuery('#package_id option:selected').attr('data-cost')) || 0;
                 }
 
-                const totalCost = qty * costPerCode;
-                const balanceAfter = userCredits - totalCost;
+                const totalUnits = qty * Math.round(costPerCode * 10000);
+                const totalCost = totalUnits / 10000;
+                const balanceAfter = (Math.round(userCredits * 10000) - totalUnits) / 10000;
 
                 jQuery('#card-qty').text(qty);
-                jQuery('#card-cost-per-code').text(costPerCode.toFixed(2) + ' Credits');
-                jQuery('#card-total-cost').text(totalCost.toFixed(2) + ' Credits');
-                jQuery('#card-balance-after').text(balanceAfter.toFixed(2) + ' Credits');
+                jQuery('#card-cost-per-code').text(creditFormat.format(costPerCode) + ' ' + creditLabel);
+                jQuery('#card-total-cost').text(creditFormat.format(totalCost) + ' ' + creditLabel);
+                jQuery('#card-balance-after').text(creditFormat.format(balanceAfter) + ' ' + creditLabel);
 
                 if (balanceAfter < 0) {
                     jQuery('#insufficient-balance-alert').removeClass('d-none');

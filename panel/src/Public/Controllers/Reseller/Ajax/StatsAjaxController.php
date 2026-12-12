@@ -56,7 +56,7 @@ class StatsAjaxController extends BaseResellerAjaxController {
 		$rReturn['active_accounts'] = ($db->get_row()['count'] ?: 0);
 		$db->query('SELECT SUM(`credits`) AS `credits` FROM `users` WHERE `id` IN (' . implode(',', $rUserInfo['reports']) . ');');
 		$rReturn['credits'] = ResellerAPI::amount($db->get_row()['credits']);
-		$rReturn['credits_assigned'] = ($rReturn['credits'] - intval($rUserInfo['credits']) ?: 0);
+		$rReturn['credits_assigned'] = round($rReturn['credits'] - (float) ($rUserInfo['credits'] ?? 0), 4);
 		echo json_encode($rReturn);
 		exit();
 	}
