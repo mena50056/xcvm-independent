@@ -53,6 +53,12 @@
       "review_note": "Reviewed reseller permissions, ownership, package previews, templates, MAIN/proxy voucher URLs, decimal price/audit values, mobile EPG, profile/GeoIP handling and responsive localized views. Updated affected Arabic instructions and settings notes; kept manual scopes contiguous and added source-encoding validation so protected reader JSON cannot ship garbled Arabic. Verified repaired unchanged summaries against the approved UTF-8 source.",
       "basis_revision": "916e8bce088267415ef9c54f20358bf2be384bdb",
       "review_id": "782d55634cbd63bb0204852ac5a610c2130553c76cb64d3d3fedb50c043fbcd3"
+    },
+    {
+      "reviewed_on": "2026-12-13",
+      "review_note": "Reviewed opt-in node-local horus source encryption, MAIN/LB key provisioning and fresh read-only assignment audit, FFmpeg/FFprobe and native HTTP/HLS consumers, opaque replicas and fail-closed fallback, source/log privacy, unchanged local-file paths, strict Direct Link/custom-mode limits, measured overhead and root/crash-dump boundaries. Updated 13 Arabic topics, setup journey, settings notes and operator guide. Native C/header/build patches are now watched; test-vector line-ending and timing-fixture fixes have no operator behavior change.",
+      "basis_revision": "b052fd11f365e23e33530cfcc6d737a70e57507b",
+      "review_id": "7511c7a8c59e531ea171e0675d1354ab24e3458e85f9342383987938925eee17"
     }
   ]
 }
