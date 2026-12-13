@@ -287,6 +287,17 @@ class ManualDocumentationTests(unittest.TestCase):
         (self.root / HOSTED).unlink()
         self.assertIn(HOSTED, self.stale("Manual review is stale"))
 
+    def test_native_protocol_code_and_build_patches_require_review(self):
+        for suffix in ('.c', '.h', '.patch', '.mk'):
+            name = 'native/horus-protocol/fixture' + suffix
+            self.put(name, '/* reviewed native protocol fixture */\n')
+            self.git('add', '--', name)
+            self.assertIn(name, self.stale('Manual review is stale'))
+            self.seal()
+            self.put(name, '/* changed native protocol behavior */\n')
+            self.assertIn(name, self.stale('Manual review is stale'))
+            self.seal()
+
     def test_review_requires_a_meaningful_acknowledgement(self):
         with self.assertRaisesRegex(AssertionError, "30\\+ characters"):
             manual.review(self.root, "ok", "2026-12-11")

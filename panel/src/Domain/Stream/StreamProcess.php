@@ -23,6 +23,7 @@ use XcVm\Core\Util\StreamUtils;
 use XcVm\Infrastructure\Database\DatabaseAware;
 use XcVm\Streaming\Codec\FfmpegPaths;
 use XcVm\Streaming\Codec\FFprobeRunner;
+use XcVm\Streaming\Codec\SourceProtection;
 use XcVm\Streaming\Fanout\FanoutClient;
 use XcVm\Streaming\Fanout\IngestFeeder;
 use XcVm\Streaming\Health\ProcessChecker;
@@ -48,7 +49,7 @@ class StreamProcess {
 	 */
 	public static function streamLog(int $rStreamID, int $rServerID, string $rAction, string $rSource = '') {
 		if (SettingsManager::get('save_restart_logs') != 0) {
-			$rData = ['server_id' => $rServerID, 'stream_id' => $rStreamID, 'action' => $rAction, 'source' => $rSource, 'time' => time()];
+			$rData = ['server_id' => $rServerID, 'stream_id' => $rStreamID, 'action' => $rAction, 'source' => SourceProtection::diagnostic($rSource), 'time' => time()];
 			file_put_contents(LOGS_TMP_PATH . 'stream_log.log', base64_encode(json_encode($rData)) . "\n", FILE_APPEND);
 		}
 	}
@@ -213,6 +214,9 @@ class StreamProcess {
 	 * @return bool Always true (the producer is started in the background).
 	 */
 	public static function startProxy($rStreamID) {
+		if (SourceProtection::enabled()) {
+			throw new \RuntimeException('SOURCE_PROTECTION_REQUIRES_RELAY');
+		}
 		shell_exec(PHP_BIN . ' ' . MAIN_HOME . 'console.php proxy ' . intval($rStreamID) . ' >/dev/null 2>/dev/null &');
 		return true;
 	}
@@ -428,7 +432,13 @@ class StreamProcess {
 					// URL-encode the raw path, then quote the whole URL for the shell.
 					// (Encoding the already shell-quoted path sent the quotes along,
 					// so the remote server looked up a filename that does not exist.)
-					$rSubtitlesImport .= '-sub_charenc ' . $rInputCharset . ' -i ' . escapeshellarg(DataPlane::fileUrl($rServers, intval($rSubtitles['location']), (string) $rSubtitles['files'][$i])) . ' ';
+					$rSubtitleInput = SourceProtection::input(DataPlane::fileUrl($rServers, intval($rSubtitles['location']), (string) $rSubtitles['files'][$i]), []);
+					if ($rSubtitleInput['protected']) {
+						global $rFFMPEG_CPU, $rFFMPEG_GPU;
+						SourceProtection::requireBinary((string) $rFFMPEG_CPU);
+						SourceProtection::requireBinary((string) $rFFMPEG_GPU);
+					}
+					$rSubtitlesImport .= '-sub_charenc ' . $rInputCharset . ' -i ' . escapeshellarg($rSubtitleInput['url']) . ' ';
 				}
 			}
 			for ($i = 0; $i < $rCount; $i++) {
@@ -1046,6 +1056,22 @@ class StreamProcess {
 		$rDelayActive = $data['delayActive'];
 		$rFFMPEG_CPU = $data['ffmpegCpu'];
 		$rFFMPEG_GPU = $data['ffmpegGpu'];
+		$rProtectionTarget = $data['sourceServerId'] ?? null;
+		$rProtectedInput = SourceProtection::input((string) $rStreamSource, (array) ($rStream['stream_arguments'] ?? []), $rProtectionTarget);
+		if ($rProtectedInput['protected']) {
+			SourceProtection::assertStreamSupported($rStream['stream_info'], $rProtectionTarget);
+			if (!empty($rStream['stream_info']['custom_ffmpeg'])) {
+				throw new \RuntimeException('HORUS_SOURCE_CUSTOM_COMMAND_UNSUPPORTED');
+			}
+			$rStreamSource = $rProtectedInput['url'];
+			$rFetchOptions = implode(' ', StreamUtils::getArguments($rProtectedInput['arguments'], 'http', 'fetch'));
+			// The protected build must never be replaced by the legacy DTS binary.
+			$rSettings['dts_legacy_ffmpeg'] = 0;
+			if (empty($data['portable'])) {
+				SourceProtection::requireBinary((string) $rFFMPEG_CPU);
+				SourceProtection::requireBinary((string) $rFFMPEG_GPU);
+			}
+		}
 
 		$externalPushJson = $rStream['stream_info']['external_push'] ?? '[]';
 		$rExternalPush = json_decode($externalPushJson, true);
@@ -1061,7 +1087,7 @@ class StreamProcess {
 		// a flaky upstream flaps the watchdog the same way whether or not it is
 		// on-demand. Guarded to HTTP(S): these options are http-protocol-only and a
 		// fatal "Option not found" error on udp/rtmp/file inputs.
-		$rReconnect = (!$rLoopback && is_string($rSource) && preg_match('#^https?://#i', $rSource))
+		$rReconnect = (!$rLoopback && is_string($rSource) && (preg_match('#^https?://#i', $rSource) || SourceProtection::isProtected($rSource)))
 			? '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 '
 			: '';
 		// LLOD input flags: +discardcorrupt tolerates corrupt packets from the
@@ -1352,6 +1378,10 @@ class StreamProcess {
 	 * @return array{i:string,user_agent:string,cookies:string,http_proxy:string,headers:string}
 	 */
 	private static function nativeSource(array $data): array {
+		$rProtected = SourceProtection::input((string) $data['source'], array_values((array) $data['arguments']), $data['sourceServerId'] ?? null);
+		if ($rProtected['protected']) {
+			return ['i' => $rProtected['url'], 'user_agent' => '', 'cookies' => '', 'http_proxy' => '', 'headers' => ''];
+		}
 		$rSource = FanoutClient::buildSource(['stream_source' => json_encode([$data['source']])], $data['arguments']);
 		return [
 			'i'          => (string) $data['source'],
@@ -1454,7 +1484,7 @@ class StreamProcess {
 	 */
 	private static function isNativeSource(string $rURL): bool {
 		$rScheme = strtolower((string) parse_url($rURL, PHP_URL_SCHEME));
-		return in_array($rScheme, ['http', 'https', 'udp', 'rtp'], true) && !StreamUtils::needsResolver($rURL);
+		return in_array($rScheme, ['http', 'https', 'udp', 'rtp', 'horus'], true) && !StreamUtils::needsResolver($rURL);
 	}
 
 	/**
@@ -1772,6 +1802,8 @@ class StreamProcess {
 		$rStream['stream_arguments'] = StreamSource::arguments(intval($rStreamID), false, $db);
 
 		$rInfo = $rStream['stream_info'];
+		SourceProtection::assertStreamSupported($rInfo, $rTargetServerID);
+		$rProtectedSources = SourceProtection::enabled($rTargetServerID) || array_filter((array) json_decode((string) ($rInfo['stream_source'] ?? '[]'), true), static fn($url): bool => is_string($url) && SourceProtection::isProtected($url)) !== [];
 		$rParentID = intval($rStream['server_info']['parent_id']);
 		// Loopback (parent_id > 0) in portable mode: its real source is a relay URL
 		// carrying live_streaming_pass, which must never be composed into a
@@ -1850,6 +1882,9 @@ class StreamProcess {
 		$rNativeStream = false;
 		if ($rBackend !== 'ffmpeg') {
 			$rRefusal = self::remuxRefusal($rInfo, $rArgsByKey);
+			if ($rRefusal === null && $rProtectedSources && !($rPortableMode ? in_array('remux_horus_source', $rFeatures, true) : FanoutClient::supportsLive('remux_horus_source'))) {
+				$rRefusal = 'this node needs protected native-source support; the protected FFmpeg engine is used';
+			}
 			if ($rRefusal === null && !($rPortableMode ? in_array('remux', $rFeatures, true) : FanoutClient::supportsRemux())) {
 				// The node's daemon predates `xc_fanout remux`. Handing it the
 				// command would not fail cleanly — it would start a process that
@@ -1893,7 +1928,7 @@ class StreamProcess {
 			if ($rIsXC_VM && !$rLoopback && !empty($rSettings['send_xc_vm_header'])) {
 				$rArguments = self::appendHeaderArgument($rArguments, 'X-XC_VM-Detect:1');
 			}
-			$rProbeArguments = self::appendHeaderArgument($rArguments, 'X-XC_VM-Prebuffer:1');
+			$rProbeArguments = SourceProtection::isProtected((string) $rStreamSource) ? $rArguments : self::appendHeaderArgument($rArguments, 'X-XC_VM-Prebuffer:1');
 			if ($rIsXC_VM && !empty($rStream['server_info']['on_demand']) && !empty($rSettings['request_prebuffer'])) {
 				$rArguments = self::appendHeaderArgument($rArguments, 'X-XC_VM-Prebuffer:1');
 			}
@@ -1912,6 +1947,7 @@ class StreamProcess {
 				'llod' => $rLLOD, 'loopback' => $rLoopback,
 				'segmentStart' => 0, 'delayActive' => false,
 				'ffmpegCpu' => $rFFMPEGCpu, 'ffmpegGpu' => $rFFMPEGGpu,
+				'sourceServerId' => $rTargetServerID, 'portable' => $rPortableMode,
 				// Portable: the command carries the {ffmpeg_cpu} token, but -nofix_dts
 				// is a property of the ffmpeg version/build (cluster-wide), so decide
 				// it from MAIN's real binary of that version — the same build the
@@ -1921,10 +1957,11 @@ class StreamProcess {
 				'ingestSock' => $rIngestSock, 'supervised' => true,
 			]);
 
-			$rEntry = ['label' => $rLabels[$i], 'cmd' => $rFFMPEG];
+			$rEntry = ['label' => SourceProtection::diagnostic((string) $rLabels[$i], $rTargetServerID), 'cmd' => $rFFMPEG];
 			if ($rNativeStream && self::isNativeSource($rStreamSource)) {
 				$rNative = [
 					'streamID' => $rStreamID, 'source' => $rStreamSource, 'arguments' => array_column($rArguments, null, 'argument_key'),
+					'sourceServerId' => $rTargetServerID,
 					'segmentSettings' => $rSegmentSettings, 'ingestSock' => $rIngestSock,
 					'settings' => $rSettings, 'binary' => $rPortableMode ? '{binary}' : FanoutClient::binaryPath(),
 				];
@@ -1942,7 +1979,14 @@ class StreamProcess {
 			}
 			if ($rPriority) {
 				$rProbeOptions = implode(' ', StreamUtils::getArguments($rProbeArguments, $rProtocol, 'fetch'));
-				$rEntry['probe_cmd'] = 'timeout ' . intval($rTimeout) . ' ' . $rFFProbeBin . ' ' . $rProbeOptions . ' -probesize ' . intval($rProbesize) . ' -analyzeduration ' . intval($rAnalyseDuration) . ' -i ' . escapeshellarg($rStreamSource) . ' -v quiet -print_format json -show_streams -show_format';
+				$rProbeInput = SourceProtection::input((string) $rStreamSource, $rProbeArguments, $rTargetServerID);
+				if ($rProbeInput['protected']) {
+					if (!$rPortableMode) {
+						SourceProtection::requireBinary((string) $rFFProbeBin);
+					}
+					$rProbeOptions = implode(' ', StreamUtils::getArguments($rProbeInput['arguments'], $rProtocol, 'fetch'));
+				}
+				$rEntry['probe_cmd'] = 'timeout ' . intval($rTimeout) . ' ' . $rFFProbeBin . ' ' . $rProbeOptions . ' -probesize ' . intval($rProbesize) . ' -analyzeduration ' . intval($rAnalyseDuration) . ' -i ' . escapeshellarg($rProbeInput['url']) . ' -v quiet -print_format json -show_streams -show_format';
 			}
 			$rSpecSources[] = $rEntry;
 		}
@@ -2402,6 +2446,9 @@ class StreamProcess {
 	}
 
 	public static function createChannelItem($rStreamID, $rSource, bool $rCopy = false, ?array $rNormalize = null) {
+		if (SourceProtection::enabled()) {
+			throw new \RuntimeException('HORUS_SOURCE_MODE_UNSUPPORTED');
+		}
 		global $rSettings, $rServers, $rFFMPEG_CPU, $rFFMPEG_GPU;
 		$db = self::db();
 		$rStream = [];
@@ -2623,6 +2670,7 @@ class StreamProcess {
 		$rLoopback = false;
 		$rStreamRow = StreamSource::streamRow(intval($rStreamID), false, $db);
 		if ($rStreamRow !== null) {
+			SourceProtection::assertStreamSupported($rStreamRow);
 			$rStream['stream_info'] = $rStreamRow;
 			$rServerRow = StreamSource::serverRow(intval($rStreamID), null, $db);
 			if ($rServerRow !== null) {
@@ -2673,6 +2721,13 @@ class StreamProcess {
 						$rStream['stream_info']['transcode_attributes'] = [];
 					}
 
+					$rProtectedMovie = SourceProtection::input((string) $rMoviePath, $rStream['stream_arguments']);
+					if ($rProtectedMovie['protected']) {
+						SourceProtection::requireBinary((string) $rFFMPEG_CPU);
+						SourceProtection::requireBinary((string) $rFFMPEG_GPU);
+						$rMoviePath = $rProtectedMovie['url'];
+						$rFetchOptions = implode(' ', StreamUtils::getArguments($rProtectedMovie['arguments'], $rProtocol, 'fetch'));
+					}
 					$rLogoOptions = self::buildLogoFilterOptions($rStream['stream_info']['transcode_attributes'], $rLoopback);
 					$rGPUOptions = (isset($rStream['stream_info']['transcode_attributes']['gpu']) ? $rStream['stream_info']['transcode_attributes']['gpu']['cmd'] : '');
 					$rInputCodec = self::resolveGpuInputCodec($rGPUOptions, $rMoviePath);
@@ -2812,6 +2867,7 @@ class StreamProcess {
 		$rStreamRow = StreamSource::streamRow(intval($rStreamID), true, $db);
 
 		if ($rStreamRow !== null) {
+			SourceProtection::assertStreamSupported($rStreamRow);
 			$rStream['stream_info'] = $rStreamRow;
 			$rServerRow = StreamSource::serverRow(intval($rStreamID), null, $db);
 
@@ -2926,7 +2982,7 @@ class StreamProcess {
 						break;
 					}
 					$rStreamSource = StreamUtils::parseStreamURL($rSource, (string) ($rArgsByKey['proxy']['value'] ?? ''), (int) ($rArgsByKey['max_height']['value'] ?? 0));
-					echo 'Checking source: ' . $rSource . "\n";
+					echo 'Checking source: ' . SourceProtection::diagnostic((string) $rSource) . "\n";
 					$rURLInfo = parse_url($rStreamSource);
 					$rIsXC_VM = ($rLoopback ? true : StreamUtils::detectXC_VM($rStreamSource));
 
@@ -2940,11 +2996,18 @@ class StreamProcess {
 						$rStream['stream_arguments'] = self::appendHeaderArgument($rStream['stream_arguments'], 'X-XC_VM-Prebuffer:1');
 					}
 
-					$rProbeArguments = self::appendHeaderArgument($rProbeArguments, 'X-XC_VM-Prebuffer:1');
+					if (!SourceProtection::isProtected((string) $rStreamSource)) {
+						$rProbeArguments = self::appendHeaderArgument($rProbeArguments, 'X-XC_VM-Prebuffer:1');
+					}
 
 					$rProtocol = strtolower(substr($rStreamSource, 0, strpos($rStreamSource, '://')));
 					$rProbeOptions = implode(' ', StreamUtils::getArguments($rProbeArguments, $rProtocol, 'fetch'));
 					$rFetchOptions = implode(' ', StreamUtils::getArguments($rStream['stream_arguments'], $rProtocol, 'fetch'));
+					$rProtectedProbe = SourceProtection::input((string) $rStreamSource, $rProbeArguments);
+					if ($rProtectedProbe['protected']) {
+						SourceProtection::requireBinary((string) $rFFPROBE);
+						$rProbeOptions = implode(' ', StreamUtils::getArguments($rProtectedProbe['arguments'], $rProtocol, 'fetch'));
+					}
 
 					$rSkipFFProbe = self::hasSkipFFProbe($rStream['stream_arguments']);
 
@@ -2964,6 +3027,9 @@ class StreamProcess {
 						// above (both md5($rSource)); reading md5($rStreamSource) here
 						// fetched a different file, so the cache always missed.
 						$rFFProbeOutput = igbinary_unserialize(file_get_contents(CACHE_TMP_PATH . md5($rSource)));
+						if ($rProtectedProbe['protected']) {
+							$rFFProbeOutput = SourceProtection::probeResult($rFFProbeOutput);
+						}
 
 						if ($rFFProbeOutput && (isset($rFFProbeOutput['streams']) || isset($rFFProbeOutput['codecs']))) {
 							echo 'Got stream information via cache' . "\n";
@@ -2976,7 +3042,7 @@ class StreamProcess {
 					}
 
 					if (!$rStream['server_info']['on_demand'] || !$rLLOD) {
-						if ($rIsXC_VM && $rSettings['api_probe']) {
+						if ($rIsXC_VM && $rSettings['api_probe'] && !$rProtectedProbe['protected']) {
 							$rProbeURL = $rURLInfo['scheme'] . '://' . $rURLInfo['host'] . (isset($rURLInfo['port']) ? ':' . $rURLInfo['port'] : '') . '/probe/' . base64_encode($rURLInfo['path'] ?? '');
 							// A loopback parent is this node: asking itself for codecs it is
 							// this very moment working out answers nothing, and /probe/ is
@@ -2991,8 +3057,11 @@ class StreamProcess {
 						}
 
 						// One pass, as in buildLive(): a value is not read for tokens itself.
-						$rProbeCmd = strtr($rFFProbee, ['{FETCH_OPTIONS}' => $rProbeOptions, '{CONCAT}' => ($rStream['stream_info']['type_key'] == 'created_live' && !$rStream['server_info']['parent_id'] ? '-safe 0 -f concat' : ''), '{STREAM_SOURCE}' => escapeshellarg($rStreamSource)]);
+						$rProbeCmd = strtr($rFFProbee, ['{FETCH_OPTIONS}' => $rProbeOptions, '{CONCAT}' => ($rStream['stream_info']['type_key'] == 'created_live' && !$rStream['server_info']['parent_id'] ? '-safe 0 -f concat' : ''), '{STREAM_SOURCE}' => escapeshellarg($rProtectedProbe['url'])]);
 						$rFFProbeOutput = json_decode(shell_exec($rProbeCmd), true);
+						if ($rProtectedProbe['protected']) {
+							$rFFProbeOutput = SourceProtection::probeResult($rFFProbeOutput);
+						}
 
 						if ($rFFProbeOutput && isset($rFFProbeOutput['streams'])) {
 							echo 'Got stream information via ffprobe' . "\n";
@@ -3098,7 +3167,8 @@ class StreamProcess {
 				// (a cold on-demand, fMP4 or encrypted source) with no HLS, so the stream
 				// never opened; `auto` therefore stays on ffmpeg off-fanout, as in 2.6.6.
 				$rBackend = (string) ($rSettings['fanout_source_backend'] ?? 'auto');
-				if ($rDriver === null && !$rDelayActive && $rBackend === 'native' && FanoutClient::supportsRemux() && self::remuxRefusal($rStream['stream_info'], $rArgsByKey) === null && self::isNativeSource($rStreamSource)) {
+				$rNativeProtected = SourceProtection::enabled() || SourceProtection::isProtected((string) $rStreamSource);
+				if ($rDriver === null && !$rDelayActive && $rBackend === 'native' && FanoutClient::supportsRemux() && (!$rNativeProtected || FanoutClient::supportsLive('remux_horus_source')) && self::remuxRefusal($rStream['stream_info'], $rArgsByKey) === null && self::isNativeSource($rStreamSource)) {
 					$rFFMPEG = self::buildNativeLive([
 						'streamID' => $rStreamID, 'source' => $rStreamSource,
 						'arguments' => $rArgsByKey, 'segmentSettings' => $rSegmentSettings,

@@ -57,6 +57,10 @@ const attribution = "XC_VM_Fanout — Copyright (C) 2026 Vateron Media — https
 
 func Main(ver string) {
 	version = ver
+	if len(os.Args) == 2 && os.Args[1] == "source-protocols" {
+		fmt.Println("Input:\nhorus")
+		return
+	}
 	// `xc_fanout remux …` is the native remuxer the panel runs in place of a
 	// copy-only ffmpeg (see internal/remux). It is a separate process with its
 	// own flags, dispatched before the daemon's are parsed.

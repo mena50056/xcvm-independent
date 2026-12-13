@@ -87,7 +87,9 @@ func TestCaptureLiveWritesFanoutBody(t *testing.T) {
 	recWithLoopback(t, rg)
 	var buf bytes.Buffer
 	now := time.Now().Unix()
-	st := rg.a.captureRecording(context.Background(), recording{ID: 7, StreamID: 42, Start: now, End: now + 1}, &buf)
+	// This tests admission/body delivery, not the recording deadline. A one-
+	// second rounded window could expire between policy setup and the fetch.
+	st := rg.a.captureRecording(context.Background(), recording{ID: 7, StreamID: 42, Start: now, End: now + 30}, &buf)
 	if st != http.StatusOK || buf.String() != "LIVE-TS-DATA" {
 		t.Fatalf("live capture: status=%d body=%q", st, buf.String())
 	}

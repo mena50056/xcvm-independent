@@ -28,6 +28,7 @@ import (
 
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/defaults"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/dlog"
+	"github.com/Vateron-Media/XC_VM_Fanout/internal/horussource"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/ingest"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/nativesrc"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/redact"
@@ -291,6 +292,10 @@ func (s Source) ua() string {
 // Run pulls src into publish until ctx is cancelled, reconnecting with capped
 // exponential backoff whenever the source ends or errors.
 func Run(ctx context.Context, src Source, chunkSize int, publish func([]byte)) {
+	if err := ValidateProtected(ctx, src); err != nil {
+		log.Printf("puller: id=%s %v", src.Label, err)
+		return
+	}
 	dlog.Logf("puller", "id=%s start; urls=%v proxy=%q", src.Label, redact.URLs(src.URLs), proxyForLog(src.Proxy))
 
 	// One client — and so one connection pool — for the whole puller, not one per
@@ -474,8 +479,25 @@ func isHLSRefusal(err error) bool {
 // pullOnce tries each URL once: mp2t is streamed directly, anything else goes
 // through convert(). Returns when the chosen source ends or errors.
 func pullOnce(ctx context.Context, client *http.Client, src Source, chunkSize int, publish func([]byte)) error {
+	if err := ValidateProtected(ctx, src); err != nil {
+		return err
+	}
 	var lastErr error
 	for _, raw := range src.URLs {
+		if horussource.Protected(raw) {
+			// The custom protocol owns origin resolution and its HTTP options.
+			// Neither an HTTP probe nor native conversion may inspect this handle.
+			delivered := false
+			err := pullProtected(ctx, src, raw, chunkSize, func(b []byte) {
+				delivered = true
+				publish(b)
+			})
+			if err == nil || delivered || ctx.Err() != nil {
+				return err
+			}
+			lastErr = err
+			continue
+		}
 		// A scheme an HTTP GET cannot speak must not be probed with one. Every
 		// udp://, rtp:// and file:// source used to fail here with "unsupported
 		// protocol scheme", be counted as a probe failure and be skipped, so the
@@ -732,6 +754,12 @@ func proxyForLog(raw string) string {
 // ownership of: the native reader adopts it instead of fetching the URL a second
 // time, and every path that does not use it closes it.
 func convert(ctx context.Context, src Source, raw string, resp *http.Response, chunkSize int, publish func([]byte)) error {
+	if horussource.Protected(raw) {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return pullProtected(ctx, src, raw, chunkSize, publish)
+	}
 	opt := nativesrc.Options{
 		UserAgent: src.ua(),
 		Cookie:    src.Cookie,
@@ -840,6 +868,14 @@ func ffmpegHeaderBlock(src Source) string {
 // may deliver nothing before it is treated as stalled; the caller picks it,
 // because only the caller knows whether this source arrives in bursts.
 func runFfmpeg(ctx context.Context, src Source, raw string, stall time.Duration, chunkSize int, publish func([]byte)) error {
+	protected := horussource.Protected(raw)
+	if protected {
+		checked := src
+		checked.URLs = append(append([]string(nil), src.URLs...), raw)
+		if err := ValidateProtected(ctx, checked); err != nil {
+			return err
+		}
+	}
 	bin := src.FfmpegBin
 	if bin == "" {
 		bin = "ffmpeg"
@@ -857,6 +893,12 @@ func runFfmpeg(ctx context.Context, src Source, raw string, stall time.Duration,
 		// AVFormatContext options, so they are valid for every input. Input
 		// options — must precede -i.
 		"-probesize", defaults.PullFfmpegProbeSize, "-analyzeduration", defaults.PullFfmpegAnalyzeDuration,
+	}
+	if protected {
+		// The engine has its own protected-source error handling. Keep a second
+		// boundary here: nested demuxer errors must never enter daemon logs, even
+		// if a subsequently installed engine regresses its redaction.
+		args = append(args, "-loglevel", "quiet")
 	}
 	// Everything below is declared by the http/https PROTOCOL, not by ffmpeg
 	// itself, and ffmpeg treats an input option no protocol consumed as fatal:
@@ -956,6 +998,9 @@ func runFfmpeg(ctx context.Context, src Source, raw string, stall time.Duration,
 	cmd.WaitDelay = ffmpegWaitDelay
 	stderr := &tailBuffer{max: 4096}
 	cmd.Stderr = stderr
+	if protected {
+		cmd.Stderr = io.Discard
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

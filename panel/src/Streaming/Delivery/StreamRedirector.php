@@ -5,6 +5,7 @@ namespace XcVm\Streaming\Delivery;
 use XcVm\Domain\Bouquet\BouquetService;
 use XcVm\Domain\Server\ProxyRoute;
 use XcVm\Domain\Stream\ConnectionTracker;
+use XcVm\Streaming\Codec\SourceProtection;
 
 /**
  * StreamRedirector — stream redirector
@@ -37,6 +38,12 @@ class StreamRedirector {
 			$rStream = self::getStreamData($rStreamID);
 		}
 		if (!$rStream) {
+			return false;
+		}
+		// Direct redirects/proxies bypass the protected FFmpeg input engine.
+		// Activation preflight rejects them; stale cached rows fail closed too.
+		if (SourceProtection::enabled() && (!empty($rStream['info']['direct_source']) || !empty($rStream['info']['direct_proxy']))) {
+			error_log('SOURCE_PROTECTION_REQUIRES_RELAY');
 			return false;
 		}
 

@@ -49,6 +49,9 @@ var secretParams = map[string]bool{
 // masked: it is still worth logging (it is usually a typo the operator has to
 // see), and the one thing that must not survive is the password.
 func URL(raw string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "horus:") {
+		return "horus://[protected]"
+	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return maskUserinfo(raw)

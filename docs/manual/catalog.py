@@ -5,7 +5,7 @@ import hashlib,json,pathlib,re,subprocess
 SCOPES=('admin','reseller','player','player_v2')
 ROUTE=re.compile(r"\$router->(get|post|any|api)\(\s*['\"]([^'\"]+)['\"]\s*,\s*\[\s*([\\\w]+)::class\s*,\s*['\"]([^'\"]+)['\"]",re.M)
 ROOTS=('panel/src/','runtime/','hosted-ui/','deployment/','native/')
-EXTENSIONS={'.php','.py','.go','.js','.mjs','.cjs','.ts','.tsx','.jsx','.vue','.svelte','.css','.html','.json','.ini','.sql','.sh','.service','.timer','.svg','.conf','.toml','.yaml','.yml','.mod','.sum'}
+EXTENSIONS={'.php','.py','.go','.c','.h','.patch','.mk','.js','.mjs','.cjs','.ts','.tsx','.jsx','.vue','.svelte','.css','.html','.json','.ini','.sql','.sh','.service','.timer','.svg','.conf','.toml','.yaml','.yml','.mod','.sum'}
 EXCLUDED_PARTS={'vendor','node_modules','__pycache__','libs','fonts','dist','third_party'}
 
 def git_root(root:pathlib.Path)->pathlib.Path:

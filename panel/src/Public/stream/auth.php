@@ -17,6 +17,7 @@ use XcVm\Infrastructure\Signal\SignalQueue;
 use XcVm\Streaming\Auth\StreamAuthMiddleware;
 use XcVm\Streaming\Delivery\OffAirHandler;
 use XcVm\Streaming\Delivery\StreamRedirector;
+use XcVm\Streaming\Codec\SourceProtection;
 
 /**
  * Stream authentication and session handler
@@ -171,6 +172,9 @@ if ($rExtension) {
 	if (($rSettings['enable_cache'] && !$rSettings['show_not_on_air_video'] && file_exists(CACHE_TMP_PATH . 'servers'))) {
 		$rServers = igbinary_unserialize(file_get_contents(CACHE_TMP_PATH . 'servers'));
 		$rStream = (igbinary_unserialize(file_get_contents(STREAMS_TMP_PATH . 'stream_' . $rStreamID)) ?: null);
+		if (SourceProtection::enabled() && (!empty($rStream['info']['direct_source']) || !empty($rStream['info']['direct_proxy']))) {
+			generateError('SOURCE_PROTECTION_REQUIRES_RELAY');
+		}
 		$rAvailableServers = [];
 
 		// Catch-up is served from the archive server, whether or not the channel

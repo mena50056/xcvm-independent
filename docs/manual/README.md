@@ -20,6 +20,13 @@ the normal result and relevant failure conditions. Field and action descriptions
 must come from the current controller, template and handler, not from the route
 name alone. Related links must point to existing page IDs.
 
+The operational [source-protection guide](../source-protection-ar.md) supplements
+the existing stream, movie, server and settings topics. Keep it and the protected
+source journey current when the protocol, key lifecycle, activation audit,
+supported modes, diagnostic policy or rollout behavior changes. It does not
+represent an additional web route or a new settings checkbox. Portable exports
+include this guide beside the searchable reader and combined PDF.
+
 ## Update after application changes
 
 Read the source diff first. Update affected JSON entries, the cross-page journeys

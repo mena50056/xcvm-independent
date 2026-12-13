@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"time"
@@ -25,6 +26,9 @@ import (
 // true precisely because those upstreams commonly present self-signed or
 // mismatched certificates.
 type Options struct {
+	// Protected suppresses source-bearing debug diagnostics for a descriptor
+	// decrypted only inside a private native fetch. Its caller masks errors.
+	Protected bool
 	UserAgent string // sent unless the caller set one in Header
 	Cookie    string // value of the Cookie header, if any
 	Proxy     string // "host:port" HTTP proxy, optional
@@ -42,7 +46,8 @@ type Options struct {
 	// on a separate CDN name; sending the origin's vhost to that CDN is the 404
 	// the line exists to avoid. Empty means "unknown", where the line still
 	// applies: it is the most specific thing anyone said about the source.
-	hostScope string
+	hostScope        string
+	protectedCookies http.CookieJar
 }
 
 // scopedTo pins the configured Host override to the host of the URL the source
@@ -53,6 +58,83 @@ func (o Options) scopedTo(u *url.URL) Options {
 		o.hostScope = u.Host
 	}
 	return o
+}
+
+// ForOrigin pins private fetch credentials before AdoptHTTP; a redirect target
+// must not become the owner of the provider's configured credentials.
+func (o Options) ForOrigin(raw string) Options {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return o
+	}
+	return o.scopedTo(u)
+}
+
+// ForProtectedSource keeps the FFmpeg Set-Cookie-style descriptor's domain,
+// path and secure attributes, while projecting only actual cookie pairs onto
+// HTTP requests. The jar is private fetch state, never public configuration.
+func (o Options) ForProtectedSource(raw, formatted string) Options {
+	o.Protected = true
+	o = o.ForOrigin(raw)
+	u, err := url.Parse(raw)
+	if err != nil {
+		return o
+	}
+	jar, _ := cookiejar.New(nil)
+	for _, line := range strings.Split(strings.ReplaceAll(formatted, "\r\n", "\n"), "\n") {
+		var pairs, attributes []string
+		for _, piece := range strings.Split(line, ";") {
+			piece = strings.TrimSpace(piece)
+			if piece == "" {
+				continue
+			}
+			name, _, _ := strings.Cut(piece, "=")
+			switch strings.ToLower(name) {
+			case "path", "domain", "expires", "max-age", "secure", "httponly", "samesite":
+				attributes = append(attributes, piece)
+			default:
+				pairs = append(pairs, piece)
+			}
+		}
+		for _, pair := range pairs {
+			response := http.Response{Header: http.Header{"Set-Cookie": []string{pair + ";" + strings.Join(attributes, ";")}}}
+			jar.SetCookies(u, response.Cookies())
+		}
+	}
+	o.protectedCookies = jar
+	o.Cookie = ""
+	return o
+}
+
+// ApplyRequest is for a private opener that transfers its response to AdoptHTTP.
+func (o Options) ApplyRequest(req *http.Request) { o.apply(req) }
+
+// ProtectClient extends the HLS credential boundary to redirects. Legacy
+// transports keep their existing behaviour unless protection is opted in.
+func (o Options) ProtectClient(client *http.Client) {
+	if !o.Protected {
+		return
+	}
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("protected source redirect limit exceeded")
+		}
+		if !o.hostInScope(req) {
+			for name := range req.Header {
+				switch http.CanonicalHeaderKey(name) {
+				case "User-Agent", "Range", "If-Range", "Accept", "Accept-Encoding":
+					continue
+				}
+				req.Header.Del(name)
+			}
+			req.Host = ""
+			req.URL.User = nil
+		} else if o.protectedCookies != nil {
+			req.Header.Del("Cookie")
+			o.apply(req)
+		}
+		return nil
+	}
 }
 
 // hostInScope reports whether req is going to the host the source was opened at,
@@ -202,7 +284,11 @@ func (o Options) apply(req *http.Request) {
 	if !o.hostInScope(req) {
 		return
 	}
-	if o.Cookie != "" && req.Header.Get("Cookie") == "" {
+	if o.Protected && o.protectedCookies != nil && req.Header.Get("Cookie") == "" {
+		for _, cookie := range o.protectedCookies.Cookies(req.URL) {
+			req.AddCookie(cookie)
+		}
+	} else if o.Cookie != "" && req.Header.Get("Cookie") == "" {
 		req.Header.Set("Cookie", o.Cookie)
 	}
 	// Configured headers are set last and unconditionally: they are the most

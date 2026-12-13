@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Vateron-Media/XC_VM_Fanout/internal/horussource"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/nativesrc"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/remux"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/supervisor"
@@ -92,6 +93,21 @@ func runRemux(args []string) int {
 		fs.Usage()
 		return 2
 	}
+	protected := horussource.Protected(*in)
+	protectedCookie := ""
+	if protected {
+		if *ua != "" || *cookies != "" || *proxy != "" || *headers != "" {
+			fmt.Fprintln(os.Stderr, "remux: fetch credentials must stay inside the protected descriptor")
+			return 2
+		}
+		desc, err := horussource.Decode(*in)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "remux: protected source authentication failed")
+			return 2
+		}
+		protectedCookie = desc.Cookie
+		*in, *ua, *cookies, *proxy, *headers = desc.URL, desc.UserAgent, horussource.CookieHeader(desc.Cookie), desc.Proxy, desc.Headers
+	}
 	playlist := fs.Arg(0)
 	pattern := *segName
 	if pattern == "" {
@@ -125,13 +141,21 @@ func runRemux(args []string) int {
 	if *loglevel == "quiet" {
 		logger.SetOutput(io.Discard)
 	}
+	if protected {
+		notef, infof, warnf = quiet, quiet, quiet
+	}
+	sourceProxy := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(*proxy, "http://"), "https://"), "/")
+	if protected {
+		sourceProxy = *proxy
+	}
 
 	cfg := remux.Config{
 		Input: *in,
 		Source: nativesrc.Options{
+			Protected: protected,
 			UserAgent: *ua,
 			Cookie:    *cookies,
-			Proxy:     strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(*proxy, "http://"), "https://"), "/"),
+			Proxy:     sourceProxy,
 			Insecure:  *insecure,
 			Headers:   splitHeaders(*headers),
 		},
@@ -150,6 +174,9 @@ func runRemux(args []string) int {
 		Logf:         infof,
 		Notef:        notef,
 	}
+	if protected {
+		cfg.Source = cfg.Source.ForProtectedSource(*in, protectedCookie)
+	}
 
 	// The supervisor ends this process with SIGKILL to its group, but an
 	// operator running it by hand stops it with ^C.
@@ -159,6 +186,19 @@ func runRemux(args []string) int {
 	notef("xc_fanout %s native remuxer, pid %d", buildVersion(), os.Getpid())
 	infof("starting: %s -> %s", remux.Redact(*in), playlist)
 	err := remux.Run(ctx, cfg)
+	if protected {
+		switch {
+		case err == nil:
+			fmt.Fprintln(os.Stderr, "remux: protected source stopped")
+			return 0
+		case errors.Is(err, remux.ErrUnsupported):
+			fmt.Fprintln(os.Stderr, "remux: protected source unsupported")
+			return supervisor.ExitUnsupported
+		default:
+			fmt.Fprintln(os.Stderr, "remux: protected source failed")
+			return 1
+		}
+	}
 	switch {
 	case err == nil:
 		notef("stopped")

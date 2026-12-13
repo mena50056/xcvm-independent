@@ -23,8 +23,12 @@ class FFmpegCommand {
 	public static function extractSubtitle($rStreamID, $rSourceURL, $rIndex) {
 		global $rSettings, $rFFMPEG_CPU;
 		$rTimeout = 10;
+		$rInput = SourceProtection::input((string) $rSourceURL, []);
+		if ($rInput['protected']) {
+			SourceProtection::requireBinary((string) $rFFMPEG_CPU);
+		}
 		// The movie's path ends in its stored container: one argument, no shell.
-		ProcessRunner::run(['timeout', (string) $rTimeout, (string) $rFFMPEG_CPU, '-y', '-nostdin', '-hide_banner', '-loglevel', $rSettings['ffmpeg_warnings'] ? 'warning' : 'error', '-err_detect', 'ignore_err', '-i', (string) $rSourceURL, '-map', '0:s:' . intval($rIndex), VOD_PATH . intval($rStreamID) . '_' . intval($rIndex) . '.srt']);
+		ProcessRunner::run(['timeout', (string) $rTimeout, (string) $rFFMPEG_CPU, '-y', '-nostdin', '-hide_banner', '-loglevel', $rSettings['ffmpeg_warnings'] ? 'warning' : 'error', '-err_detect', 'ignore_err', '-i', $rInput['url'], '-map', '0:s:' . intval($rIndex), VOD_PATH . intval($rStreamID) . '_' . intval($rIndex) . '.srt']);
 		if (file_exists(VOD_PATH . intval($rStreamID) . '_' . intval($rIndex) . '.srt')) {
 			if (filesize(VOD_PATH . intval($rStreamID) . '_' . intval($rIndex) . '.srt') != 0) {
 				return true;

@@ -35,10 +35,12 @@ import (
 // the puller goroutine. Per-source rather than package-level, so a stream's proxy
 // and TLS-verification setting reach the segment fetches too.
 func newPullClient(opt Options) *http.Client {
-	return &http.Client{
+	client := &http.Client{
 		Timeout:   pullRequestTimeout,
 		Transport: opt.transport(8 * time.Second),
 	}
+	opt.ProtectClient(client)
+	return client
 }
 
 // maxHLSSegmentBytes caps a single segment body so a never-ending
@@ -183,7 +185,9 @@ func startHLSPull(ctx context.Context, base *url.URL, opt Options, client *http.
 		}
 	}
 	if err := servable(pl); err != nil {
-		dlog.Logf("hls", "refusing %s to ffmpeg: %v", redactURL(base), err)
+		if !opt.Protected {
+			dlog.Logf("hls", "refusing %s to ffmpeg: %v", redactURL(base), err)
+		}
 		return refuse(err)
 	}
 	var initSeg *fmp4.Init
@@ -201,9 +205,13 @@ func startHLSPull(ctx context.Context, base *url.URL, opt Options, client *http.
 			return refuse(fmt.Errorf("%w: init segment: %v", ErrHLSIsFMP4, perr))
 		}
 		initSeg = parsed
-		dlog.Logf("hls", "fmp4 source: init parsed, %s", describeInit(parsed))
+		if !opt.Protected {
+			dlog.Logf("hls", "fmp4 source: init parsed, %s", describeInit(parsed))
+		}
 	}
-	dlog.Logf("hls", "native hls pull of %s: %s, %d segments in window", redactURL(base), describePlaylist(pl, initSeg), len(pl.Segments))
+	if !opt.Protected {
+		dlog.Logf("hls", "native hls pull of %s: %s, %d segments in window", redactURL(base), describePlaylist(pl, initSeg), len(pl.Segments))
+	}
 	pr, pw := io.Pipe()
 	// The puller dies with its READER, not with the stream. It used to run on the
 	// caller's ctx — the stream's whole lifetime — while Close() only shut the
@@ -274,7 +282,9 @@ func openSplit(ctx context.Context, opt Options, client *http.Client, variant *h
 	if err != nil {
 		return fail(fmt.Errorf("%w: %v", ErrFormat, err))
 	}
-	dlog.Logf("hls", "joining %s with %d separate audio rendition(s) of group %q", redactURL(variant.URI), len(audio), variant.Audio)
+	if !opt.Protected {
+		dlog.Logf("hls", "joining %s with %d separate audio rendition(s) of group %q", redactURL(variant.URI), len(audio), variant.Audio)
+	}
 	return m, nil
 }
 
@@ -593,8 +603,10 @@ func (p *hlsPuller) run(initial *hlsPlaylist) {
 				// take the evidence away from the failure threshold and leave
 				// the pull silently polling a window it will never take from.
 				if p.stalledOn(pl, i) >= maxSegmentStalls && p.unseenAfter(pl, i) {
-					dlog.Logf("hls", "segment %s failed %d polls running, skipping it: %v",
-						redactURL(seg.URI), p.stallTries, err)
+					if !p.opt.Protected {
+						dlog.Logf("hls", "segment %s failed %d polls running, skipping it: %v",
+							redactURL(seg.URI), p.stallTries, err)
+					}
 					p.markStreamed(pl, i)
 					p.clearStall()
 					continue
@@ -1173,7 +1185,9 @@ func (p *hlsPuller) keyFor(k *hlsKey) ([]byte, error) {
 	p.keysMu.Lock()
 	p.keys[id] = body
 	p.keysMu.Unlock()
-	dlog.Logf("hls", "aes-128 key fetched from %s", redactURL(k.URI))
+	if !p.opt.Protected {
+		dlog.Logf("hls", "aes-128 key fetched from %s", redactURL(k.URI))
+	}
 	return body, nil
 }
 

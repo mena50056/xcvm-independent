@@ -9,6 +9,7 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -55,7 +56,11 @@ func shellLauncher(ctx context.Context, cmdline, stderrPath string) (Process, er
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	var errFile *os.File
-	if stderrPath != "" {
+	if strings.Contains(strings.ToLower(cmdline), "horus:") {
+		// Do not persist output from a nested source demuxer. The supervisor's
+		// exit/health events remain available, without provider credentials.
+		cmd.Stderr = io.Discard
+	} else if stderrPath != "" {
 		f, err := os.OpenFile(stderrPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err == nil {
 			errFile, cmd.Stderr = f, f

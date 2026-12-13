@@ -3,6 +3,7 @@
 namespace XcVm\Domain\Stream;
 
 use XcVm\Core\Cache\FileCache;
+use XcVm\Streaming\Codec\SourceProtection;
 
 /**
  * Stream Cache Builder
@@ -86,7 +87,7 @@ final class StreamCacheBuilder {
 	 * @return array{info: array<string, mixed>, bouquets: list<int>, servers: array<int, array<string, mixed>>}
 	 */
 	public static function entry(array $rStreamRow, array $rBouquets, array $rServers): array {
-		if (!$rStreamRow['direct_source']) {
+		if (!$rStreamRow['direct_source'] || SourceProtection::enabled()) {
 			unset($rStreamRow['stream_source']);
 		}
 		return ['info' => $rStreamRow, 'bouquets' => $rBouquets, 'servers' => $rServers];

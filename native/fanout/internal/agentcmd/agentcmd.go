@@ -195,6 +195,13 @@ func Main(version string) {
 	fs.Parse(args)
 
 	switch cmd {
+	case "source-status":
+		report, err := clusteragent.SourceProtectionStatus(filepath.Join(filepath.Dir(*statePath), "replica"))
+		if err != nil {
+			log.Fatalf("xc_agent source-status: %v", err)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(report)
+		return
 	case "version":
 		// The first line is the version (what an install checks); the
 		// second names what run.sh may ask of this agent.
@@ -290,7 +297,7 @@ func Main(version string) {
 			log.Fatalf("xc_agent: unknown role %q (lb, main)", *role)
 		}
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (run, health, keygen, probe, install, enrol, lease, version)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (run, health, keygen, probe, install, enrol, lease, source-status, version)\n", cmd)
 		os.Exit(2)
 	}
 

@@ -623,6 +623,9 @@ func (a *Agent) checkStream(e streamEntry) (checkedStream, error) {
 	if err != nil || doc.Etag != e.Etag {
 		return checkedStream{}, bad
 	}
+	if validateProtectedRecord(doc.Data) != nil {
+		return checkedStream{}, bad
+	}
 	if tok, ok := a.Client.Current(); ok && doc.Gen != nil && *doc.Gen != tok.Gen {
 		return checkedStream{}, bad
 	}

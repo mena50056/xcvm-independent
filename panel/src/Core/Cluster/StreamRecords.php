@@ -3,6 +3,7 @@
 namespace XcVm\Core\Cluster;
 
 use XcVm\Infrastructure\Database\DatabaseAware;
+use XcVm\Streaming\Codec\SourceProtection;
 
 /**
  * What a server's R2 `stream` records hold, read from MAIN's database (plan,
@@ -129,7 +130,7 @@ final class StreamRecords {
 		foreach ($rStreams as $rRow) {
 			$rID = (int) $rRow['id'];
 			$rStream = ReplicaSections::typed($rRow, ReplicaSections::STREAM_FIELDS);
-			$rOut[$rID] = ReplicaSections::canonical([
+			$rOut[$rID] = ReplicaSections::canonical(SourceProtection::record([
 				'stream' => $rStream,
 				'type' => $rTypes[(int) $rStream['type']] ?? null,
 				'profile' => $rProfiles[(int) $rStream['transcode_profile_id']] ?? null,
@@ -145,7 +146,7 @@ final class StreamRecords {
 				// Phase 4a: how a serve-only LB should run this stream, decided here so
 				// the LB's Go agent applies it without PHP and derives nothing (D3).
 				'runtime' => StreamRuntimeDirective::build($rStream, array_column($rOptions[$rID] ?? [], null, 'argument_key')),
-			]);
+			], $rServerID));
 		}
 		return $rOut;
 	}

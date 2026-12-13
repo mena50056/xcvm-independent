@@ -1991,6 +1991,10 @@ func (m *Manager) serveControl(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad config", http.StatusBadRequest)
 			return
 		}
+		if err := puller.ValidateProtected(r.Context(), puller.Source{URLs: c.URLs, UserAgent: c.UA, Proxy: c.Proxy, Cookie: c.Cookie, Headers: c.Headers, FfmpegBin: c.Ffmpeg}); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		if !m.Register(id, puller.Source{
 			URLs:      c.URLs,
 			UserAgent: c.UA,

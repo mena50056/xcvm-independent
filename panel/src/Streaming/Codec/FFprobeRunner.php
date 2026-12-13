@@ -21,13 +21,24 @@ class FFprobeRunner {
 		if (!is_array($rFetchArguments)) {
 			$rFetchArguments = !empty($rFetchArguments) ? [$rFetchArguments] : [];
 		}
-		$rCommand = $rPrepend . 'timeout ' . $rTimeout . ' ' . $rFFPROBE . ' -probesize ' . $rProbesize . ' -analyzeduration ' . $rAnalyseDuration . ' ' . implode(' ', $rFetchArguments) . ' -i ' . escapeshellarg((string) $rSourceURL) . ' -v quiet -print_format json -show_streams -show_format';
+		$rProtectedInput = SourceProtection::formattedInput((string) $rSourceURL, $rFetchArguments);
+		if ($rProtectedInput['protected']) {
+			if ($rPrepend !== '') {
+				throw new \RuntimeException('HORUS_SOURCE_PROBE_PREFIX');
+			}
+			SourceProtection::requireBinary((string) $rFFPROBE);
+		}
+		$rCommand = $rPrepend . 'timeout ' . $rTimeout . ' ' . $rFFPROBE . ' -probesize ' . $rProbesize . ' -analyzeduration ' . $rAnalyseDuration . ' ' . $rProtectedInput['options'] . ' -i ' . escapeshellarg($rProtectedInput['url']) . ' -v quiet -print_format json -show_streams -show_format';
 		exec($rCommand, $rReturn);
 		$result = implode("\n", $rReturn);
-		if ($rParse) {
-			return self::parseFFProbe(json_decode($result, true));
+		$rDecoded = json_decode($result, true);
+		if ($rProtectedInput['protected']) {
+			$rDecoded = SourceProtection::probeResult($rDecoded);
 		}
-		return json_decode($result, true);
+		if ($rParse) {
+			return self::parseFFProbe($rDecoded);
+		}
+		return $rDecoded;
 	}
 
 	public static function parseFFProbe($rCodecs) {

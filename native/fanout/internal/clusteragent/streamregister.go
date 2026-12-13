@@ -20,6 +20,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Vateron-Media/XC_VM_Fanout/internal/horussource"
+	"github.com/Vateron-Media/XC_VM_Fanout/internal/puller"
 )
 
 // errFanoutTransient is returned when the fanout answers 503 to a register —
@@ -42,10 +45,11 @@ var errFanoutTransient = errors.New("clusteragent: fanout register: transient (c
 // FanoutClient::buildSource minus the node-local ffmpeg path, which the agent
 // fills from its own config.
 type directiveSource struct {
-	URLs   []string `json:"urls"`
-	UA     string   `json:"ua"`
-	Proxy  string   `json:"proxy"`
-	Cookie string   `json:"cookie"`
+	URLs    []string `json:"urls"`
+	UA      string   `json:"ua"`
+	Proxy   string   `json:"proxy"`
+	Cookie  string   `json:"cookie"`
+	Headers []string `json:"headers,omitempty"`
 }
 
 // runtimeDirective is the record's `runtime` object. Kind is "proxy" for a
@@ -163,6 +167,29 @@ func (a *Agent) superviseStream(ctx context.Context, id int64, spec json.RawMess
 	if a.FanoutCtl == "" {
 		return nil
 	}
+	// Check before registering ingest or launching any child. An unsupported
+	// protected engine must not downgrade to a stock binary or plain input.
+	checked, err := resolveSpec(spec, a.node, "/protected-ingest-validation")
+	if err != nil {
+		return err
+	}
+	var wire struct {
+		Sources []struct {
+			Cmd      string `json:"cmd"`
+			Fallback string `json:"fallback_cmd"`
+			Probe    string `json:"probe_cmd"`
+		} `json:"sources"`
+	}
+	if json.Unmarshal(checked, &wire) != nil {
+		return errors.New("clusteragent: invalid supervisor source spec")
+	}
+	var commands []string
+	for _, source := range wire.Sources {
+		commands = append(commands, source.Cmd, source.Fallback, source.Probe)
+	}
+	if err := horussource.ValidateCommands(ctx, commands); err != nil {
+		return err
+	}
 	// The spec's `encrypt` flag (not a token) says whether this is encrypted HLS:
 	// generate a fresh key/IV and register them with the ingest (the fanout, not
 	// ffmpeg, encrypts). The key/IV never appear in the spec itself.
@@ -258,12 +285,13 @@ func parseRuntimeDirective(recordJSON []byte) (runtimeDirective, bool) {
 // its own node ffmpeg path; Chunk 0 lets the fanout apply its configured
 // default.
 type streamRegisterBody struct {
-	URLs   []string `json:"urls"`
-	UA     string   `json:"ua"`
-	Proxy  string   `json:"proxy"`
-	Cookie string   `json:"cookie"`
-	Ffmpeg string   `json:"ffmpeg"`
-	Chunk  int      `json:"chunk"`
+	URLs    []string `json:"urls"`
+	UA      string   `json:"ua"`
+	Proxy   string   `json:"proxy"`
+	Cookie  string   `json:"cookie"`
+	Headers []string `json:"headers,omitempty"`
+	Ffmpeg  string   `json:"ffmpeg"`
+	Chunk   int      `json:"chunk"`
 }
 
 // registerBody turns a proxy directive into the fanout register body, filling
@@ -285,11 +313,12 @@ func (d runtimeDirective) registerBody(ffmpegBin string) (streamRegisterBody, bo
 		return streamRegisterBody{}, false
 	}
 	return streamRegisterBody{
-		URLs:   urls,
-		UA:     d.Source.UA,
-		Proxy:  d.Source.Proxy,
-		Cookie: d.Source.Cookie,
-		Ffmpeg: ffmpegBin,
+		URLs:    urls,
+		UA:      d.Source.UA,
+		Proxy:   d.Source.Proxy,
+		Cookie:  d.Source.Cookie,
+		Headers: d.Source.Headers,
+		Ffmpeg:  ffmpegBin,
 	}, true
 }
 
@@ -299,6 +328,14 @@ func (d runtimeDirective) registerBody(ffmpegBin string) (streamRegisterBody, bo
 func (a *Agent) registerStream(ctx context.Context, id int64, b streamRegisterBody) error {
 	if a.FanoutCtl == "" {
 		return nil
+	}
+	if err := puller.ValidateProtected(ctx, puller.Source{URLs: b.URLs, UserAgent: b.UA, Proxy: b.Proxy, Cookie: b.Cookie, Headers: b.Headers, FfmpegBin: b.Ffmpeg}); err != nil {
+		return err
+	}
+	if protected, _ := horussource.ValidateURLs(b.URLs); protected {
+		if err := horussource.RequireInputPair(ctx, b.Ffmpeg, a.node.ffprobe); err != nil {
+			return err
+		}
 	}
 	body, err := json.Marshal(b)
 	if err != nil {

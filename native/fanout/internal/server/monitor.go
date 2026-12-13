@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/dlog"
+	"github.com/Vateron-Media/XC_VM_Fanout/internal/horussource"
 	"github.com/Vateron-Media/XC_VM_Fanout/internal/supervisor"
 )
 
@@ -62,6 +63,14 @@ func (m *Manager) serveMonitor(w http.ResponseWriter, r *http.Request) {
 		var spec supervisor.Spec
 		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
 			http.Error(w, "bad spec: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		var commands []string
+		for _, source := range spec.Sources {
+			commands = append(commands, source.Cmd, source.FallbackCmd, source.ProbeCmd)
+		}
+		if err := horussource.ValidateCommands(r.Context(), commands); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		// A re-PUT restarts the encoder, so drop any sampled counters first:
@@ -213,7 +222,7 @@ func (m *Manager) serveMonitorStates(w http.ResponseWriter, _ *http.Request) {
 //
 // "remux_source_file": `xc_fanout remux -source_file` reads the source URL and
 // its fetch options from a file, so they stay out of /proc/<pid>/cmdline.
-var Features = []string{"remux", "drop_connection", "files", "file_urls", "remux_source_file"}
+var Features = []string{"remux", "drop_connection", "files", "file_urls", "remux_source_file", "remux_horus_source"}
 
 // EnableSupervision gives the manager an encoder supervisor. Streams are only
 // supervised once the panel PUTs a spec for one, so enabling this changes

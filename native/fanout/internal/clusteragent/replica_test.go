@@ -176,8 +176,13 @@ func TestReplicaStoresOnlyWhatOpensAndVerifies(t *testing.T) {
 	if d := ReplicaDeltas(a.ReplicaDir); len(d) != 0 {
 		t.Fatalf("deltas kept past a section: %v", d)
 	}
-	ReplicaFullEvery = 0 // the daily reload: since 0, with the ETag held
-	t.Cleanup(func() { ReplicaFullEvery = 24 * time.Hour })
+	// Make the daily reload genuinely due rather than relying on a zero
+	// interval and a wall clock that may step behind the preceding sync.
+	aged := LoadReplicaState(a.ReplicaDir)
+	aged.FullAt = 1
+	if err := a.saveReplicaState(a.ReplicaDir, aged); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.SyncReplica(ctx); err != nil {
 		t.Fatal(err)
 	}

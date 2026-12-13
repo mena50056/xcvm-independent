@@ -102,6 +102,9 @@ class ProxyCommand implements CommandInterface {
 	}
 
 	private function startProxy(int $rStreamID, array $rStreamInfo, array $rStreamArguments, &$rFP): void {
+		if (\XcVm\Streaming\Codec\SourceProtection::enabled()) {
+			throw new \RuntimeException('SOURCE_PROTECTION_REQUIRES_RELAY');
+		}
 		global $db;
 		if (!file_exists(CONS_TMP_PATH . $rStreamID . '/')) {
 			mkdir(CONS_TMP_PATH . $rStreamID);

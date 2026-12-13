@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="../panel/tests/bootstrap.php" cacheDirectory="../panel/tests/.cache/source-protection" failOnRisky="true" failOnWarning="true">
+  <testsuites>
+    <testsuite name="Protected source descriptors and producer commands">
+      <file>../panel/tests/Unit/SourceProtectionTest.php</file>
+    </testsuite>
+  </testsuites>
+  <php><ini name="memory_limit" value="512M"/></php>
+</phpunit>

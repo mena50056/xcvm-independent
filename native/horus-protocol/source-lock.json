@@ -1,0 +1,7 @@
+{
+  "version": "7.1.3",
+  "url": "https://ffmpeg.org/releases/ffmpeg-7.1.3.tar.xz",
+  "sha256": "f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe",
+  "build_label": "7.1-hrs",
+  "protocol_version": 1
+}

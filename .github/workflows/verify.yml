@@ -3,6 +3,51 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  source-protection:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: phpunit:10.5.63
+          extensions: openssl, mbstring, dom, xml, igbinary, pdo_mysql
+          coverage: none
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.4'
+          cache-dependency-path: native/fanout/go.sum
+      - name: Install local media test/build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev ffmpeg python3-cryptography
+          if [[ '${{ matrix.os }}' == 'ubuntu-22.04' ]]; then
+            sudo apt-get install -y --no-install-recommends mariadb-server-core-10.6 mariadb-client-10.6
+          else
+            sudo apt-get install -y --no-install-recommends mariadb-server-core mariadb-client
+          fi
+      - name: Check source-key provisioning and PHP source descriptors
+        run: |
+          python3 tests/source-protection-provision.py
+          python3 tests/horus-protocol-build.py
+          phpunit -c tests/source-protection-php.xml
+          php tests/source-protection-performance.php --count=500
+          php -l deployment/source_protection_audit.php
+          python3 tests/source-protection-audit-mysql.py
+      - name: Build the pinned protected FFmpeg and FFprobe lab profile
+        run: python3 native/horus-protocol/build.py --profile lab --work-dir "$RUNNER_TEMP/horus-engine"
+      - name: Exercise playback, nested HLS, seeking, failure privacy and overhead
+        run: python3 tests/horus-protocol-engine.py --bundle "$RUNNER_TEMP/horus-engine/bundle-lab" --work-dir "$RUNNER_TEMP/horus-engine-acceptance"
+      - name: Verify PHP to engine and native-node interoperability
+        run: python3 tests/source-protection-e2e.py --ffmpeg "$RUNNER_TEMP/horus-engine/bundle-lab/ffmpeg" --ffprobe "$RUNNER_TEMP/horus-engine/bundle-lab/ffprobe" --go "$(command -v go)"
+      - name: Verify protected native-node paths
+        run: go test -race ./internal/horussource ./internal/nativesrc ./internal/puller ./internal/clusteragent ./internal/fanoutcmd ./internal/server
+        working-directory: native/fanout
   platform-compatibility:
     strategy:
       fail-fast: false

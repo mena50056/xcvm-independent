@@ -4,6 +4,7 @@ namespace XcVm\Streaming\Fanout;
 
 use XcVm\Core\Util\AtomicFile;
 use XcVm\Streaming\Codec\FfmpegPaths;
+use XcVm\Streaming\Codec\SourceProtection;
 
 /**
  * FanoutClient — PHP-side control client for the xc_fanout daemon (ADR 0002, P2).
@@ -104,6 +105,9 @@ class FanoutClient {
 	 * @return bool True when the daemon accepted the registration (HTTP 204).
 	 */
 	public static function register(int $rStreamID, array $rSource): bool {
+		if (SourceProtection::enabled()) {
+			throw new \RuntimeException('SOURCE_PROTECTION_REQUIRES_RELAY');
+		}
 		if (empty($rSource['urls'])) {
 			return false;
 		}
