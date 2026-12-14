@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "reviewed_on": "2026-12-13",
-  "review_note": "Reviewed opt-in node-local horus source encryption, MAIN/LB key provisioning and fresh read-only assignment audit, FFmpeg/FFprobe and native HTTP/HLS consumers, opaque replicas and fail-closed fallback, source/log privacy, unchanged local-file paths, strict Direct Link/custom-mode limits, measured overhead and root/crash-dump boundaries. Updated 13 Arabic topics, setup journey, settings notes and operator guide. Native C/header/build patches are now watched; test-vector line-ending and timing-fixture fixes have no operator behavior change.",
-  "basis_revision": "b052fd11f365e23e33530cfcc6d737a70e57507b",
+  "reviewed_on": "2026-12-14",
+  "review_note": "Reviewed the legacy LB-button patch consumer dependency: package SourceProtection before StreamProcess, verify the current source hashes, and restore consumers before removing a newly added helper on rollback. Added the operator compatibility note; source encryption, native/FFmpeg behavior, defaults and existing 13-topic instructions are unchanged. Both Ubuntu source-protection CI jobs passed; installer manifest dependency/hash checks passed after the fix.",
+  "basis_revision": "c24f036b1f391f4de3bdcd0327a6e0dc46c60a12",
   "sources": {
-    "deployment/apply-lb-button.py": "58495eecc9391e3d7c63bdbe15ee7cc258f99194253886726cc57c2be8393159",
+    "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
     "deployment/bootstrap-main-ip.sh": "bb372182140d1028833e32c894cf5fe1016f372bdbe291428b102ac3b588cb0b",
     "deployment/bootstrap-updates.py": "bb411f1464cf90bcda92affa58949cc7498984df014473a7c682b8dae6fec11b",
@@ -33,7 +33,7 @@
     "deployment/horus-ui-manifest.json": "ac71a284e08051038dd97d7a7687bbbe54732b3d6a429c8b483e8f873cde5033",
     "deployment/install.py": "fa39116f6b616d62f6dd2a67a6ca4ab816f226d94c0c39b5e979088a949a5255",
     "deployment/install_proxy.py": "fed8412111b720fa606618e497ece75ad442199fef3b8c035d44311340ce2355",
-    "deployment/lb-button-manifest.json": "3704858292b751183e7a38c7b4e4474490e2befb18f1b4decac065b83906c2db",
+    "deployment/lb-button-manifest.json": "d89335d9a3ec9c4c4f928735dd12297f30fe508cde196b07bd749d50960b463c",
     "deployment/lifecycle_remote.py": "ac50b3f82074a10ad703cc6551ea50b62e6361a1ee47c4d46f7e7a3e0591be77",
     "deployment/main_ip_tls.py": "f81f881d636e75f99368e13720430a993858509d7777376923d09ff156ac5288",
     "deployment/maintenance.php": "ffcf1787be20fb6a07d0e74e08a5aba5d927c6720c4f2b86bdab390556b6b7c4",
@@ -3122,5 +3122,5 @@
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
   "journeys_sha256": "d779f745545e521e675ac1ed8dec3bb34a9782e47764555444a47d276b7e2ba7",
-  "review_id": "7511c7a8c59e531ea171e0675d1354ab24e3458e85f9342383987938925eee17"
+  "review_id": "4cd1da381ed50bfe787306411102b7a182e5708ddf8050829b0b5a83bc01673b"
 }

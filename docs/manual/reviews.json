@@ -59,6 +59,12 @@
       "review_note": "Reviewed opt-in node-local horus source encryption, MAIN/LB key provisioning and fresh read-only assignment audit, FFmpeg/FFprobe and native HTTP/HLS consumers, opaque replicas and fail-closed fallback, source/log privacy, unchanged local-file paths, strict Direct Link/custom-mode limits, measured overhead and root/crash-dump boundaries. Updated 13 Arabic topics, setup journey, settings notes and operator guide. Native C/header/build patches are now watched; test-vector line-ending and timing-fixture fixes have no operator behavior change.",
       "basis_revision": "b052fd11f365e23e33530cfcc6d737a70e57507b",
       "review_id": "7511c7a8c59e531ea171e0675d1354ab24e3458e85f9342383987938925eee17"
+    },
+    {
+      "reviewed_on": "2026-12-14",
+      "review_note": "Reviewed the legacy LB-button patch consumer dependency: package SourceProtection before StreamProcess, verify the current source hashes, and restore consumers before removing a newly added helper on rollback. Added the operator compatibility note; source encryption, native/FFmpeg behavior, defaults and existing 13-topic instructions are unchanged. Both Ubuntu source-protection CI jobs passed; installer manifest dependency/hash checks passed after the fix.",
+      "basis_revision": "c24f036b1f391f4de3bdcd0327a6e0dc46c60a12",
+      "review_id": "4cd1da381ed50bfe787306411102b7a182e5708ddf8050829b0b5a83bc01673b"
     }
   ]
 }
