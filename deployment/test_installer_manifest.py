@@ -18,6 +18,10 @@ class InstallerManifest(unittest.TestCase):
                      and any(isinstance(target, ast.Name) and target.id == 'FILES' for target in node.targets))
         manifest = json.loads((ROOT / 'deployment/lb-button-manifest.json').read_text())
         self.assertEqual(set(manifest), set(files))
+        helper = 'panel/src/Streaming/Codec/SourceProtection.php'
+        consumer = 'panel/src/Domain/Stream/StreamProcess.php'
+        self.assertIn(helper, files, 'The patched producer must ship its source-protection dependency')
+        self.assertLess(files.index(helper), files.index(consumer), 'Install dependencies before their consumers')
         for name, expected in manifest.items():
             with self.subTest(file=name):
                 self.assertEqual(hashlib.sha256((ROOT / name).read_bytes()).hexdigest(), expected,

@@ -19,7 +19,8 @@ FILES=[
     'panel/src/Cli/Commands/IndependentLbInstall.php','panel/src/Domain/Server/ServerService.php',
     'deployment/setup.sh','deployment/repository.json','deployment/bootstrap-main-ip.sh',
     'deployment/native-agent.json','runtime/LocalCore.php',
-    'panel/src/Core/Database/QueryHelper.php','panel/src/Domain/Stream/StreamProcess.php',
+    'panel/src/Core/Database/QueryHelper.php','panel/src/Streaming/Codec/SourceProtection.php',
+    'panel/src/Domain/Stream/StreamProcess.php',
     'panel/src/Domain/Cluster/ClusterRoute.php',
     'panel/src/Cli/Commands/ServerInstallCommand.php',
 ]
@@ -103,7 +104,8 @@ def main():
         (ROOT/'lb-button.json').write_text(json.dumps({'revision':revision,'installed_at':int(time.time()),'backup':str(backup)},indent=2))
         print('Independent LB button enabled; MAIN login HTTP 200. Backup: '+str(backup))
     except Exception:
-        for name,saved in old.items():
+        # Restore consumers before removing a newly introduced helper.
+        for name,saved in reversed(list(old.items())):
             target=ROOT/name
             if saved is None:target.unlink(missing_ok=True)
             else:shutil.copy2(saved,target)
