@@ -76,7 +76,9 @@ final class TmdbArtwork
         } catch (\Throwable $error) {
             // No remote URL, token, response body or exception message is exposed.
             $code = $error->getMessage();
-            $state = in_array($code, ['TMDB_AUTH', 'TMDB_INVALID_RESPONSE', 'TMDB_REQUEST_FAILED'], true) ? 'error' : 'pending';
+            // Only rejected credentials are terminal. An unexpected response
+            // must defer before Engine can publish an empty replacement image.
+            $state = $code === 'TMDB_AUTH' ? 'error' : 'pending';
             $this->failureCode = $code === 'TMDB_AUTH' ? 'TMDB_AUTH' : null;
             if ($state === 'pending') $this->retryAt ??= time() + 30;
             $this->blockedState = $state;

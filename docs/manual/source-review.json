@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-21",
-  "review_note": "Reviewed MariaDB 10.6 planner compatibility after CI selected filesort: episode workers validate the four-column ascending visible nonunique BTREE once, force it only when correct, and retain the equivalent join when absent. Local MariaDB 10.11 checks on 5k and 500k rows preserve full sequences, pages and actual cache output. This extends the reviewed cache/TMDB fix across planners without new operating steps, controls or Settings defaults; the existing operator instructions remain valid.",
-  "basis_revision": "bbd52c3ff105af8617f145bb6dd47eb33695c1c2",
+  "review_note": "Reviewed TMDB resolver error classification and Engine/Importer write ordering: malformed and unexpected responses now defer the same item before artwork or cursor writes, while rejected credentials remain terminal; extended adapter and real MariaDB regression cases and updated both related topics and journeys. Settings controls, defaults, no-match behavior and existing permissions are unchanged.",
+  "basis_revision": "40daad99d8428fb533a3b40b88df0039833d3cd9",
   "sources": {
     "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -909,7 +909,7 @@
     "panel/src/Domain/External/Mirror/Normalizer.php": "ed98fc1ee274aa2645c7a6c673182ccc709f7badb503463e5815a61cb9a6e3ff",
     "panel/src/Domain/External/Mirror/Selection.php": "3c650fbb75aca0e01ded0263f986158bb45bb5b8015fde0bb9721dd392ea0237",
     "panel/src/Domain/External/Mirror/Store.php": "6a2ae19ab4fdb7bbc2879b2ff9b48d61fa38193bdc34ef69bbae5dc90e2fe1f2",
-    "panel/src/Domain/External/Mirror/TmdbArtwork.php": "7382ad23bda000750d2be584062a92c82e299b24f409440c61affc1f5235d43d",
+    "panel/src/Domain/External/Mirror/TmdbArtwork.php": "15e98facda4889b3d6d990db60fb58bb896dcb31b89843da3fb9506176ae2e02",
     "panel/src/Domain/Line/ActiveCodeService.php": "1b1f96f8d920ccd6bf44ac78573e3d22f6327e7009625633b40d0e19d5fd18d5",
     "panel/src/Domain/Line/LineRepository.php": "93b9aeba28660f52020891eb5fe24967dd59a5c32160d365dbc98dbac5a6f857",
     "panel/src/Domain/Line/LineService.php": "9d2303cd7e85af1c846193648c00fb87b62b8626bd6e3cd077726056ea2054ad",
@@ -2893,7 +2893,7 @@
     "runtime/ui-shared/Wire.php": "aeff151f837d3d832f082081df71f43c5ef085679b0c53a9cc940b9625a83b74"
   },
   "pages": {
-    "admin:catalog_mirror": "7e9b4e1fd036d96a21a21a14b23c6dab6b0b7d681fa746b66572f1820d17e889",
+    "admin:catalog_mirror": "0cdd5c6f735bd53938857388821372b3bb06bcf22ab1c72ada0604f17403e3ed",
     "admin:movies": "7a5e35cf18181f6b3604a37c3716ab3781df858025ed2d33dc6b6a16c9a35334",
     "admin:movie": "6aff9d746d769e987151b484757b80fa526da023997426f7ee1b8cf88c1d82d6",
     "admin:movie_mass": "b7d0c0dc545bbd99c169916de6a00e72252e654a25ea41f12d777541abbaafaa",
@@ -2990,7 +2990,7 @@
     "admin:proxy": "29f2b2714b456618a50c95eb2f42cca80d11d84dfaab956c125254bb97b800b3",
     "admin:dashboard": "c8134f57dd7cfa8e34ac3d93b30767a548df0c9a40a8890cd9752833dc665b49",
     "admin:backups": "bc88bffbeef893de6b7143b85938893e576854e08a991e801674848f3feda8cf",
-    "admin:cache": "9f331f2adcfa7a001548efae0fb1d4b07e106e62654be69168b084c4ba490afb",
+    "admin:cache": "2208cf43335fd6de977285e6ad5323a111bfb8239b2f5d35ff0803945a652069",
     "admin:process_monitor": "8a2942d9382c9c89128d3d9cde2a1a1f6b237b06ec2949e7b5c097010497493b",
     "admin:quick_tools": "5847d6ee72786a5a61861c00e36943124ea05f37ca5f3d26fec25b2493d35108",
     "admin:mass_delete": "ff5a6462b785950b5820352a4576ddc3008148baf70a0f85f18f554e1286bf82",
@@ -3122,6 +3122,6 @@
     "player_v2:usage_guide": "a7943fe092e7e6cbecd05bf7a40f0de82e609fffca365298382c8960a19863a3"
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
-  "journeys_sha256": "1b907b098f327194681e502dacc2efc8d73f66b23794921dbc0cfd3484ded84f",
-  "review_id": "a0e1e2c7709da3b50b3758df4fbb4f708f92383c229bc8fef63756767f05fa79"
+  "journeys_sha256": "4929ef5a07c484401475cf04a9ae39f79f9c944e00826d9cbb1c7e7626d382f1",
+  "review_id": "4b916b94029ae39b797a456e858484863bb5f7cf5f57dccdc7d013495eb296ef"
 }

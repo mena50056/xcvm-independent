@@ -114,7 +114,8 @@ namespace {
     check((new TmdbArtwork($request, $settings))->resolve('episode', ['season' => 1, 'episode' => 1], ['tmdb_id' => 31])['state'] === 'not_found', 'Episode context IDs must resolve to an actual TV show');
     $fixtures['/tv/31'] = $show;
 
-    foreach (['TMDB_AUTH' => 'error', 'TMDB_RATE_LIMIT' => 'pending', 'upstream failure containing PRIVATE_TEST_KEY' => 'pending'] as $failure => $state) {
+    foreach (['TMDB_AUTH' => 'error', 'TMDB_RATE_LIMIT' => 'pending', 'TMDB_INVALID_RESPONSE' => 'pending',
+        'TMDB_REQUEST_FAILED' => 'pending', 'upstream failure containing PRIVATE_TEST_KEY' => 'pending'] as $failure => $state) {
         $requests = 0;
         $broken = new TmdbArtwork(static function () use (&$requests, $failure): ?array { $requests++; throw new \RuntimeException($failure); }, $settings);
         $first = $broken->resolve('movie', ['name' => 'The Matrix']);
@@ -161,6 +162,18 @@ namespace {
         ArtworkHttpFixture::$status = 503;ArtworkHttpFixture::$headers = [];
         $unavailable = new TmdbArtwork(null, $settings);$unavailable->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
         check($unavailable->deferredUntil() >= time() + 29 && $unavailable->deferredUntil() <= time() + 30, 'A transient server outage uses a30-second retry without exposing response content');
+        foreach ([200,400] as $unexpectedStatus) {
+            ArtworkHttpFixture::$status = $unexpectedStatus;
+            ArtworkHttpFixture::$body = $unexpectedStatus === 200 ? '{malformed response' : null;
+            ArtworkHttpFixture::$requests = [];
+            $unexpected = new TmdbArtwork(null, $settings);
+            $first = $unexpected->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+            $next = $unexpected->resolve('movie', ['name' => 'Another Title']);
+            check($first['state'] === 'pending' && $next['state'] === 'pending' && count(ArtworkHttpFixture::$requests) === 1
+                && !$unexpected->authenticationFailed() && $unexpected->deferredUntil() >= time() + 29,
+                'Malformed200 and unexpected400 responses defer the same row without poisoning later artwork as terminal errors');
+        }
+        ArtworkHttpFixture::$body = null;
         ArtworkHttpFixture::$status = 200;ArtworkHttpFixture::$starts = [];
         for ($index = 0; $index < 3; $index++) (new TmdbArtwork(null, $settings))->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
         $starts = ArtworkHttpFixture::$starts;

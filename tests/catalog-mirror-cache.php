@@ -226,7 +226,7 @@ checkCache(array_values(array_intersect($cache->get('channel_order'), [899999, 9
 // Transport backoff must not commit an empty replacement image, a new artwork
 // fingerprint, or an advanced offset for the deferred movie. Fresh workers
 // honor the SQLite checkpoint without constructing another HTTP request.
-foreach (['TMDB_RATE_LIMIT', 'TMDB_UNAVAILABLE', 'TMDB_AUTH'] as $transportFailure) {
+foreach (['TMDB_RATE_LIMIT', 'TMDB_UNAVAILABLE', 'TMDB_INVALID_RESPONSE', 'TMDB_REQUEST_FAILED', 'TMDB_AUTH'] as $transportFailure) {
     $pdo->exec('UPDATE catalog_mirror_items SET artwork_hash="" WHERE source_uuid=' . $pdo->quote($uuid) . ' AND kind="movie" AND external_id="8"');
     $artBefore = $pdo->query('SELECT artwork_hash,artwork_state,artwork_at FROM catalog_mirror_items WHERE source_uuid=' . $pdo->quote($uuid) . ' AND kind="movie" AND external_id="8"')->fetch(PDO::FETCH_ASSOC);
     $imageBefore = $pdo->query('SELECT stream_icon,movie_properties FROM streams WHERE id=' . $movie)->fetch(PDO::FETCH_ASSOC);
