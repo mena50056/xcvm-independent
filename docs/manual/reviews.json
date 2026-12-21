@@ -83,6 +83,12 @@
       "review_note": "Reviewed lower-memory library cache publication with identical output and indexed episode reads with additive online migration 102. Updated library/cache topics and journeys for phase progress, same-phase stalls despite a changing worker timestamp, and order verification. Reviewed bounded per-process TMDB reuse, 10 HTTPS starts per second, persisted same-item backoff preserving art, and explicit invalid-key failure. Settings controls/defaults remain unchanged; Thread Count governs general cache workers, not library/TMDB chunks. Reviewed four-language TMDB error routing and transparent installer index.",
       "basis_revision": "6e3605fe906445f6b91b8fe5ab1059c0629c463d",
       "review_id": "9d927e557d7273264b07a89988862aa02bdb0c12d874f23a7caaa77a4e546b4c"
+    },
+    {
+      "reviewed_on": "2026-12-21",
+      "review_note": "Reviewed MariaDB 10.6 planner compatibility after CI selected filesort: episode workers validate the four-column ascending visible nonunique BTREE once, force it only when correct, and retain the equivalent join when absent. Local MariaDB 10.11 checks on 5k and 500k rows preserve full sequences, pages and actual cache output. This extends the reviewed cache/TMDB fix across planners without new operating steps, controls or Settings defaults; the existing operator instructions remain valid.",
+      "basis_revision": "bbd52c3ff105af8617f145bb6dd47eb33695c1c2",
+      "review_id": "a0e1e2c7709da3b50b3758df4fbb4f708f92383c229bc8fef63756767f05fa79"
     }
   ]
 }

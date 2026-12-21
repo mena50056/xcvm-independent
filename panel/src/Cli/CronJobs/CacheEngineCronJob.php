@@ -35,6 +35,8 @@ class CacheEngineCronJob implements CommandInterface {
 
 	private $rUpdateIDs = [];
 
+	private ?bool $rEpisodeOrderIndexed = null;
+
 	public function getName(): string {
 		return 'cron:cache_engine';
 	}
@@ -586,6 +588,29 @@ class CacheEngineCronJob implements CommandInterface {
 		}
 	}
 
+	/** A known covering index makes the order deterministic across DB planners. */
+	private function episodeOrderHint(): string {
+		global $db;
+		if ($this->rEpisodeOrderIndexed === null) {
+			$this->rEpisodeOrderIndexed = false;
+			if ($db->query("SHOW INDEX FROM `streams_episodes` WHERE `Key_name` = 'idx_episode_cache_order';")) {
+				$rRows = $db->get_rows();
+				if (is_array($rRows)) {
+					usort($rRows, static fn($a, $b) => intval($a['Seq_in_index']) <=> intval($b['Seq_in_index']));
+					$rValid = count($rRows) === 4 && array_column($rRows, 'Column_name') === ['series_id', 'season_num', 'episode_num', 'stream_id'];
+					foreach ($rRows as $rRow) {
+						$rValid = $rValid && intval($rRow['Non_unique'] ?? 0) === 1
+							&& ($rRow['Sub_part'] ?? null) === null && ($rRow['Collation'] ?? '') === 'A'
+							&& ($rRow['Index_type'] ?? '') === 'BTREE' && ($rRow['Ignored'] ?? 'NO') === 'NO'
+							&& ($rRow['Visible'] ?? 'YES') === 'YES';
+					}
+					$this->rEpisodeOrderIndexed = $rValid;
+				}
+			}
+		}
+		return $this->rEpisodeOrderIndexed ? ' FORCE INDEX (`idx_episode_cache_order`)' : '';
+	}
+
 	private function generateSeries($rStart, $rCount): void {
 		global $db;
 		$rSeriesMap = [];
@@ -612,7 +637,7 @@ class CacheEngineCronJob implements CommandInterface {
 				// old IN subquery sorted the full episode catalogue for every page
 				// in every worker. A missing optional index remains correct, while
 				// the installed covering index avoids that repeated global sort.
-				if (!$db->query('SELECT `e`.`stream_id`, `e`.`series_id`, `e`.`season_num`, `e`.`episode_num` FROM `streams_episodes` AS `e` STRAIGHT_JOIN `streams` AS `s` ON `s`.`id` = `e`.`stream_id` AND `s`.`type` = 5 ORDER BY `e`.`series_id` ASC, `e`.`season_num` ASC, `e`.`episode_num` ASC, `e`.`stream_id` ASC LIMIT ' . $rStep . ', ' . $rMax . ';')) {
+				if (!$db->query('SELECT `e`.`stream_id`, `e`.`series_id`, `e`.`season_num`, `e`.`episode_num` FROM `streams_episodes` AS `e`' . $this->episodeOrderHint() . ' STRAIGHT_JOIN `streams` AS `s` ON `s`.`id` = `e`.`stream_id` AND `s`.`type` = 5 ORDER BY `e`.`series_id` ASC, `e`.`season_num` ASC, `e`.`episode_num` ASC, `e`.`stream_id` ASC LIMIT ' . $rStep . ', ' . $rMax . ';')) {
 					// The episode lists are merged from every worker; a missing
 					// page would empty series that still have episodes.
 					$this->markFailed();

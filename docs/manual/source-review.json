@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-21",
-  "review_note": "Reviewed lower-memory library cache publication with identical output and indexed episode reads with additive online migration 102. Updated library/cache topics and journeys for phase progress, same-phase stalls despite a changing worker timestamp, and order verification. Reviewed bounded per-process TMDB reuse, 10 HTTPS starts per second, persisted same-item backoff preserving art, and explicit invalid-key failure. Settings controls/defaults remain unchanged; Thread Count governs general cache workers, not library/TMDB chunks. Reviewed four-language TMDB error routing and transparent installer index.",
-  "basis_revision": "6e3605fe906445f6b91b8fe5ab1059c0629c463d",
+  "review_note": "Reviewed MariaDB 10.6 planner compatibility after CI selected filesort: episode workers validate the four-column ascending visible nonunique BTREE once, force it only when correct, and retain the equivalent join when absent. Local MariaDB 10.11 checks on 5k and 500k rows preserve full sequences, pages and actual cache output. This extends the reviewed cache/TMDB fix across planners without new operating steps, controls or Settings defaults; the existing operator instructions remain valid.",
+  "basis_revision": "bbd52c3ff105af8617f145bb6dd47eb33695c1c2",
   "sources": {
     "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -451,7 +451,7 @@
     "panel/src/Cli/CronJobs/BackupVerifyCronJob.php": "cae92dd9c289b611fd057a6f5704ceb28a75ec11e5586112c427ba5f521f3136",
     "panel/src/Cli/CronJobs/BackupsCronJob.php": "e4f5d1a20fd60669cac1d25c32f9c3921c9a6f2c5e83f647f9ffebe71215856f",
     "panel/src/Cli/CronJobs/CacheCronJob.php": "b011afe7ac57af997c23377d19542a3762aab3e28fea45c5c0018d4a894c5250",
-    "panel/src/Cli/CronJobs/CacheEngineCronJob.php": "2fbd2d47061b7694db285754c9afa0dc26b3652450030d511e7926c038a8447a",
+    "panel/src/Cli/CronJobs/CacheEngineCronJob.php": "d935ad2bf62ecd2e9cbc4d497132219c9e8c9c0eadc56bdfc4c4ae7c11cf993e",
     "panel/src/Cli/CronJobs/CertbotCronJob.php": "9cede65e1774b9ee3b6cc569350cee795647f43fd5a1e880e1b8f2ba09551b35",
     "panel/src/Cli/CronJobs/CleanupCronJob.php": "90da2dbfadc8151bb2bd9cb0fb723a5e53a29f8ca579dce9869234e6be08cce4",
     "panel/src/Cli/CronJobs/ClusterCronJob.php": "1c4dcff3e734124714eafae9b268ba44d8aac9bba07cab30bf08efb15b5ee5a5",
@@ -3123,5 +3123,5 @@
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
   "journeys_sha256": "1b907b098f327194681e502dacc2efc8d73f66b23794921dbc0cfd3484ded84f",
-  "review_id": "9d927e557d7273264b07a89988862aa02bdb0c12d874f23a7caaa77a4e546b4c"
+  "review_id": "a0e1e2c7709da3b50b3758df4fbb4f708f92383c229bc8fef63756767f05fa79"
 }

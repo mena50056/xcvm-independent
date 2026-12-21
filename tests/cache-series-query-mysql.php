@@ -37,7 +37,8 @@ $pdo->exec('INSERT INTO streams_episodes(series_id,season_num,episode_num,stream
     . '(1,1,1,101),(1,1,1,137),(1,1,1,149)');
 $fixtureSeconds = microtime(true) - $started;
 $old = 'SELECT `stream_id`,`series_id`,`season_num`,`episode_num` FROM `streams_episodes` WHERE `stream_id` IN (SELECT `id` FROM `streams` WHERE `type`=5) ORDER BY `series_id`,`season_num`,`episode_num`,`stream_id`';
-$new = 'SELECT e.`stream_id`,e.`series_id`,e.`season_num`,e.`episode_num` FROM `streams_episodes` e STRAIGHT_JOIN `streams` s ON s.`id`=e.`stream_id` AND s.`type`=5 ORDER BY e.`series_id`,e.`season_num`,e.`episode_num`,e.`stream_id`';
+$newFallback = 'SELECT e.`stream_id`,e.`series_id`,e.`season_num`,e.`episode_num` FROM `streams_episodes` e STRAIGHT_JOIN `streams` s ON s.`id`=e.`stream_id` AND s.`type`=5 ORDER BY e.`series_id`,e.`season_num`,e.`episode_num`,e.`stream_id`';
+$new = str_replace('`streams_episodes` e STRAIGHT_JOIN', '`streams_episodes` e FORCE INDEX (`idx_episode_cache_order`) STRAIGHT_JOIN', $newFallback);
 
 function checksum(PDO $pdo, string $query): array {
     $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
@@ -68,14 +69,57 @@ function hasFilesort(mixed $value): bool {
     return false;
 }
 
+foreach (['CACHE_TMP_PATH','SERIES_TMP_PATH','LINES_TMP_PATH'] as $constant) define($constant, $work . '/cache/');
+mkdir($work . '/cache', 0700);
+
+/** Run production's private writer, including its actual cached SHOW INDEX probe. */
+function actualWriter(PDO $pdo, string $old, array $offsets, bool $expectHint): array {
+    $db = new class($pdo) {
+        public array $queries = []; private array $rows = [];
+        public function __construct(private PDO $pdo) {}
+        public function query(string $query): bool { $this->queries[] = $query; $this->rows = $this->pdo->query($query)->fetchAll(PDO::FETCH_ASSOC); return true; }
+        public function get_rows(): array { return $this->rows; }
+    };
+    $GLOBALS['db'] = $db;
+    $job = new \XcVm\Cli\CronJobs\CacheEngineCronJob();
+    (new ReflectionProperty($job, 'rSplit'))->setValue($job, 37);
+    $method = new ReflectionMethod($job, 'generateSeries');
+    $checks = []; $metadataReads = 0;
+    foreach ($offsets as $offset) {
+        $expectedMap = []; $expectedEpisodes = [];
+        foreach ($pdo->query($old . ' LIMIT ' . $offset . ',103')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ($row['stream_id'] && $row['series_id']) {
+                $expectedMap[(int)$row['stream_id']] = (int)$row['series_id'];
+                $expectedEpisodes[$row['series_id']][$row['season_num']][] = ['episode_num' => $row['episode_num'], 'stream_id' => $row['stream_id']];
+            }
+        }
+        $db->queries = []; $method->invoke($job, $offset, 103);
+        $dataQueries = array_values(array_filter($db->queries, fn($query) => str_starts_with(ltrim($query), 'SELECT ')));
+        $metadataQueries = array_values(array_filter($db->queries, fn($query) => preg_match('/^SHOW\s+INDEX\b/i', ltrim($query)) === 1));
+        need(count($db->queries) === count($dataQueries) + count($metadataQueries) && count($dataQueries) === 3, 'ACTUAL_WRITER_UNEXPECTED_QUERIES');
+        foreach ($dataQueries as $query) {
+            need(str_contains($query, 'STRAIGHT_JOIN'), 'ACTUAL_WRITER_MUST_USE_JOIN');
+            $forced = preg_match('/\bFORCE\s+INDEX\s*\(\s*`?idx_episode_cache_order`?\s*\)/i', $query) === 1;
+            need($forced === $expectHint, 'ACTUAL_WRITER_INDEX_HINT_MUST_MATCH_VALIDATED_METADATA');
+        }
+        $metadataReads += count($metadataQueries);
+        need(igbinary_unserialize((string)file_get_contents(SERIES_TMP_PATH . 'series_map_' . $offset)) === $expectedMap, 'ACTUAL_SERIES_MAP_CHANGED');
+        need(igbinary_unserialize((string)file_get_contents(SERIES_TMP_PATH . 'series_episodes_' . $offset)) === $expectedEpisodes, 'ACTUAL_EPISODE_CACHE_CHANGED');
+        $checks[] = ['offset' => $offset, 'count' => 103, 'internal_pages' => 3, 'forced_valid_index' => $expectHint, 'serialized_outputs_equal' => true];
+    }
+    need($metadataReads === 1, 'INDEX_METADATA_MUST_BE_CACHED_ONCE_PER_WORKER');
+    return ['checks' => $checks, 'index_metadata_reads_for_worker' => $metadataReads, 'forced_valid_index' => $expectHint];
+}
+
 $beforePlan = json_decode((string)$pdo->query('EXPLAIN FORMAT=JSON ' . $old . ' LIMIT 0,10000')->fetchColumn(), true, 128, JSON_THROW_ON_ERROR);
 $beforeChecksum = checksum($pdo, $old);
 // Correctness without the index matters during upgrade and on older installs.
-$withoutIndexChecksum = checksum($pdo, $new);
+$withoutIndexChecksum = checksum($pdo, $newFallback);
 need($beforeChecksum['rows'] === $withoutIndexChecksum['rows'] && $beforeChecksum['sha256'] === $withoutIndexChecksum['sha256'], 'MISSING_INDEX_CHANGED_MEMBERSHIP_OR_ORDER');
 $offsets = array_unique([0, 37, intdiv($beforeChecksum['rows'], 2), max(0, $beforeChecksum['rows'] - 10000), $beforeChecksum['rows'] - 2, $beforeChecksum['rows'] + 1]);
 $beforePages = [];
 foreach ($offsets as $offset) $beforePages[$offset] = page($pdo, $old, $offset, 10000);
+$writerWithoutIndex = actualWriter($pdo, $old, [0, 36], false);
 $migration = (string)file_get_contents(dirname(__DIR__) . '/panel/src/migrations/database/up/102_add_episode_cache_order_index.sql');
 $migrationStarted = microtime(true); $pdo->exec($migration); $firstIndex = indexDefinition($pdo, 'streams_episodes');
 $pdo->exec($migration); $secondIndex = indexDefinition($pdo, 'streams_episodes');
@@ -95,35 +139,7 @@ foreach ($offsets as $offset) {
     $pages[] = ['offset' => $offset, 'count' => 10000, 'equivalent' => true, 'baseline' => $beforePages[$offset], 'indexed' => $value];
 }
 
-// Invoke the actual private worker and compare its real serialized cache files
-// against the old-query oracle, including its existing falsey-ID filtering.
-foreach (['CACHE_TMP_PATH','SERIES_TMP_PATH','LINES_TMP_PATH'] as $constant) define($constant, $work . '/cache/');
-mkdir($work . '/cache', 0700);
-$db = new class($pdo) {
-    public array $queries = []; private array $rows = [];
-    public function __construct(private PDO $pdo) {}
-    public function query(string $query): bool { $this->queries[] = $query; $this->rows = $this->pdo->query($query)->fetchAll(PDO::FETCH_ASSOC); return true; }
-    public function get_rows(): array { return $this->rows; }
-};
-$GLOBALS['db'] = $db;
-$job = new \XcVm\Cli\CronJobs\CacheEngineCronJob();
-$split = new ReflectionProperty($job, 'rSplit'); $split->setValue($job, 37);
-$method = new ReflectionMethod($job, 'generateSeries');
-$writerChecks = [];
-foreach (array_unique([0, 36, max(0, $beforeChecksum['rows'] - 50), $beforeChecksum['rows'] + 1]) as $offset) {
-    $expectedMap = []; $expectedEpisodes = [];
-    foreach ($pdo->query($old . ' LIMIT ' . $offset . ',103')->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        if ($row['stream_id'] && $row['series_id']) {
-            $expectedMap[(int)$row['stream_id']] = (int)$row['series_id'];
-            $expectedEpisodes[$row['series_id']][$row['season_num']][] = ['episode_num' => $row['episode_num'], 'stream_id' => $row['stream_id']];
-        }
-    }
-    $db->queries = []; $method->invoke($job, $offset, 103);
-    need(count($db->queries) === 3 && str_contains($db->queries[0], 'STRAIGHT_JOIN'), 'ACTUAL_WRITER_MUST_PAGE_WITH_INDEXABLE_QUERY');
-    need(igbinary_unserialize((string)file_get_contents(SERIES_TMP_PATH . 'series_map_' . $offset)) === $expectedMap, 'ACTUAL_SERIES_MAP_CHANGED');
-    need(igbinary_unserialize((string)file_get_contents(SERIES_TMP_PATH . 'series_episodes_' . $offset)) === $expectedEpisodes, 'ACTUAL_EPISODE_CACHE_CHANGED');
-    $writerChecks[] = ['offset' => $offset, 'count' => 103, 'internal_pages' => 3, 'serialized_outputs_equal' => true];
-}
+$writerWithIndex = actualWriter($pdo, $old, array_values(array_unique([0, 36, max(0, $beforeChecksum['rows'] - 50), $beforeChecksum['rows'] + 1])), true);
 $report = ['accepted' => true, 'real_database' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION), 'synthetic_stream_rows' => $rows + 1,
     'synthetic_episode_rows' => $rows + 11, 'fixture_seconds' => round($fixtureSeconds, 4),
     'nullable_sort_keys_dangling_streams_type_zero_null_non_episode_and_duplicates_included' => true,
@@ -131,6 +147,7 @@ $report = ['accepted' => true, 'real_database' => $pdo->getAttribute(PDO::ATTR_S
     'migration_seconds' => round($migrationSeconds, 4), 'index_columns' => $firstIndex,
     'full_sequence_baseline' => $beforeChecksum, 'full_sequence_indexed' => $afterChecksum,
     'baseline_plan_has_filesort' => hasFilesort($beforePlan), 'indexed_plan_has_filesort' => hasFilesort($afterPlan),
-    'baseline_explain' => $beforePlan, 'indexed_explain' => $afterPlan, 'pages' => $pages, 'actual_generateSeries' => $writerChecks,
+    'baseline_explain' => $beforePlan, 'indexed_explain' => $afterPlan, 'pages' => $pages,
+    'actual_generateSeries_without_index' => $writerWithoutIndex, 'actual_generateSeries_with_valid_index' => $writerWithIndex,
     'timing_assertion' => 'none; measured values are descriptive for this isolated host', 'production_contacted' => false];
 echo json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
