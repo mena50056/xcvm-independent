@@ -127,7 +127,7 @@
   "errorPermission": "This action is available to a full administrator only.",
   "errorSourceChanged": "The selected source changed. Refresh its status before continuing.",
   "errorLimit": "The source library exceeds the supported size. Review the source before trying again.",
-  "errorTmdb": "TMDB is unavailable. The library keeps empty artwork until matching can be completed.",
+  "errorTmdb": "TMDB artwork matching is paused. If access was refused, check the TMDB API key in Settings. Saved artwork is kept; source images are never copied.",
   "state_awaiting_approval": "Awaiting category approval",
   "phase_review_categories": "Review and approve category names before this library is published.",
   "reviewEyebrow": "BEFORE PUBLICATION",

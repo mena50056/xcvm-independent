@@ -127,7 +127,7 @@
   "errorPermission": "Cette action est réservée à l’administrateur complet.",
   "errorSourceChanged": "La source sélectionnée a changé. Actualisez son état avant de continuer.",
   "errorLimit": "La bibliothèque dépasse la taille prise en charge. Vérifiez la source avant de réessayer.",
-  "errorTmdb": "TMDB est indisponible. Les images restent vides jusqu’à la correspondance des titres.",
+  "errorTmdb": "La recherche d’images TMDB est suspendue. Si l’accès est refusé, vérifiez la clé API TMDB dans les paramètres. Les images enregistrées sont conservées ; celles de la source ne sont jamais copiées.",
   "state_awaiting_approval": "Approbation des catégories requise",
   "phase_review_categories": "Vérifiez et approuvez les noms des catégories avant publication.",
   "reviewEyebrow": "AVANT PUBLICATION",

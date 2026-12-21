@@ -4,10 +4,18 @@ namespace XcVm\Domain\External;
 
 use XcVm\Core\Auth\Authorization;
 use XcVm\Core\Config\SettingsManager;
-use XcVm\Domain\External\Mirror\{Store,Engine,Client,NameRules,Selection,ImportOptions};
+use XcVm\Domain\External\Mirror\{Store,Engine,Client,NameRules,Selection,ImportOptions,TmdbArtwork};
 
 /** Only these account-scoped commands are exported to the separate GUI. */
 final class CatalogMirror {
+    private static ?TmdbArtwork $artworkResolver = null;
+    private static string $artworkSignature = '';
+    private static function artwork(): TmdbArtwork {
+        $settings=SettingsManager::getAll();$signature=hash('sha256',serialize([$settings['tmdb_api_key']??'',$settings['tmdb_language']??'']));
+        $retry=self::$artworkResolver?->deferredUntil();
+        if(self::$artworkResolver===null||self::$artworkSignature!==$signature||($retry!==null&&$retry<=time())){self::$artworkResolver=new TmdbArtwork(null,$settings);self::$artworkSignature=$signature;}
+        return self::$artworkResolver;
+    }
     private static function gate(): void {if(!Authorization::isFullAdmin())throw new \RuntimeException('MIRROR_FORBIDDEN');}
     private static function store(): Store {if(defined('HORUS_FULL_UI')||!defined('MAIN_HOME')||!extension_loaded('pdo_sqlite')||!extension_loaded('sodium'))throw new \RuntimeException('MIRROR_MAIN_REQUIRED');$state=(string)getenv('XCVM_LAB_STATE');if($state==='')$state=dirname(rtrim(MAIN_HOME,'/\\'),2).'/.runtime-state/main';return new Store(rtrim($state,'/\\').'/catalog-mirror');}
     private static function pdo(): \PDO {global $db;if(!isset($db->dbh)||!$db->dbh instanceof \PDO)throw new \RuntimeException('MIRROR_MYSQL_REQUIRED');return $db->dbh;}
@@ -56,7 +64,11 @@ final class CatalogMirror {
                 if($ids){\XcVm\Domain\Stream\StreamProcess::updateStreams($ids);\XcVm\Core\Events\EventDispatcher::dispatch(new \XcVm\Core\Events\Stream\StreamsChangedEvent($ids));}
                 \XcVm\Domain\External\Mirror\CacheInvalidator::refresh(self::pdo(),$db,$ids,$bouquet,$seriesIds);
             };
-            $engine=new Engine($store,self::pdo(),null,null,$notify,static fn()=>self::forcedProxy());$results=[];for($i=0;$i<max(1,min(2,$limit));$i++){$job=$engine->work();if($job===null)break;$results[]=$job;}return ['busy'=>false,'processed'=>count($results),'jobs'=>$results];
+            $engine=new Engine($store,self::pdo(),null,static fn()=>self::artwork(),$notify,static fn()=>self::forcedProxy());$results=[];$deferred=null;
+            for($i=0;$i<max(1,min(2,$limit));$i++){$job=$engine->work();if($job===null)break;$results[]=$job;if(($job['deferred_until']??0)>time()){$deferred=(int)$job['deferred_until'];break;}}
+            // A finite drainer can stop instead of polling a delayed item in a
+            // tight loop. The ordinary timer will resume it when it is due.
+            return ['busy'=>false,'processed'=>$deferred===null?count($results):0,'jobs'=>$results]+($deferred===null?[]:['deferred_until'=>$deferred]);
         }finally{flock($lock,LOCK_UN);fclose($lock);}
     }
 }

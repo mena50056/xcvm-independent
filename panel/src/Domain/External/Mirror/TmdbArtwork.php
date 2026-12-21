@@ -19,6 +19,8 @@ final class TmdbArtwork
     private const IMAGE = 'https://image.tmdb.org/t/p/';
     private const MAX_RESPONSE = 2 * 1024 * 1024;
     private const MAX_CACHE = 8 * 1024 * 1024;
+    private const MAX_RESOLVED = 2048;
+    private static int $lastHttpStart = 0;
     private ?\Closure $request;
     private string $key;
     private string $language;
@@ -27,6 +29,11 @@ final class TmdbArtwork
     private int $cachedBytes = 0;
     private array $resolved = [];
     private ?string $blockedState = null;
+    private ?int $retryAt = null;
+    private ?string $failureCode = null;
+
+    public function deferredUntil(): ?int { return $this->retryAt; }
+    public function authenticationFailed(): bool { return $this->failureCode === 'TMDB_AUTH'; }
 
     /** $request receives a fixed API path and public parameters, never the key. */
     public function __construct(?callable $request = null, ?array $settings = null)
@@ -44,6 +51,9 @@ final class TmdbArtwork
      */
     public function resolve(string $kind, array $item, array $context = []): array
     {
+        if ($this->retryAt !== null && $this->retryAt <= time()) {
+            $this->retryAt = null; $this->blockedState = null; $this->failureCode = null; $this->resolved = [];
+        }
         // Live channels deliberately have no logo, even with a configured key.
         if ($kind === 'live') return self::empty('not_found');
         if (!in_array($kind, ['movie', 'series', 'episode'], true)) return self::empty('not_found');
@@ -67,9 +77,12 @@ final class TmdbArtwork
             // No remote URL, token, response body or exception message is exposed.
             $code = $error->getMessage();
             $state = in_array($code, ['TMDB_AUTH', 'TMDB_INVALID_RESPONSE', 'TMDB_REQUEST_FAILED'], true) ? 'error' : 'pending';
+            $this->failureCode = $code === 'TMDB_AUTH' ? 'TMDB_AUTH' : null;
+            if ($state === 'pending') $this->retryAt ??= time() + 30;
             $this->blockedState = $state;
             $result = self::empty($state);
         }
+        if (count($this->resolved) >= self::MAX_RESOLVED) unset($this->resolved[array_key_first($this->resolved)]);
         return $this->resolved[$cacheKey] = $result;
     }
 
@@ -269,22 +282,30 @@ final class TmdbArtwork
         if (str_contains($this->key, '.')) $headers[] = 'Authorization: Bearer ' . $this->key;
         else $parameters['api_key'] = $this->key;
         $handle = curl_init(self::API . $path . '?' . http_build_query($parameters));
-        $body = '';
+        $body = ''; $retryAfter = '';
         curl_setopt_array($handle, [
             CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_CONNECTTIMEOUT_MS => 1000, CURLOPT_TIMEOUT_MS => 3000,
             CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_USERAGENT => 'CatalogMirror/1.0', CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$retryAfter): int {
+                if (stripos($line, 'Retry-After:') === 0) $retryAfter = strlen($line) <= 160 ? trim(substr($line, 12)) : '';
+                return strlen($line);
+            },
             CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
                 if (strlen($body) + strlen($chunk) > self::MAX_RESPONSE) return 0;
                 $body .= $chunk;
                 return strlen($chunk);
             },
         ]);
+        // Only actual HTTP starts are paced. Injected fixture callbacks and
+        // cache hits make no request and do not wait for this process limiter.
+        while (($wait = self::$lastHttpStart + 100000000 - hrtime(true)) > 0) usleep((int) ceil($wait / 1000));
+        self::$lastHttpStart = hrtime(true);
         $ok = curl_exec($handle);
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         curl_close($handle);
-        if ($status === 429) throw new \RuntimeException('TMDB_RATE_LIMIT');
+        if ($status === 429) { $this->retryAt = self::retryAfter($retryAfter, time()); throw new \RuntimeException('TMDB_RATE_LIMIT'); }
         if ($status === 401 || $status === 403) throw new \RuntimeException('TMDB_AUTH');
         if ($ok === false || $status >= 500 || $status === 0) throw new \RuntimeException('TMDB_UNAVAILABLE');
         if ($status === 404) return null;
@@ -293,5 +314,15 @@ final class TmdbArtwork
         catch (\Throwable) { throw new \RuntimeException('TMDB_INVALID_RESPONSE'); }
         if (!is_array($data) || ($data['success'] ?? true) === false) throw new \RuntimeException('TMDB_INVALID_RESPONSE');
         return $data;
+    }
+
+    private static function retryAfter(string $value, int $now): int
+    {
+        $value = trim($value); $seconds = 30;
+        if (strlen($value) <= 128 && preg_match('/^[0-9]{1,10}$/D', $value)) $seconds = (int) $value;
+        elseif (strlen($value) <= 128 && preg_match('/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*[, ]/i', $value)) {
+            $date = strtotime($value); if ($date !== false) $seconds = $date - $now;
+        }
+        return $now + max(1, min(3600, $seconds));
     }
 }

@@ -13,6 +13,8 @@ final class Engine {
             $source=$this->store->source((int)$job['source_id']);if((int)$job['revision']!==(int)$source['revision'])throw new \RuntimeException('MIRROR_PLAN_STALE');
             $forced=$job['operation']!=='preview'&&$this->policy&&($this->policy)();
             if($forced&&!$this->store->additionConfigured($job))throw new \RuntimeException('MIRROR_PROXY_REQUIRED');
+            $retry=(int)((json_decode($job['cursor'],true)?:[])['artwork_retry_at']??0);
+            if($job['phase']==='artwork'&&$retry>time())return $this->store->publicJob($job)+['deferred_until'=>$retry];
             $this->store->change($job['id'],['state'=>'running','error'=>null]);$client=$this->client($source);
             if($job['phase']==='discover')$this->discover($job,$client,$deadline);
             $job=$this->store->rawJob($job['id']);
@@ -51,7 +53,8 @@ final class Engine {
             $job=$this->store->rawJob($job['id']);
             if($job['phase']==='final_cache'&&microtime(true)<$deadline)$this->cache($job,$source,$deadline,$maxItems);
         }catch(\Throwable $error){$message=$error->getMessage();$code=preg_match('/^MIRROR_[A-Z0-9_]{1,65}$/D',$message)?$message:($error instanceof \PDOException?'MIRROR_TARGET_WRITE':'MIRROR_JOB_FAILED');$this->store->fail($job,$code);}
-        return $this->store->publicJob($this->store->rawJob($job['id']));
+        $current=$this->store->rawJob($job['id']);$retry=(int)((json_decode($current['cursor'],true)?:[])['artwork_retry_at']??0);
+        return $this->store->publicJob($current)+($current['phase']==='artwork'&&$retry>time()?['deferred_until'=>$retry]:[]);
     }
     private function discover(array $job,Client $client,float $deadline): void {
         $cursor=json_decode($job['cursor'],true)?:[];$step=(int)($cursor['step']??0);$options=Store::options($job);$types=$options['content_types'];$filter=$options['category_filter'];
@@ -165,18 +168,22 @@ final class Engine {
     }
     private function artwork(array $job,array $source,float $deadline,int $maxItems): void {
         $counts=json_decode($job['counts'],true)?:[];$incremental=!empty($counts['_incremental']);$writer=new Importer($this->pdo,$source['uuid'],$incremental?$job['id']:null);$cursor=json_decode($job['cursor'],true)?:[];$kindIndex=(int)($cursor['kind']??0);$offset=(int)($cursor['offset']??0);$processed=0;$kinds=['series','movie','episode'];$artwork=$this->artworks?($this->artworks)():new TmdbArtwork();$rules=Store::options($job)['name_rules'];
-        $changed=[];$changedSeries=[];$missingKey=false;$attempts=0;$attemptBudget=false;$scanBudget=$incremental?min(2000,max(1,$maxItems)*100):min(200,max(1,$maxItems)*10);
+        $changed=[];$changedSeries=[];$missingKey=false;$attempts=0;$attemptBudget=false;$retryAt=null;$scanBudget=$incremental?min(2000,max(1,$maxItems)*100):min(200,max(1,$maxItems)*10);
         while($kindIndex<3&&$processed<$scanBudget&&microtime(true)<$deadline){
             $kind=$kinds[$kindIndex];$rows=$this->store->records($job['snapshot'],$kind,$offset,min(50,$scanBudget-$processed));if(!$rows){$kindIndex++;$offset=0;continue;}
             foreach($rows as $item){if($processed>0&&microtime(true)>=$deadline)break;
                 $addition=$this->store->additionOptions($job,$kind,$item['id']);
-                if(self::included($addition)&&$writer->needsArtwork($item)){if($attempts>=$maxItems){$attemptBudget=true;break;}$attempts++;$matching=$writer->matchingItem($item,$addition);$context=[];if($kind==='episode'){$parent=$this->store->recordById($job['snapshot'],'series',$item['parent']);$parentAddition=$this->store->additionOptions($job,'series',$item['parent']);$parent=$writer->matchingItem($parent,$parentAddition);$context=['parent'=>$parent,'tmdb_id'=>array_key_exists('tmdb_id',$addition['profile']??[])?($matching['tmdb_id']??null):$writer->seriesTmdb($item['parent']),'season'=>$item['season'],'episode'=>$item['episode']];}$art=$artwork->resolve($kind,$matching,$context);if(($art['state']??null)==='missing_key'){$missingKey=true;break;} $writer->artwork($item,$art,$rules,$addition);$mapping=$writer->mapping($kind,$item['id']);if($kind==='series')$changedSeries[]=(int)$mapping['target_id'];else $changed[]=(int)$mapping['target_id'];$state=($art['state']??null)==='matched'?'matched':'pending';$counts['artwork_'.$state]=(int)($counts['artwork_'.$state]??0)+1;}
+                if(self::included($addition)&&$writer->needsArtwork($item)){if($attempts>=$maxItems){$attemptBudget=true;break;}$attempts++;$matching=$writer->matchingItem($item,$addition);$context=[];if($kind==='episode'){$parent=$this->store->recordById($job['snapshot'],'series',$item['parent']);$parentAddition=$this->store->additionOptions($job,'series',$item['parent']);$parent=$writer->matchingItem($parent,$parentAddition);$context=['parent'=>$parent,'tmdb_id'=>array_key_exists('tmdb_id',$addition['profile']??[])?($matching['tmdb_id']??null):$writer->seriesTmdb($item['parent']),'season'=>$item['season'],'episode'=>$item['episode']];}$art=$artwork->resolve($kind,$matching,$context);if(($art['state']??null)==='missing_key'){$missingKey=true;break;}
+                    if($artwork->authenticationFailed()){$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed,'counts'=>$counts]);throw new \RuntimeException('MIRROR_TMDB_AUTH');}
+                    if(($retry=$artwork->deferredUntil())!==null){$retryAt=max(time()+1,$retry);break;}
+                    $writer->artwork($item,$art,$rules,$addition);$mapping=$writer->mapping($kind,$item['id']);if($kind==='series')$changedSeries[]=(int)$mapping['target_id'];else $changed[]=(int)$mapping['target_id'];$state=($art['state']??null)==='matched'?'matched':'pending';$counts['artwork_'.$state]=(int)($counts['artwork_'.$state]??0)+1;}
                 $offset++;$processed++;
             }
-            $this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset],'done'=>(int)$job['done']+$processed,'counts'=>$counts]);
-            if($missingKey||$attemptBudget)break;
+            $this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset]+($retryAt===null?[]:['artwork_retry_at'=>$retryAt]),'done'=>(int)$job['done']+$processed,'counts'=>$counts]);
+            if($missingKey||$attemptBudget||$retryAt!==null)break;
         }
         if(!$incremental&&($changed||$changedSeries)&&$this->notify)($this->notify)($changed,null,$changedSeries);
+        if($retryAt!==null)return;
         if($missingKey){$eligible=isset($counts['included'])?(int)$counts['included_movie']+(int)$counts['included_series']+(int)$counts['included_episode']:(int)$job['total'];$counts['artwork_pending']=max((int)($counts['artwork_pending']??0),$eligible-(int)($counts['artwork_matched']??0));$kindIndex=3;}
         if($kindIndex<3){$this->store->change($job['id'],['cursor'=>['kind'=>$kindIndex,'offset'=>$offset]]);return;}
         $this->store->change($job['id'],['phase'=>'final_cache','cursor'=>[],'counts'=>$counts,'done'=>0,'total'=>$counts['live']+$counts['movie']+$counts['series']+$counts['episode']]);

@@ -120,6 +120,7 @@
             if (/FORCED_PROXY|PROXY_REQUIRED|REDIRECT_POLICY/.test(code)) return t('forcedProxy');
             if (/PERMISSION|FORBIDDEN|FULL_ADMIN/.test(code)) return t('errorPermission');
             if (/NETWORK|TIMEOUT|ABORT/.test(code)) return t('errorNetwork');
+            if (/TMDB/.test(code)) return t('errorTmdb');
             if (/AUTH|CREDENTIAL|LOGIN/.test(code)) return t('errorCredentials');
             if (/BUSY|RUNNING|LOCKED/.test(code)) return t('errorBusy');
             if (/NAME_RESULT_EMPTY/.test(code)) return t('errorRulesEmptyResult');
@@ -130,7 +131,6 @@
             if (/REVIEW|APPROVAL/.test(code)) return t('errorReviewChanged');
             if (/PLAN|PREVIEW|REVISION/.test(code)) return t('errorPlan');
             if (/LIMIT|LARGE|TOO_MANY|QUOTA|SOURCE_SIZE/.test(code)) return t('errorLimit');
-            if (/TMDB/.test(code)) return t('errorTmdb');
             if (/UNSUPPORTED_TEXT/.test(code)) return t('errorUnsupportedText');
             if (/CATEGORY_NAME/.test(code)) return t('errorReviewName');
             if (/PRIVATE|SSRF|URL|HOST|DNS/.test(code)) return t('errorUrl');

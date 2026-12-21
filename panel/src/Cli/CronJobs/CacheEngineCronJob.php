@@ -608,7 +608,11 @@ class CacheEngineCronJob implements CommandInterface {
 				} else {
 					$rMax = $this->rSplit;
 				}
-				if (!$db->query('SELECT `stream_id`, `series_id`, `season_num`, `episode_num` FROM `streams_episodes` WHERE `stream_id` IN (SELECT `id` FROM `streams` WHERE `type` = 5) ORDER BY `series_id` ASC, `season_num` ASC, `episode_num` ASC, `stream_id` ASC LIMIT ' . $rStep . ', ' . $rMax . ';')) {
+				// Read in episode-index order before checking the stream type. The
+				// old IN subquery sorted the full episode catalogue for every page
+				// in every worker. A missing optional index remains correct, while
+				// the installed covering index avoids that repeated global sort.
+				if (!$db->query('SELECT `e`.`stream_id`, `e`.`series_id`, `e`.`season_num`, `e`.`episode_num` FROM `streams_episodes` AS `e` STRAIGHT_JOIN `streams` AS `s` ON `s`.`id` = `e`.`stream_id` AND `s`.`type` = 5 ORDER BY `e`.`series_id` ASC, `e`.`season_num` ASC, `e`.`episode_num` ASC, `e`.`stream_id` ASC LIMIT ' . $rStep . ', ' . $rMax . ';')) {
 					// The episode lists are merged from every worker; a missing
 					// page would empty series that still have episodes.
 					$this->markFailed();

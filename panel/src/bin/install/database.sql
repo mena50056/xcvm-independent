@@ -1971,7 +1971,8 @@ CREATE TABLE IF NOT EXISTS `streams_episodes` (
   KEY `season_num` (`season_num`),
   KEY `series_id` (`series_id`),
   KEY `stream_id` (`stream_id`),
-  KEY `episode_num` (`episode_num`)
+  KEY `episode_num` (`episode_num`),
+  KEY `idx_episode_cache_order` (`series_id`,`season_num`,`episode_num`,`stream_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- --------------------------------------------------------

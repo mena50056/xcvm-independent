@@ -46,5 +46,14 @@ namespace {
     $rPermissions=['is_admin'=>0,'advanced'=>[]];facadeReject(fn()=>CatalogMirror::approveCategories('protected-job',[],true,'fixture-review-token'),'MIRROR_FORBIDDEN','Source configuration never grants category approval to a non-admin');
     $rPermissions=['is_admin'=>1,'advanced'=>[]];$db->dbh->exec('UPDATE servers SET enable_proxy=0');$legacy=CatalogMirror::approveCategories('legacy-job',[],true,'fixture-review-token');
     facadeCheck($legacy['source_id']===23&&count(Store::$approvals)===2,'Legacy category approval remains available when forced proxy routing is disabled');
+    $resolver=new ReflectionMethod(CatalogMirror::class,'artwork');
+    \XcVm\Core\Config\SettingsManager::set(['tmdb_api_key'=>'PRIVATE_FACTORY_KEY','tmdb_language'=>'en-US']);
+    $first=$resolver->invoke(null);facadeCheck($resolver->invoke(null)===$first,'Worker facade reuses its bounded TMDB resolver across calls in one process');
+    \XcVm\Core\Config\SettingsManager::set(['tmdb_language'=>'ar-EG']);$language=$resolver->invoke(null);
+    facadeCheck($language!==$first,'Changing the TMDB language replaces the process resolver');
+    \XcVm\Core\Config\SettingsManager::set(['tmdb_api_key'=>'PRIVATE_ROTATED_KEY']);$rotated=$resolver->invoke(null);
+    facadeCheck($rotated!==$language,'Rotating the TMDB credential replaces the process resolver');
+    (new ReflectionProperty($rotated,'retryAt'))->setValue($rotated,time()-1);
+    facadeCheck($resolver->invoke(null)!==$rotated,'An expired deferred resolver is reset before its next retry');
     echo json_encode(['accepted'=>true,'actual_facade'=>true,'source_gate_checks'=>$checks,'network_used'=>false,'production_touched'=>false]).PHP_EOL;
 }

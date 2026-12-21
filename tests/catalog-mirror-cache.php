@@ -183,6 +183,21 @@ checkCache(file_get_contents(STREAMS_TMP_PATH . 'stream_900001') === 'UNRELATED_
     && file_get_contents(SERIES_TMP_PATH . 'series_900001') === 'UNRELATED_SERIES_CACHE_SENTINEL'
     && file_get_contents(CACHE_TMP_PATH . 'unrelated_cache') === 'UNRELATED_GENERIC_CACHE_SENTINEL', 'Owned cache refresh leaves unrelated stream, series and generic files untouched');
 
+checkCache((bool) $reader->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY), 'Catalog publication restores the normal buffered MySQL connection');
+$reader->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+CacheInvalidator::refresh($reader, $db, [], $bouquet);
+checkCache(!$reader->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY), 'Catalog publication also preserves a caller that already uses unbuffered reads');
+$reader->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
+$priorMapHash = hash_file('sha256', CACHE_TMP_PATH . 'bouquet_map');
+$pdo->exec('RENAME TABLE bouquets TO cache_fixture_hidden_bouquets');
+$readFailed = false;
+try { CacheInvalidator::refresh($reader, $db, [], $bouquet); }
+catch (PDOException) { $readFailed = true; }
+finally { $pdo->exec('RENAME TABLE cache_fixture_hidden_bouquets TO bouquets'); }
+checkCache($readFailed && $reader->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY)
+    && hash_file('sha256', CACHE_TMP_PATH . 'bouquet_map') === $priorMapHash,
+    'A failed catalog read restores the connection and keeps the previously published map intact');
+
 // A stable incremental sync correctly performs no publication. Change one
 // source-owned field before simulating a real atomic-rename failure in its
 // durable publication pass; the next job must recover the pending intent.
@@ -207,6 +222,45 @@ $freshBouquets = $cache->get('bouquets');$episodesCache = cachedFile(SERIES_TMP_
 checkCache($updated['state'] === 'succeeded' && $freshBouquets[$bouquet]['channels'] === [$otherLive, $live]
     && array_keys($episodesCache) === [1, 2] && array_column($episodesCache[2], 'stream_id') === [$e21, $e22], 'A subsequent sync refreshes real bouquet and episode caches to the new source order');
 checkCache(array_values(array_intersect($cache->get('channel_order'), [899999, 900001])) === [899999, 900001], 'Source reordering still preserves unrelated cached channel order');
+
+// Transport backoff must not commit an empty replacement image, a new artwork
+// fingerprint, or an advanced offset for the deferred movie. Fresh workers
+// honor the SQLite checkpoint without constructing another HTTP request.
+foreach (['TMDB_RATE_LIMIT', 'TMDB_UNAVAILABLE', 'TMDB_AUTH'] as $transportFailure) {
+    $pdo->exec('UPDATE catalog_mirror_items SET artwork_hash="" WHERE source_uuid=' . $pdo->quote($uuid) . ' AND kind="movie" AND external_id="8"');
+    $artBefore = $pdo->query('SELECT artwork_hash,artwork_state,artwork_at FROM catalog_mirror_items WHERE source_uuid=' . $pdo->quote($uuid) . ' AND kind="movie" AND external_id="8"')->fetch(PDO::FETCH_ASSOC);
+    $imageBefore = $pdo->query('SELECT stream_icon,movie_properties FROM streams WHERE id=' . $movie)->fetch(PDO::FETCH_ASSOC);
+    $attempts = 0;$failing = true;
+    $retryArtworks = static function () use (&$attempts, &$failing, &$tmdb, $transportFailure): TmdbArtwork {
+        return new TmdbArtwork(static function (string $path) use (&$attempts, &$failing, &$tmdb, $transportFailure): ?array {
+            $attempts++;if ($failing) throw new RuntimeException($transportFailure);return $tmdb[$path] ?? null;
+        }, ['tmdb_api_key' => 'RETRY_FIXTURE_KEY']);
+    };
+    $queued = $store->queue($sourceId, 'sync');$retryJobId = $queued['id'];
+    $tickRetry = static function () use ($stateDirectory, $pdo, $clients, $retryArtworks, $notify): array {
+        $fresh = new Store($stateDirectory);return (new Engine($fresh, $pdo, $clients, $retryArtworks, $notify, static fn(): bool => false))->work(1.0, 2);
+    };
+    for ($tick = 0; $tick < 120; $tick++) {
+        $result = $tickRetry();$raw = $store->rawJob($retryJobId);
+        if (isset($result['deferred_until']) || $raw['state'] === 'failed') break;
+    }
+    $cursor = json_decode($raw['cursor'], true);
+    checkCache($attempts === 1 && $cursor['kind'] === 1 && $cursor['offset'] === 0
+        && $pdo->query('SELECT artwork_hash,artwork_state,artwork_at FROM catalog_mirror_items WHERE source_uuid=' . $pdo->quote($uuid) . ' AND kind="movie" AND external_id="8"')->fetch(PDO::FETCH_ASSOC) === $artBefore
+        && $pdo->query('SELECT stream_icon,movie_properties FROM streams WHERE id=' . $movie)->fetch(PDO::FETCH_ASSOC) === $imageBefore,
+        'A ' . $transportFailure . ' preserves the same movie offset, old artwork and fingerprint');
+    if ($transportFailure === 'TMDB_AUTH') {
+        checkCache($raw['state'] === 'failed' && $raw['error'] === 'MIRROR_TMDB_AUTH' && !isset($cursor['artwork_retry_at']), 'Invalid TMDB credentials stop with an explicit operator error instead of an endless deferred loop');
+        $failing = false;$retryJobId = $store->queue($sourceId, 'sync')['id'];
+    } else {
+        checkCache($raw['state'] === 'running' && $cursor['artwork_retry_at'] >= time() + 29 && $result['deferred_until'] === $cursor['artwork_retry_at'], 'A transient artwork error persists its bounded retry timestamp');
+        $waiting = $tickRetry();
+        checkCache($attempts === 1 && $waiting['deferred_until'] === $cursor['artwork_retry_at'] && $store->rawJob($retryJobId)['cursor'] === $raw['cursor'], 'A fresh worker before the retry time performs no HTTP request or cursor advance');
+        $cursor['artwork_retry_at'] = time() - 1;$store->change($retryJobId, ['cursor' => $cursor]);$failing = false;
+    }
+    for ($tick = 0; $tick < 120; $tick++) {$tickRetry();$raw = $store->rawJob($retryJobId);if (in_array($raw['state'], ['succeeded', 'failed'], true)) break;}
+    checkCache($raw['state'] === 'succeeded' && $attempts >= 2 && $pdo->query('SELECT artwork_state FROM catalog_mirror_items WHERE source_uuid=' . $pdo->quote($uuid) . ' AND kind="movie" AND external_id="8"')->fetchColumn() === 'matched', 'A repaired TMDB transport resumes and successfully publishes the deferred artwork');
+}
 foreach ($unrelated as $id => $row) checkCache($pdo->query('SELECT * FROM streams WHERE id=' . $id)->fetch(PDO::FETCH_ASSOC) === $row, 'Cache publication never rewrites unrelated channel ' . $id);
 checkCache(protectedCacheRows($pdo) === $protected, 'Cache-enabled jobs leave users, services, settings and task tables unchanged');
 echo json_encode(['real_cache_checks' => $checks, 'private_socket_only' => true, 'cache_enabled' => true,

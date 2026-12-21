@@ -127,7 +127,7 @@
   "errorPermission": "Esta acción solo está disponible para el administrador completo.",
   "errorSourceChanged": "La fuente seleccionada ha cambiado. Actualiza su estado antes de continuar.",
   "errorLimit": "La biblioteca supera el tamaño admitido. Revisa la fuente antes de reintentar.",
-  "errorTmdb": "TMDB no está disponible. Las imágenes quedan vacías hasta que se identifiquen los títulos.",
+  "errorTmdb": "La búsqueda de imágenes de TMDB está en pausa. Si se rechaza el acceso, revise la clave API de TMDB en Ajustes. Se conservan las imágenes guardadas; nunca se copian las imágenes de la fuente.",
   "state_awaiting_approval": "Pendiente de aprobar categorías",
   "phase_review_categories": "Revisa y aprueba los nombres de las categorías antes de publicar esta biblioteca.",
   "reviewEyebrow": "ANTES DE PUBLICAR",

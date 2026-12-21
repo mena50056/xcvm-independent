@@ -8,11 +8,15 @@ namespace XcVm\Domain\External\Mirror {
         public static array $payload = [];
         public static int $status = 200;
         public static ?string $body = null;
+        public static array $headers = [];
+        public static array $starts = [];
     }
     function curl_init(string $url): object { return (object) ['url' => $url, 'options' => []]; }
     function curl_setopt_array(object $handle, array $options): bool { $handle->options = $options; return true; }
     function curl_exec(object $handle): bool {
+        ArtworkHttpFixture::$starts[] = hrtime(true);
         ArtworkHttpFixture::$requests[] = $handle;
+        foreach (ArtworkHttpFixture::$headers as $line) ($handle->options[CURLOPT_HEADERFUNCTION])($handle, $line);
         $body = ArtworkHttpFixture::$body ?? json_encode(ArtworkHttpFixture::$payload, JSON_THROW_ON_ERROR);
         return ($handle->options[CURLOPT_WRITEFUNCTION])($handle, $body) === strlen($body);
     }
@@ -117,7 +121,19 @@ namespace {
         $next = $broken->resolve('movie', ['name' => 'Another Title']);
         check($first['state'] === $state && $next['state'] === $state && $requests === 1, 'Auth, rate limits and outages pause artwork requests without blocking catalog import');
         check(!str_contains(json_encode([$first, $next]), 'PRIVATE_TEST_KEY'), 'Artwork errors never expose API keys or raw transport exceptions');
+        check($failure === 'TMDB_AUTH' ? $broken->authenticationFailed() && $broken->deferredUntil() === null : $broken->deferredUntil() >= time() + 29,
+            'Authentication is explicit while transient failures expose a bounded retry time');
     }
+
+    $retryParser = new ReflectionMethod(TmdbArtwork::class, 'retryAfter');$now = 1700000000;
+    foreach (['120' => 120, '0' => 1, '9999999999' => 3600, '-1' => 30, 'invalid' => 30, str_repeat('9', 129) => 30,
+        gmdate('D, d M Y H:i:s \G\M\T', $now + 600) => 600, gmdate('D, d M Y H:i:s \G\M\T', $now - 30) => 1] as $header => $delay) {
+        check($retryParser->invoke(null, (string) $header, $now) === $now + $delay, 'Retry-After seconds and dates have safe minimum, fallback and one-hour bounds');
+    }
+    $cached = new TmdbArtwork(static fn(): array => ['results' => []], $settings);
+    for ($index = 0; $index < 2055; $index++) $cached->resolve('movie', ['name' => 'Missing fixture ' . $index]);
+    check(count((new ReflectionProperty(TmdbArtwork::class, 'resolved'))->getValue($cached)) === 2048,
+        'Process-reused resolved artwork cache stays bounded across thousands of titles');
 
     $fixtures['/search/movie'] = ['results' => [['id' => 19, 'title' => '1917', 'release_date' => '2019-12-25']]];
     $fixtures['/movie/19'] = ['id' => 19, 'title' => '1917', 'release_date' => '2019-12-25', 'poster_path' => '/numeric.jpg'];
@@ -139,6 +155,20 @@ namespace {
         (new TmdbArtwork(null, ['tmdb_api_key' => 'HEADER.TEST.TOKEN']))->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
         $sent = ArtworkHttpFixture::$requests[0];
         check(!str_contains($sent->url, 'HEADER.TEST.TOKEN') && in_array('Authorization: Bearer HEADER.TEST.TOKEN', $sent->options[CURLOPT_HTTPHEADER], true), 'Read access tokens use an authorization header rather than the query');
+        ArtworkHttpFixture::$status = 429;ArtworkHttpFixture::$headers = ["Retry-After: 120\r\n"];
+        $limited = new TmdbArtwork(null, $settings);$limited->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+        check($limited->deferredUntil() >= time() + 119 && $limited->deferredUntil() <= time() + 120, 'Actual transport parses Retry-After from a429 response');
+        ArtworkHttpFixture::$status = 503;ArtworkHttpFixture::$headers = [];
+        $unavailable = new TmdbArtwork(null, $settings);$unavailable->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+        check($unavailable->deferredUntil() >= time() + 29 && $unavailable->deferredUntil() <= time() + 30, 'A transient server outage uses a30-second retry without exposing response content');
+        ArtworkHttpFixture::$status = 200;ArtworkHttpFixture::$starts = [];
+        for ($index = 0; $index < 3; $index++) (new TmdbArtwork(null, $settings))->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+        $starts = ArtworkHttpFixture::$starts;
+        check(count($starts) === 3 && $starts[1] - $starts[0] >= 99000000 && $starts[2] - $starts[1] >= 99000000,
+            'Actual HTTP starts across resolver instances are paced at no more than ten per second');
+        $fastStart = hrtime(true);
+        for ($index = 0; $index < 20; $index++) (new TmdbArtwork(static fn(): array => ['results' => []], $settings))->resolve('movie', ['name' => 'Injected ' . $index]);
+        check(hrtime(true) - $fastStart < 1000000000, 'Injected unit request callbacks remain unthrottled');
     }
     echo 'Artwork policy assertions: ' . $checks . PHP_EOL;
 }

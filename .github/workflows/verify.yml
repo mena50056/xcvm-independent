@@ -117,6 +117,7 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
           HORUS_MIGRATION_BROWSER_DRIVER: '["node","tests/migration-browser.cjs"]'
       - run: python3 tests/catalog-mirror-mysql.py
+      - run: python3 tests/cache-series-query-mysql.py
       - run: php tests/direct-proxy-cache.php
       - run: python3 tests/movie-protection-save-mysql.py
       - run: python3 tests/lifecycle-remote.py
