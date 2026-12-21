@@ -151,6 +151,7 @@ jobs:
       - run: php tests/panel-branding.php
       - run: php tests/panel-branding-auth.php
       - run: php tests/catalog-mirror-artwork.php
+      - run: sudo unshare --net -- python3 tests/catalog-mirror-keepalive.py
       - run: php tests/catalog-mirror-state.php
       - run: php tests/catalog-mirror-scheduler.php
       - run: php tests/catalog-mirror-import-options.php

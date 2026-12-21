@@ -101,6 +101,12 @@
       "review_note": "Reviewed the exact subscriber player_api route before hosted ManagementMode: it reaches the existing authenticated PlayerApiController after unchanged proxy checks and preserves query/body, entitlement, disable-player-api policy and admin isolation. Added hosted/offline-management route regressions and verification guidance for admin lines, customer MAIN and player profile plus the subscriber journey; no controls or defaults changed.",
       "basis_revision": "830fae628848502fd5a773b69519d2c2fc5c5884",
       "review_id": "9a0116f1c328a2a8c62ff5b2e94011836d2e74c683d232e598e14a41bf18d8ac"
+    },
+    {
+      "reviewed_on": "2026-12-21",
+      "review_note": "Reviewed resolver-owned bounded TMDB HTTPS connection reuse, explicit PHP callback cleanup, lifecycle and isolated TLS regression. Fixed host, TLS, ten HTTP starts per second, body/cache bounds, timeouts, matching, authentication and retry behavior remain unchanged; existing operator instructions and settings remain accurate, so no procedural guide edit is needed.",
+      "basis_revision": "3308d346bbe737a71053852f929ccfa2e84e2cff",
+      "review_id": "85c310c49cc9a4c40ecfc623ef7b11b161e9a37a43c2d66787ba7547d648aa49"
     }
   ]
 }

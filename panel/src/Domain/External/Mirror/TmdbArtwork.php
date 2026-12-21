@@ -31,9 +31,18 @@ final class TmdbArtwork
     private ?string $blockedState = null;
     private ?int $retryAt = null;
     private ?string $failureCode = null;
+    private mixed $httpHandle = null;
 
     public function deferredUntil(): ?int { return $this->retryAt; }
     public function authenticationFailed(): bool { return $this->failureCode === 'TMDB_AUTH'; }
+
+    public function __destruct()
+    {
+        if ($this->httpHandle !== null) {
+            $handle = $this->httpHandle; $this->httpHandle = null;
+            curl_close($handle);
+        }
+    }
 
     /** $request receives a fixed API path and public parameters, never the key. */
     public function __construct(?callable $request = null, ?array $settings = null)
@@ -283,30 +292,49 @@ final class TmdbArtwork
         $headers = ['Accept: application/json'];
         if (str_contains($this->key, '.')) $headers[] = 'Authorization: Bearer ' . $this->key;
         else $parameters['api_key'] = $this->key;
-        $handle = curl_init(self::API . $path . '?' . http_build_query($parameters));
+        if ($this->httpHandle === null) {
+            $handle = curl_init();
+            if ($handle === false) throw new \RuntimeException('TMDB_UNAVAILABLE');
+            $this->httpHandle = $handle;
+        }
+        $handle = $this->httpHandle;
         $body = ''; $retryAfter = '';
-        curl_setopt_array($handle, [
-            CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_CONNECTTIMEOUT_MS => 1000, CURLOPT_TIMEOUT_MS => 3000,
-            CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_USERAGENT => 'CatalogMirror/1.0', CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$retryAfter): int {
-                if (stripos($line, 'Retry-After:') === 0) $retryAfter = strlen($line) <= 160 ? trim(substr($line, 12)) : '';
-                return strlen($line);
-            },
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
-                if (strlen($body) + strlen($chunk) > self::MAX_RESPONSE) return 0;
-                $body .= $chunk;
-                return strlen($chunk);
-            },
-        ]);
-        // Only actual HTTP starts are paced. Injected fixture callbacks and
-        // cache hits make no request and do not wait for this process limiter.
-        while (($wait = self::$lastHttpStart + 100000000 - hrtime(true)) > 0) usleep((int) ceil($wait / 1000));
-        self::$lastHttpStart = hrtime(true);
-        $ok = curl_exec($handle);
-        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        curl_close($handle);
+        try {
+            if (!curl_setopt_array($handle, [
+                CURLOPT_URL => self::API . $path . '?' . http_build_query($parameters),
+                CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_CONNECTTIMEOUT_MS => 1000, CURLOPT_TIMEOUT_MS => 3000,
+                CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_MAXCONNECTS => 1,
+                CURLOPT_USERAGENT => 'CatalogMirror/1.0', CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$retryAfter): int {
+                    if (stripos($line, 'Retry-After:') === 0) $retryAfter = strlen($line) <= 160 ? trim(substr($line, 12)) : '';
+                    return strlen($line);
+                },
+                CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
+                    if (strlen($body) + strlen($chunk) > self::MAX_RESPONSE) return 0;
+                    $body .= $chunk;
+                    return strlen($chunk);
+                },
+            ])) throw new \RuntimeException('TMDB_REQUEST_FAILED');
+            // Only actual HTTP starts are paced. Injected fixture callbacks and
+            // cache hits make no request and do not wait for this process limiter.
+            while (($wait = self::$lastHttpStart + 100000000 - hrtime(true)) > 0) usleep((int) ceil($wait / 1000));
+            self::$lastHttpStart = hrtime(true);
+            $ok = curl_exec($handle);
+            $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        } finally {
+            // PHP can retain callback zvals after curl_reset. Release the
+            // request-capturing callbacks, then reset options without discarding
+            // this resolver's bounded connection cache.
+            try {
+                if (!curl_setopt_array($handle, [CURLOPT_HEADERFUNCTION => null, CURLOPT_WRITEFUNCTION => null])) {
+                    throw new \RuntimeException('TMDB_REQUEST_FAILED');
+                }
+            } finally {
+                curl_reset($handle);
+            }
+        }
         if ($status === 429) { $this->retryAt = self::retryAfter($retryAfter, time()); throw new \RuntimeException('TMDB_RATE_LIMIT'); }
         if ($status === 401 || $status === 403) throw new \RuntimeException('TMDB_AUTH');
         if ($ok === false || $status >= 500 || $status === 0) throw new \RuntimeException('TMDB_UNAVAILABLE');

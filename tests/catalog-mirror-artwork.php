@@ -10,18 +10,47 @@ namespace XcVm\Domain\External\Mirror {
         public static ?string $body = null;
         public static array $headers = [];
         public static array $starts = [];
+        public static int $inits = 0;
+        public static int $issued = 0;
+        public static array $resets = [];
+        public static array $closed = [];
+        public static array $callbackReferences = [];
+        public static bool $failInit = false;
+        public static bool $failOptions = false;
+        public static bool $failCleanup = false;
+        public static ?string $throwAt = null;
     }
-    function curl_init(string $url): object { return (object) ['url' => $url, 'options' => []]; }
-    function curl_setopt_array(object $handle, array $options): bool { $handle->options = $options; return true; }
+    function curl_init(): object|false {
+        ArtworkHttpFixture::$inits++;
+        if (ArtworkHttpFixture::$failInit) { ArtworkHttpFixture::$failInit = false; return false; }
+        return (object) ['id' => ++ArtworkHttpFixture::$issued, 'url' => '', 'options' => []];
+    }
+    function curl_setopt_array(object $handle, array $options): bool {
+        if ($options === [CURLOPT_HEADERFUNCTION => null, CURLOPT_WRITEFUNCTION => null]) {
+            $handle->options[CURLOPT_HEADERFUNCTION] = null;$handle->options[CURLOPT_WRITEFUNCTION] = null;
+            if (ArtworkHttpFixture::$failCleanup) { ArtworkHttpFixture::$failCleanup = false; return false; }
+            return true;
+        }
+        $handle->options = $options;$handle->url = $options[CURLOPT_URL];
+        ArtworkHttpFixture::$callbackReferences = [\WeakReference::create($options[CURLOPT_HEADERFUNCTION]), \WeakReference::create($options[CURLOPT_WRITEFUNCTION])];
+        if (ArtworkHttpFixture::$failOptions) { ArtworkHttpFixture::$failOptions = false; return false; }
+        return true;
+    }
     function curl_exec(object $handle): bool {
         ArtworkHttpFixture::$starts[] = hrtime(true);
-        ArtworkHttpFixture::$requests[] = $handle;
+        $snapshot = clone $handle;unset($snapshot->options[CURLOPT_HEADERFUNCTION], $snapshot->options[CURLOPT_WRITEFUNCTION]);
+        ArtworkHttpFixture::$requests[] = $snapshot;
+        if (ArtworkHttpFixture::$throwAt === 'exec') { ArtworkHttpFixture::$throwAt = null; throw new \RuntimeException('TMDB_REQUEST_FAILED'); }
         foreach (ArtworkHttpFixture::$headers as $line) ($handle->options[CURLOPT_HEADERFUNCTION])($handle, $line);
         $body = ArtworkHttpFixture::$body ?? json_encode(ArtworkHttpFixture::$payload, JSON_THROW_ON_ERROR);
         return ($handle->options[CURLOPT_WRITEFUNCTION])($handle, $body) === strlen($body);
     }
-    function curl_getinfo(object $handle, int $option): int { return ArtworkHttpFixture::$status; }
-    function curl_close(object $handle): void {}
+    function curl_getinfo(object $handle, int $option): int {
+        if (ArtworkHttpFixture::$throwAt === 'getinfo') { ArtworkHttpFixture::$throwAt = null; throw new \RuntimeException('TMDB_REQUEST_FAILED'); }
+        return ArtworkHttpFixture::$status;
+    }
+    function curl_reset(object $handle): void { $handle->options = []; $handle->url = ''; ArtworkHttpFixture::$resets[] = $handle->id; }
+    function curl_close(object $handle): void { ArtworkHttpFixture::$closed[] = $handle->id; }
 }
 
 namespace {
@@ -182,6 +211,79 @@ namespace {
         $fastStart = hrtime(true);
         for ($index = 0; $index < 20; $index++) (new TmdbArtwork(static fn(): array => ['results' => []], $settings))->resolve('movie', ['name' => 'Injected ' . $index]);
         check(hrtime(true) - $fastStart < 1000000000, 'Injected unit request callbacks remain unthrottled');
+
+        $handleProperty = new ReflectionProperty(TmdbArtwork::class, 'httpHandle');
+        ArtworkHttpFixture::$requests = [];ArtworkHttpFixture::$payload = $movie;
+        $inits = ArtworkHttpFixture::$inits;$reuse = new TmdbArtwork(null, $settings);
+        $reuse->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+        $secondMovie = array_replace($movie, ['id' => 13, 'title' => 'Second Fixture', 'original_title' => 'Second Fixture', 'poster_path' => '/second.jpg']);
+        ArtworkHttpFixture::$payload = $secondMovie;
+        $second = $reuse->resolve('movie', ['name' => 'Second Fixture', 'tmdb_id' => 13]);
+        $handle = $handleProperty->getValue($reuse);$id = $handle->id;
+        check($second['state'] === 'matched' && $second['poster'] === 'https://image.tmdb.org/t/p/w500/second.jpg'
+            && count(ArtworkHttpFixture::$requests) === 2 && ArtworkHttpFixture::$inits === $inits + 1
+            && array_column(ArtworkHttpFixture::$requests, 'id') === [$id, $id], 'Two uncached endpoints reuse one resolver-owned handle with separate response bodies');
+        check($handle->options === [] && $handle->url === '' && ArtworkHttpFixture::$callbackReferences[0]->get() === null
+            && ArtworkHttpFixture::$callbackReferences[1]->get() === null, 'Every completed transfer resets URL/header options and body/header callback references');
+        check(ArtworkHttpFixture::$requests[0]->options[CURLOPT_MAXCONNECTS] === 1
+            && !isset(ArtworkHttpFixture::$requests[0]->options[CURLOPT_FRESH_CONNECT]) && !isset(ArtworkHttpFixture::$requests[0]->options[CURLOPT_FORBID_REUSE]), 'Connection cache is bounded without forcing new connections or disabling reuse');
+        $reuse->resolve('movie', ['name' => 'Second Fixture', 'tmdb_id' => 13]);
+        check(count(ArtworkHttpFixture::$requests) === 2 && ArtworkHttpFixture::$inits === $inits + 1, 'An artwork cache hit neither initializes nor executes another handle');
+        ArtworkHttpFixture::$status = 429;ArtworkHttpFixture::$headers = ["Retry-After: 120\r\n"];
+        $reuse->resolve('movie', ['name' => 'Temporarily Limited', 'tmdb_id' => 14]);
+        check($reuse->deferredUntil() >= time() + 119 && $handle->options === [], 'A reused handle preserves rate-limit deferral and clears request callbacks');
+        (new ReflectionProperty(TmdbArtwork::class, 'retryAt'))->setValue($reuse, time() - 1);
+        ArtworkHttpFixture::$status = 200;ArtworkHttpFixture::$headers = [];
+        ArtworkHttpFixture::$payload = array_replace($movie, ['id' => 15, 'title' => 'Uncached Resume', 'original_title' => 'Uncached Resume', 'poster_path' => '/resumed.jpg']);
+        $beforeResume = count(ArtworkHttpFixture::$requests);
+        $resumed = $reuse->resolve('movie', ['name' => 'Uncached Resume', 'tmdb_id' => 15]);
+        check($resumed['state'] === 'matched' && $resumed['poster'] === 'https://image.tmdb.org/t/p/w500/resumed.jpg'
+            && $reuse->deferredUntil() === null && $handle->options === [] && ArtworkHttpFixture::$inits === $inits + 1
+            && count(ArtworkHttpFixture::$requests) === $beforeResume + 1 && ArtworkHttpFixture::$requests[$beforeResume]->id === $id,
+            'A genuinely uncached successful request does not inherit Retry-After or earlier body data');
+        ArtworkHttpFixture::$status = 429;
+        $reuse->resolve('movie', ['name' => 'Limit Without Header', 'tmdb_id' => 16]);
+        check($reuse->deferredUntil() >= time() + 29 && $reuse->deferredUntil() <= time() + 30
+            && count(ArtworkHttpFixture::$requests) === $beforeResume + 2 && $handle->options === [],
+            'A new rate limit without Retry-After uses the thirty-second fallback instead of an earlier header');
+        unset($reuse);check(count(array_filter(ArtworkHttpFixture::$closed, static fn($closed) => $closed === $id)) === 1,
+            'Resolver destruction closes its owned handle exactly once');
+
+        ArtworkHttpFixture::$status = 200;ArtworkHttpFixture::$payload = $movie;
+        ArtworkHttpFixture::$failInit = true;$failedInit = new TmdbArtwork(null, $settings);
+        $result = $failedInit->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+        check($result['state'] === 'pending' && $failedInit->deferredUntil() >= time() + 29 && $handleProperty->getValue($failedInit) === null,
+            'Failed cURL initialization defers without retaining false as a reusable handle');
+        (new ReflectionProperty(TmdbArtwork::class, 'retryAt'))->setValue($failedInit, time() - 1);
+        check($failedInit->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12])['state'] === 'matched', 'A deferred initialization failure can later create a valid handle');
+        unset($failedInit);
+        foreach (['options', 'exec', 'getinfo', 'cleanup'] as $failure) {
+            ArtworkHttpFixture::$requests = [];
+            if ($failure === 'options') ArtworkHttpFixture::$failOptions = true;
+            elseif ($failure === 'cleanup') ArtworkHttpFixture::$failCleanup = true;
+            else ArtworkHttpFixture::$throwAt = $failure;
+            $failing = new TmdbArtwork(null, $settings);$result = $failing->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+            $failedHandle = $handleProperty->getValue($failing);
+            check($result['state'] === 'pending' && $failing->deferredUntil() >= time() + 29 && !$failing->authenticationFailed()
+                && $failedHandle->options === [] && $failedHandle->url === '' && ArtworkHttpFixture::$callbackReferences[0]->get() === null
+                && ArtworkHttpFixture::$callbackReferences[1]->get() === null && count(ArtworkHttpFixture::$requests) === ($failure === 'options' ? 0 : 1),
+                'Setopt, exec/getinfo or cleanup failure resets references and defers without an unsafe extra request');
+            unset($failing);
+        }
+
+        require dirname(__DIR__) . '/panel/src/vendor/autoload.php';
+        $factory = new ReflectionMethod(\XcVm\Domain\External\CatalogMirror::class, 'artwork');
+        \XcVm\Core\Config\SettingsManager::set(['tmdb_api_key' => 'HEADER.TEST.TOKEN', 'tmdb_language' => 'en-US']);
+        ArtworkHttpFixture::$requests = [];$oldResolver = $factory->invoke(null);$oldResolver->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+        $oldId = $handleProperty->getValue($oldResolver)->id;$weak = WeakReference::create($oldResolver);unset($oldResolver);
+        \XcVm\Core\Config\SettingsManager::set(['tmdb_api_key' => 'NEXT_FIXTURE_KEY', 'tmdb_language' => 'fr-FR']);
+        $replacement = $factory->invoke(null);$replacement->resolve('movie', ['name' => 'The Matrix', 'tmdb_id' => 12]);
+        $sent = ArtworkHttpFixture::$requests[1];parse_str((string) parse_url($sent->url, PHP_URL_QUERY), $parameters);
+        check($weak->get() === null && count(array_filter(ArtworkHttpFixture::$closed, static fn($closed) => $closed === $oldId)) === 1
+            && $sent->id !== $oldId && ($parameters['api_key'] ?? null) === 'NEXT_FIXTURE_KEY' && ($parameters['language'] ?? null) === 'fr-FR'
+            && !str_contains(json_encode($sent->options), 'HEADER.TEST.TOKEN'), 'Settings rotation releases the old resolver and never carries its token or language into the new handle');
+        (new ReflectionProperty(\XcVm\Domain\External\CatalogMirror::class, 'artworkResolver'))->setValue(null, null);
+        unset($replacement);\XcVm\Core\Config\SettingsManager::set([]);
     }
     echo 'Artwork policy assertions: ' . $checks . PHP_EOL;
 }

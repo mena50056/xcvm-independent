@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-21",
-  "review_note": "Reviewed the exact subscriber player_api route before hosted ManagementMode: it reaches the existing authenticated PlayerApiController after unchanged proxy checks and preserves query/body, entitlement, disable-player-api policy and admin isolation. Added hosted/offline-management route regressions and verification guidance for admin lines, customer MAIN and player profile plus the subscriber journey; no controls or defaults changed.",
-  "basis_revision": "830fae628848502fd5a773b69519d2c2fc5c5884",
+  "review_note": "Reviewed resolver-owned bounded TMDB HTTPS connection reuse, explicit PHP callback cleanup, lifecycle and isolated TLS regression. Fixed host, TLS, ten HTTP starts per second, body/cache bounds, timeouts, matching, authentication and retry behavior remain unchanged; existing operator instructions and settings remain accurate, so no procedural guide edit is needed.",
+  "basis_revision": "3308d346bbe737a71053852f929ccfa2e84e2cff",
   "sources": {
     "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -909,7 +909,7 @@
     "panel/src/Domain/External/Mirror/Normalizer.php": "ed98fc1ee274aa2645c7a6c673182ccc709f7badb503463e5815a61cb9a6e3ff",
     "panel/src/Domain/External/Mirror/Selection.php": "3c650fbb75aca0e01ded0263f986158bb45bb5b8015fde0bb9721dd392ea0237",
     "panel/src/Domain/External/Mirror/Store.php": "6a2ae19ab4fdb7bbc2879b2ff9b48d61fa38193bdc34ef69bbae5dc90e2fe1f2",
-    "panel/src/Domain/External/Mirror/TmdbArtwork.php": "15e98facda4889b3d6d990db60fb58bb896dcb31b89843da3fb9506176ae2e02",
+    "panel/src/Domain/External/Mirror/TmdbArtwork.php": "6d58661fc6fc18e6e52cebb2ef80ea31de3044af0de3583cb9a0c240cc080d6f",
     "panel/src/Domain/Line/ActiveCodeService.php": "1b1f96f8d920ccd6bf44ac78573e3d22f6327e7009625633b40d0e19d5fd18d5",
     "panel/src/Domain/Line/LineRepository.php": "93b9aeba28660f52020891eb5fe24967dd59a5c32160d365dbc98dbac5a6f857",
     "panel/src/Domain/Line/LineService.php": "9d2303cd7e85af1c846193648c00fb87b62b8626bd6e3cd077726056ea2054ad",
@@ -3123,5 +3123,5 @@
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
   "journeys_sha256": "9ee79f98d05d8ce0e91a8ed5a52c1074c9d6f22182554b6324d31cc505f0800d",
-  "review_id": "9a0116f1c328a2a8c62ff5b2e94011836d2e74c683d232e598e14a41bf18d8ac"
+  "review_id": "85c310c49cc9a4c40ecfc623ef7b11b161e9a37a43c2d66787ba7547d648aa49"
 }
