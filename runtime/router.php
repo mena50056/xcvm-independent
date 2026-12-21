@@ -55,6 +55,27 @@ if(preg_match('~^/live/([^/]+)/([^/]+)/(\d+)\.(ts|m3u8)$~',$path,$m)) {
     $_GET+=['type'=>'live','username'=>rawurldecode($m[1]),'password'=>rawurldecode($m[2]),'stream'=>$m[3],'extension'=>$m[4]];
     $_SERVER['XC_STREAM']='auth';require MAIN_HOME.'Public/stream/index.php';return;
 }
+// Both web players also issue the ordinary Xtream VOD paths. They enter the
+// same subscriber admission as encrypted playlist URLs, never the file handler.
+if(preg_match('~^/(movie|series)(?:/|$)~D',$path)) {
+    if(!preg_match('~^/(movie|series)/([^/]+)/([^/]+)/([1-9][0-9]{0,9})\.([A-Za-z0-9]{1,8})$~D',$path,$m)
+        || (int)$m[4]>2147483647) {
+        http_response_code(400);header('Cache-Control: no-store');echo 'Invalid playback path.';return;
+    }
+    $username=rawurldecode($m[2]);$password=rawurldecode($m[3]);
+    foreach([$username,$password] as $credential) {
+        if($credential==='' || $credential==='.' || $credential==='..'
+            || preg_match('~[\\\\/\x00-\x1f\x7f]~',$credential)) {
+            http_response_code(400);header('Cache-Control: no-store');echo 'Invalid playback path.';return;
+        }
+    }
+    // The path is authoritative. A token or UTC query must not replace its
+    // credentials or turn a movie/episode request into another playback type.
+    unset($_GET['token'],$_GET['utc']);
+    $_GET['type']=$m[1];$_GET['username']=$username;$_GET['password']=$password;
+    $_GET['stream']=$m[4];$_GET['extension']=strtolower($m[5]);
+    $_SERVER['XC_STREAM']='auth';require MAIN_HOME.'Public/stream/index.php';return;
+}
 // Encrypted playlist entries still pass through subscriber admission: the
 // auth endpoint decrypts the token and checks the line, bouquet and output.
 if(preg_match('~^/play/([^/]+)$~',$path,$m)) {

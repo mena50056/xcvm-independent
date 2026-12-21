@@ -12,7 +12,13 @@ class Routes(unittest.TestCase):
 namespace XcVm\Core\Config {class ConstantsInitializer {public static function init($path){}}class ConfigReader{public static function get($key){return 1;}}}
 namespace XcVm\Core\Cache {class FileCache{public static function getCache($key){return match($key){'proxy_servers'=>['192.0.2.2'=>['server_type'=>1,'enabled'=>1,'parent_id'=>[1]]],'servers'=>[1=>['enable_proxy'=>1]],'settings'=>['restreamer_bypass_proxy'=>0],default=>[]};}}}
 ''')
-  (root/'app/Public/stream/index.php').write_text('<?php header("Content-Type: application/json");echo json_encode(["handler"=>$_SERVER["XC_STREAM"],"token"=>$_GET["token"]??null]);')
+  (root/'app/Public/stream/index.php').write_text(r'''<?php
+if(isset($_GET['type'])) {
+ if(!in_array($_GET['username']??'', ['viewer','viewer name','viewer%20name'],true)||($_GET['password']??'')!=='private') {http_response_code(401);echo '<html><body>Unauthorized</body></html>';return;}
+ header('Content-Type: application/json');echo json_encode(['handler'=>$_SERVER['XC_STREAM'],'type'=>$_GET['type'],'username'=>$_GET['username'],'password'=>$_GET['password'],'stream'=>$_GET['stream'],'extension'=>$_GET['extension'],'query_token_present'=>isset($_GET['token']),'query_utc_present'=>isset($_GET['utc']),'range'=>$_SERVER['HTTP_RANGE']??null]);return;
+}
+header('Content-Type: application/json');echo json_encode(['handler'=>$_SERVER['XC_STREAM'],'token'=>$_GET['token']??null]);
+''')
   (root/'app/Public/index.php').write_text('<?php http_response_code(404);echo "not-found";')
   with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
   cls.url=f'http://127.0.0.1:{port}';cls.process=subprocess.Popen(['php','-S',f'127.0.0.1:{port}',str(root/'router.php')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -22,9 +28,10 @@ namespace XcVm\Core\Cache {class FileCache{public static function getCache($key)
    except OSError:time.sleep(.1)
  @classmethod
  def tearDownClass(cls):cls.process.terminate();cls.process.wait();cls.tmp.cleanup()
- def request(self,path,proxy=True):
+ def request(self,path,proxy=True,data=None,extra_headers=None):
   headers={'X-Real-IP':'192.0.2.2','X-Forwarded-For':'198.51.100.7'} if proxy else {'X-IP':'192.0.2.2'}
-  try:response=urllib.request.urlopen(urllib.request.Request(self.url+path,headers=headers),timeout=5)
+  headers.update(extra_headers or {})
+  try:response=urllib.request.urlopen(urllib.request.Request(self.url+path,data=data,headers=headers),timeout=5)
   except urllib.error.HTTPError as error:response=error
   with response:return response.status,response.read().decode()
  def test_encrypted_entries_dispatch_to_admission_instead_of_direct_media(self):
@@ -61,4 +68,43 @@ namespace XcVm\Core\Cache {class FileCache{public static function getCache($key)
     status,body=self.request(path,proxy=False)
     self.assertEqual(status,403)
     self.assertIn('Proxy access required',body)
+ def test_web_player_movie_and_episode_paths_enter_subscriber_admission(self):
+  for kind in ['movie','series']:
+   for extension in ['mp4','mkv','m4v','avi','ts','MP4']:
+    with self.subTest(kind=kind,extension=extension):
+     status,body=self.request('/'+kind+'/viewer/private/53.'+extension)
+     self.assertEqual(status,200)
+     self.assertEqual(json.loads(body),{'handler':'auth','type':kind,'username':'viewer','password':'private','stream':'53','extension':extension.lower(),'query_token_present':False,'query_utc_present':False,'range':None})
+ def test_vod_path_owns_fields_over_scalar_array_and_json_query_alternatives(self):
+  query='?username[]=other&password=wrong&type=live&stream[]=999&extension=ts&token[]=other&utc=1'
+  for kind in ['movie','series']:
+   for data in [None,b'{"username":"other","password":"wrong","type":"live","stream":999}']:
+    with self.subTest(kind=kind,json_body=data is not None):
+     status,body=self.request('/'+kind+'/viewer/private/53.mkv'+query,data=data,extra_headers={'Content-Type':'application/json'})
+     self.assertEqual(status,200)
+     actual=json.loads(body)
+     self.assertEqual([actual[k] for k in ['handler','type','username','password','stream','extension']],['auth',kind,'viewer','private','53','mkv'])
+     self.assertFalse(actual['query_token_present']);self.assertFalse(actual['query_utc_present'])
+ def test_vod_credentials_are_decoded_once_and_range_is_forwarded(self):
+  for encoded,expected in [('viewer%20name','viewer name'),('viewer%2520name','viewer%20name')]:
+   status,body=self.request('/movie/'+encoded+'/private/53.mp4',extra_headers={'Range':'bytes=1048576-1052671'})
+   self.assertEqual(status,200);actual=json.loads(body)
+   self.assertEqual(actual['username'],expected);self.assertEqual(actual['range'],'bytes=1048576-1052671')
+ def test_friendly_vod_still_rejects_invalid_subscriber_credentials(self):
+  for kind in ['movie','series']:
+   status,body=self.request('/'+kind+'/viewer/wrong/53.mkv')
+   self.assertEqual(status,401);self.assertIn('Unauthorized',body)
+ def test_friendly_vod_cannot_bypass_required_proxy_with_spoofed_headers(self):
+  for kind in ['movie','series']:
+   status,body=self.request('/'+kind+'/viewer/private/53.mkv',proxy=False)
+   self.assertEqual(status,403);self.assertIn('Proxy access required',body)
+ def test_malformed_vod_paths_never_reach_media_or_management_handlers(self):
+  paths=['/movie','/series/','/movie/viewer/private/0.mkv','/movie/viewer/private/01.mkv','/movie/viewer/private/2147483648.mkv',
+         '/movie/viewer/private/53.mkv/extra','/movie/viewer/private/53.%2e%2e','/movie/viewer/private/53.123456789',
+         '/movie/viewer%2Fother/private/53.mkv','/series/viewer/private%5Cother/53.mp4','/movie/%2e%2e/private/53.mkv',
+         '/series/viewer/%00private/53.mp4','/movie/viewer/private/%2e%2e.mkv','/series/viewer/private/53.mp4%0a']
+  for path in paths:
+   with self.subTest(path=path):
+    status,body=self.request(path)
+    self.assertEqual(status,400);self.assertIn('Invalid playback path',body)
 if __name__=='__main__':unittest.main()
