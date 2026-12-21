@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-21",
-  "review_note": "Reviewed TMDB resolver error classification and Engine/Importer write ordering: malformed and unexpected responses now defer the same item before artwork or cursor writes, while rejected credentials remain terminal; extended adapter and real MariaDB regression cases and updated both related topics and journeys. Settings controls, defaults, no-match behavior and existing permissions are unchanged.",
-  "basis_revision": "40daad99d8428fb533a3b40b88df0039833d3cd9",
+  "review_note": "Reviewed the exact subscriber player_api route before hosted ManagementMode: it reaches the existing authenticated PlayerApiController after unchanged proxy checks and preserves query/body, entitlement, disable-player-api policy and admin isolation. Added hosted/offline-management route regressions and verification guidance for admin lines, customer MAIN and player profile plus the subscriber journey; no controls or defaults changed.",
+  "basis_revision": "830fae628848502fd5a773b69519d2c2fc5c5884",
   "sources": {
     "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -2882,7 +2882,7 @@
     "runtime/proxy-origin-health.php": "375ae942bc9e9562621906bfc103fc5ced8a894483e7be0fac9ae0bad4b658ad",
     "runtime/proxy-postcheck.php": "ee8ff97cc27926e1fd11c41ce66100d57c63e9d71c38676e984808a69cf56a3d",
     "runtime/proxy-sync.php": "9c0e05bab43a840ef78a4844ce46c358298302891aebf9746350ce6aa5586da0",
-    "runtime/router.php": "7fc7258dc17fa128a154f1971e32c240b4e1e8eeb7ec7d0a7c920f27efc94e3c",
+    "runtime/router.php": "139b8a9b2745e1cc17f7a124ca9602aa26842fb7399b716581184e9776cd5a9e",
     "runtime/ui-main/Access.php": "78e62a65e0d6430e3efc4038562677d9ab7b1d0fc0993a5e42237598a4dfe8d2",
     "runtime/ui-main/Database.php": "71884574eede2c69c2f1199701e7805221a3090797724f4f5d058f6c0ee3372d",
     "runtime/ui-main/Files.php": "d788c5adb5076b611025ba12daf3366af6446f592e0a2630d5d43bb951b9fc9b",
@@ -2952,7 +2952,7 @@
     "admin:user_mass": "752b93e22462033c4b85b27cc60cc604a9adb092359d7b7c47bf0b6abc1dcaae",
     "admin:groups": "a23dd25b093dfc2d27da3120b27534f3a53a43661ba4330e0796793f7dc33ef9",
     "admin:group": "bd1c74d64cf6ca7e04428097eebf00e5fd9f2dd56ef6f5f3dccae1db1c3ee4eb",
-    "admin:lines": "bca47bd20b4e4e3e95026b5c89c6aafe86cf1c37e95e978a7dcd095b90da6493",
+    "admin:lines": "7aef2a6aa901ecf8ea0dd12c9c44b795e0e240ebb7cf2594a1bb876d1bc04e3d",
     "admin:line": "e9b2fc52260d975a2bd1571a650f74b58c1fad1318738bc9d4c1db3c79621f0e",
     "admin:line_mass": "388558220d8b8d8812e2b4486319dc32636597ae0df9927562fd81405e358bb5",
     "admin:packages": "22d3642da57486848785d30901564aa92ad79369ed45698d4effe507e17f470a",
@@ -3078,7 +3078,7 @@
     "player_v2:movie": "7e6ea9c733be65140a903c12649df9cee7a7757d0f169c6839bfe96199ecb940",
     "player_v2:series": "159aefaca0c57348d8502d4ddc03aec34441e9152340d434a8431da163097f88",
     "player_v2:episodes": "2f9a9339cae1d44210a8ca806927fc921dc18f73153c149b44d79c88c70c76ed",
-    "player_v2:profile": "30226d0dacad9e1142242407b9749ca406da8c06c8796d42ff27e5eebc8a5af8",
+    "player_v2:profile": "19e16ebc3d94ebb0bff8c38f65dc4e0f46f61e8d790b4ddbc48bf7f3703ad3e0",
     "player_v2:logout": "9864b038a2eafd703e5850b897f09f0aa916fb87f23d0964e251836fe9cd3dc2",
     "player_v2:listings": "d6e5a8f0c683e81e9cfc1f926410eff7991753bc5337ff371af45f8d804656c6",
     "player_v2:proxy": "3c3b3e52e1c6175bce2b1b7967a86a1989f49927b9b75e1d35f4ed1c3465fd5c",
@@ -3092,7 +3092,7 @@
     "player_v2:refresh": "d7943f386430dd6547cb3f22ea5b5ac806e3e3d76f7bfc82c4f203d24e9508e5",
     "client:login": "7145a541703f2c8d4cf63cb69b44f6fa1455f7cee3079dfb706a19d8174f108e",
     "client:home": "927e36e3c9adf153bdd2d71c67b874c6a4c07bf548c351857926d6d9428886e4",
-    "client:main": "3cc92535f4013dee96bb75c37ac70b8d31a2472f46ca7f8b2705395b7fa6db4c",
+    "client:main": "5c4a4c86f5ce7e693345d14c4c88314e13138d0e31a7b1de12a0ea44156b3071",
     "client:plan": "debfcfe3cfb1423e884bc3a077974d5eabd5fa043edc821e1d2ee318076a722d",
     "client:credentials": "cdeeb4125b6b7694c9a5747a42d4b833b95bc44f503ca66c456eae232ebedb72",
     "client:activity": "5394dd054cfc8b8330092c2dce318dd7866d1f359bbd4729061460f86aebe53e",
@@ -3122,6 +3122,6 @@
     "player_v2:usage_guide": "a7943fe092e7e6cbecd05bf7a40f0de82e609fffca365298382c8960a19863a3"
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
-  "journeys_sha256": "4929ef5a07c484401475cf04a9ae39f79f9c944e00826d9cbb1c7e7626d382f1",
-  "review_id": "4b916b94029ae39b797a456e858484863bb5f7cf5f57dccdc7d013495eb296ef"
+  "journeys_sha256": "9ee79f98d05d8ce0e91a8ed5a52c1074c9d6f22182554b6324d31cc505f0800d",
+  "review_id": "9a0116f1c328a2a8c62ff5b2e94011836d2e74c683d232e598e14a41bf18d8ac"
 }

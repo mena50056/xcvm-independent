@@ -36,6 +36,11 @@ if(!str_starts_with($path,'/horus_xc/assets/')) {
 if($path==='/horus-proxy/v1/sync'){require __DIR__.'/proxy-sync.php';return;}
 if($path==='/.well-known/horus-proxy-origin'){require __DIR__.'/proxy-origin-health.php';return;}
 if(str_starts_with($path,'/cluster/v1/')){require __DIR__.'/cluster-http.php';return;}
+// Subscriber application metadata remains on MAIN when management is hosted.
+if($path==='/player_api.php') {
+    $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='player_api';
+    require MAIN_HOME.'Public/index.php';return;
+}
 // Public playlist downloads use subscriber authentication, never an admin session.
 if (in_array($path, ['/get.php', '/playlist', '/playlist.php', '/api/playlist'], true)
     || preg_match('~^/playlist/([^/]+)/([^/]+)(?:/([^/]+))?$~', $path, $playlistCredentials)

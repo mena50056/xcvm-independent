@@ -95,6 +95,12 @@
       "review_note": "Reviewed TMDB resolver error classification and Engine/Importer write ordering: malformed and unexpected responses now defer the same item before artwork or cursor writes, while rejected credentials remain terminal; extended adapter and real MariaDB regression cases and updated both related topics and journeys. Settings controls, defaults, no-match behavior and existing permissions are unchanged.",
       "basis_revision": "40daad99d8428fb533a3b40b88df0039833d3cd9",
       "review_id": "4b916b94029ae39b797a456e858484863bb5f7cf5f57dccdc7d013495eb296ef"
+    },
+    {
+      "reviewed_on": "2026-12-21",
+      "review_note": "Reviewed the exact subscriber player_api route before hosted ManagementMode: it reaches the existing authenticated PlayerApiController after unchanged proxy checks and preserves query/body, entitlement, disable-player-api policy and admin isolation. Added hosted/offline-management route regressions and verification guidance for admin lines, customer MAIN and player profile plus the subscriber journey; no controls or defaults changed.",
+      "basis_revision": "830fae628848502fd5a773b69519d2c2fc5c5884",
+      "review_id": "9a0116f1c328a2a8c62ff5b2e94011836d2e74c683d232e598e14a41bf18d8ac"
     }
   ]
 }

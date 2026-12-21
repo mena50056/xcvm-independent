@@ -1,11 +1,14 @@
 """Real runtime route dispatch and proxy enforcement, with isolated admission doubles."""
-import json,pathlib,socket,subprocess,tempfile,time,unittest,urllib.request,urllib.error,shutil
+import hashlib,json,os,pathlib,socket,subprocess,tempfile,time,unittest,urllib.request,urllib.error,shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 class Routes(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   cls.tmp=tempfile.TemporaryDirectory();root=pathlib.Path(cls.tmp.name);cls.root=root
   shutil.copyfile(ROOT/'runtime/router.php',root/'router.php');shutil.copyfile(ROOT/'runtime/ProxyPeer.php',root/'ProxyPeer.php')
+  shutil.copyfile(ROOT/'runtime/ManagementMode.php',root/'ManagementMode.php');shutil.copyfile(ROOT/'runtime/ConnectProtocol.php',root/'ConnectProtocol.php')
+  cls.state=root/'state';cls.state.mkdir(mode=0o700);cls.management=cls.state/'management.json'
+  cls.management.write_text(json.dumps({'mode':'hosted','ui_origin':'https://offline-ui.invalid'}));cls.management.chmod(0o600)
   (root/'bootstrap.php').write_text('<?php define("MAIN_HOME",__DIR__."/app/");')
   (root/'app/vendor').mkdir(parents=True);(root/'app/Public/stream').mkdir(parents=True)
   (root/'app/vendor/autoload.php').write_text(r'''<?php
@@ -19,9 +22,16 @@ if(isset($_GET['type'])) {
 }
 header('Content-Type: application/json');echo json_encode(['handler'=>$_SERVER['XC_STREAM'],'token'=>$_GET['token']??null]);
 ''')
-  (root/'app/Public/index.php').write_text('<?php http_response_code(404);echo "not-found";')
+  (root/'app/Public/index.php').write_text(r'''<?php
+if(($_SERVER['XC_SCOPE']??'')==='api'&&in_array($_SERVER['XC_API']??'', ['player_api','playlist'],true)) {
+ header('Content-Type: application/json');
+ if(($_GET['username']??null)!=='viewer'||($_GET['password']??null)!=='private') {http_response_code(401);echo json_encode(['user_info'=>['auth'=>0]]);return;}
+ echo json_encode(['scope'=>$_SERVER['XC_SCOPE'],'handler'=>$_SERVER['XC_API'],'action'=>$_GET['action']??null,'category_id'=>$_GET['category_id']??null,'body_sha256'=>hash('sha256',file_get_contents('php://input'))]);return;
+}
+http_response_code(404);echo 'not-found';
+''')
   with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
-  cls.url=f'http://127.0.0.1:{port}';cls.process=subprocess.Popen(['php','-S',f'127.0.0.1:{port}',str(root/'router.php')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+  cls.url=f'http://127.0.0.1:{port}';cls.process=subprocess.Popen(['php','-S',f'127.0.0.1:{port}',str(root/'router.php')],env=dict(os.environ,XCVM_LAB_STATE=str(cls.state)),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   for _ in range(50):
    try:urllib.request.urlopen(cls.url+'/horus_xc/test').close()
    except urllib.error.HTTPError:break
@@ -107,4 +117,38 @@ header('Content-Type: application/json');echo json_encode(['handler'=>$_SERVER['
    with self.subTest(path=path):
     status,body=self.request(path)
     self.assertEqual(status,400);self.assertIn('Invalid playback path',body)
+ def test_subscriber_player_api_dispatches_before_offline_hosted_management(self):
+  status,body=self.request('/player_api.php?username=viewer&password=private&action=get_series&category_id=316')
+  self.assertEqual(status,200);actual=json.loads(body)
+  self.assertEqual([actual[k] for k in ['scope','handler','action','category_id']],['api','player_api','get_series','316'])
+  status,body=self.request('/horus_xc/login')
+  self.assertEqual(status,404);self.assertEqual(json.loads(body)['error'],'MANAGEMENT_REMOTE_ONLY')
+ def test_player_api_keeps_query_values_and_raw_body_for_existing_normalizer(self):
+  raw=b'{"username":"other","password":"wrong","action":"get_vod_streams"}'
+  status,body=self.request('/player_api.php?username=viewer&password=private&action=get_series&category_id=316&XC_SCOPE=admin&XC_API=playlist',data=raw,extra_headers={'Content-Type':'application/json'})
+  self.assertEqual(status,200);actual=json.loads(body)
+  self.assertEqual([actual[k] for k in ['scope','handler','action','category_id']],['api','player_api','get_series','316'])
+  self.assertEqual(actual['body_sha256'],hashlib.sha256(raw).hexdigest())
+ def test_player_api_still_enters_existing_subscriber_rejection(self):
+  for query in ['', '?username=viewer&password=wrong', '?username[]=viewer&password=private', '?token=opaque-signed&action=get_live_categories']:
+   with self.subTest(query=query):
+    status,body=self.request('/player_api.php'+query)
+    self.assertEqual(status,401);self.assertEqual(json.loads(body),{'user_info':{'auth':0}})
+ def test_only_exact_player_api_path_is_exposed_on_hosted_main(self):
+  for path in ['/player_api.php/','/player_api.php/extra','/PLAYER_API.php','/player_api%2ephp','/panel_api.php']:
+   with self.subTest(path=path):
+    status,body=self.request(path+'?username=viewer&password=private')
+    self.assertEqual(status,404);self.assertEqual(json.loads(body)['error'],'MANAGEMENT_REMOTE_ONLY')
+ def test_unavailable_management_configuration_does_not_block_subscriber_routes(self):
+  original=self.management.read_bytes();self.management.write_text('invalid management JSON')
+  try:
+   status,body=self.request('/player_api.php?username=viewer&password=private&action=get_live_categories')
+   self.assertEqual(status,200);self.assertEqual(json.loads(body)['handler'],'player_api')
+   status,body=self.request('/get.php?username=viewer&password=private&type=m3u')
+   self.assertEqual(status,200);self.assertEqual(json.loads(body)['handler'],'playlist')
+   status,body=self.request('/movie/viewer/private/53.mkv')
+   self.assertEqual(status,200);self.assertEqual(json.loads(body)['handler'],'auth')
+   status,body=self.request('/horus_xc/login')
+   self.assertEqual(status,503);self.assertEqual(json.loads(body)['error'],'MANAGEMENT_CONFIG_UNAVAILABLE')
+  finally:self.management.write_bytes(original)
 if __name__=='__main__':unittest.main()
