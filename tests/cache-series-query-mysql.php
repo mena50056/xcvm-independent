@@ -69,6 +69,25 @@ function hasFilesort(mixed $value): bool {
     return false;
 }
 
+/** MariaDB10.6 JSON repeats sibling "table" keys; json_decode drops earlier ones.
+ * Traditional EXPLAIN preserves every joined table as a structured result row.
+ */
+function traditionalFilesort(array $explain): bool {
+    foreach ($explain as $row) {
+        if (stripos((string)($row['Extra'] ?? ''), 'Using filesort') !== false) return true;
+    }
+    return false;
+}
+function coveringOrderUsed(array $explain): bool {
+    if (traditionalFilesort($explain)) return false;
+    $episodeRows = [];
+    foreach ($explain as $row) {
+        if (($row['table'] ?? null) === 'e') $episodeRows[] = $row;
+    }
+    return count($episodeRows) === 1 && ($episodeRows[0]['key'] ?? null) === 'idx_episode_cache_order'
+        && in_array('using index', array_map(static fn($value) => strtolower(trim($value)), explode(';', (string)($episodeRows[0]['Extra'] ?? ''))), true);
+}
+
 foreach (['CACHE_TMP_PATH','SERIES_TMP_PATH','LINES_TMP_PATH'] as $constant) define($constant, $work . '/cache/');
 mkdir($work . '/cache', 0700);
 
@@ -128,8 +147,33 @@ $migrationSeconds = microtime(true) - $migrationStarted;
 $pdo->exec(str_replace('`streams_episodes`', '`streams_episodes_fresh`', $fresh));
 $freshMigration = str_replace('`streams_episodes`', '`streams_episodes_fresh`', $migration);
 $pdo->exec($freshMigration); $pdo->exec($freshMigration); indexDefinition($pdo, 'streams_episodes_fresh');
-$afterPlan = json_decode((string)$pdo->query('EXPLAIN FORMAT=JSON ' . $new . ' LIMIT 0,10000')->fetchColumn(), true, 128, JSON_THROW_ON_ERROR);
-need(!hasFilesort($afterPlan) && str_contains(json_encode($afterPlan), 'idx_episode_cache_order'), 'COVERING_ORDER_NOT_USED');
+$afterPlanRaw = (string)$pdo->query('EXPLAIN FORMAT=JSON ' . $new . ' LIMIT 0,10000')->fetchColumn();
+$afterPlan = json_decode($afterPlanRaw, true, 128, JSON_THROW_ON_ERROR);
+$afterTraditional = $pdo->query('EXPLAIN ' . $new . ' LIMIT 0,10000')->fetchAll(PDO::FETCH_ASSOC);
+if (!coveringOrderUsed($afterTraditional)) {
+    // Only synthetic fixture identifiers and the actual server/optimizer plan.
+    // Preserve the performance requirement while making CI failures actionable.
+    fwrite(STDERR, json_encode(['diagnostic' => 'COVERING_ORDER_NOT_USED', 'server_version' => $pdo->getAttribute(PDO::ATTR_SERVER_VERSION),
+        'query' => $new . ' LIMIT 0,10000', 'index' => $pdo->query('SHOW INDEX FROM `streams_episodes`')->fetchAll(PDO::FETCH_ASSOC),
+        'explain' => $afterPlan, 'raw_explain_json' => $afterPlanRaw,
+        'traditional_explain' => $afterTraditional], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
+}
+need(coveringOrderUsed($afterTraditional), 'COVERING_ORDER_NOT_USED');
+// Negative cases use the real plan rows: a sort in either table, the wrong
+// episode index, or a noncovering episode scan must still reject the plan.
+foreach (array_keys($afterTraditional) as $rowIndex) {
+    $bad = $afterTraditional; $bad[$rowIndex]['Extra'] .= '; Using filesort';
+    need(!coveringOrderUsed($bad), 'FILESORT_ASSERTION_MUST_CHECK_EVERY_TABLE');
+}
+foreach ($afterTraditional as $rowIndex => $row) {
+    if (($row['table'] ?? null) !== 'e') continue;
+    $bad = $afterTraditional; $bad[$rowIndex]['key'] = 'PRIMARY';
+    need(!coveringOrderUsed($bad), 'WRONG_EPISODE_INDEX_MUST_REJECT');
+    $bad = $afterTraditional; $bad[$rowIndex]['Extra'] = 'Using where';
+    need(!coveringOrderUsed($bad), 'NONCOVERING_EPISODE_INDEX_MUST_REJECT');
+    $bad[$rowIndex]['Extra'] = 'Using index condition';
+    need(!coveringOrderUsed($bad), 'INDEX_CONDITION_IS_NOT_COVERING');
+}
 $afterChecksum = checksum($pdo, $new);
 need($afterChecksum['rows'] === $beforeChecksum['rows'] && $afterChecksum['sha256'] === $beforeChecksum['sha256'], 'FULL_SEQUENCE_CHANGED');
 $pages = [];
@@ -146,8 +190,11 @@ $report = ['accepted' => true, 'real_database' => $pdo->getAttribute(PDO::ATTR_S
     'missing_index_correct' => true, 'migration_new_then_repeat_passed' => true, 'fresh_install_existing_index_repeat_passed' => true,
     'migration_seconds' => round($migrationSeconds, 4), 'index_columns' => $firstIndex,
     'full_sequence_baseline' => $beforeChecksum, 'full_sequence_indexed' => $afterChecksum,
-    'baseline_plan_has_filesort' => hasFilesort($beforePlan), 'indexed_plan_has_filesort' => hasFilesort($afterPlan),
-    'baseline_explain' => $beforePlan, 'indexed_explain' => $afterPlan, 'pages' => $pages,
+    'baseline_plan_has_filesort' => hasFilesort($beforePlan), 'indexed_plan_has_filesort' => traditionalFilesort($afterTraditional),
+    'indexed_covering_order_proven_by_traditional_explain' => coveringOrderUsed($afterTraditional),
+    'bad_filesort_wrong_key_and_noncovering_plan_rejected' => true,
+    'baseline_explain' => $beforePlan, 'indexed_explain' => $afterPlan,
+    'indexed_explain_raw_json' => $afterPlanRaw, 'indexed_traditional_explain' => $afterTraditional, 'pages' => $pages,
     'actual_generateSeries_without_index' => $writerWithoutIndex, 'actual_generateSeries_with_valid_index' => $writerWithIndex,
     'timing_assertion' => 'none; measured values are descriptive for this isolated host', 'production_contacted' => false];
 echo json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
