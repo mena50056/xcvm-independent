@@ -113,6 +113,12 @@
       "review_note": "Reviewed Xtream and Master group trial-credit conversion: only all-zero decimal fractions normalize lexically to equal integers; source rows, other fields, integer limits and conflict-blocking policies remain unchanged. Updated migration instructions and added real SQL fixture coverage.",
       "basis_revision": "02970588f5ef76069bfd0b88fc4365b2b428d488",
       "review_id": "cd4ccfc7788058bcee21ecde1bc2e08bf48d17ec6b685b03f917e044291897cc"
+    },
+    {
+      "reviewed_on": "2026-12-28",
+      "review_note": "Reviewed internal Master migration evidence: preserve source code namespaces, exact code and typed expiry values and all device bindings with replay verification; strict episode evidence rejects fractions, compound ranges and ambiguous seasons. Documented metadata-only resolution, unchanged native redemption and current wizard defaults, missing-reference review and no production import.",
+      "basis_revision": "efac182c0493c6123459dd2e7ee485c5b06d9b8a",
+      "review_id": "cfbadd02c7cad56b64541e1a5fe6c0882c4d8a4ab2354426c4c8060adfecf3aa"
     }
   ]
 }

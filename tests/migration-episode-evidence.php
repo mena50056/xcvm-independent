@@ -1,0 +1,78 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__).'/panel/src/Domain/Migration/EpisodeNumberEvidence.php';
+use XcVm\Domain\Migration\EpisodeNumberEvidence;
+
+$cases=[
+ ['Structured marker','Fixture.S01E02.1080p',null,1,2,'structured_title_source_season',''],
+ ['Structured separators','Fixture s 02 e_003',null,'2',3,'structured_title_source_season',''],
+ ['Arabic label','الحلقة ١٢',null,3,12,'episode_label_source_season',''],
+ ['Persian label digits','Episode ۱۲',null,3,12,'episode_label_source_season',''],
+ ['Hindi marker digits','S०१E०२',null,1,2,'structured_title_source_season',''],
+ ['Unicode supplementary digits','S𝟘𝟙E𝟘𝟚',null,1,2,'structured_title_source_season',''],
+ ['Special season zero','S00E01',null,0,1,'structured_title_source_season',''],
+ ['Explicit source season','Season 1 Episode 2',null,1,2,'episode_label_source_season',''],
+ ['Arabic source season','الموسم ١ الحلقة ٢',null,1,2,'episode_label_source_season',''],
+ ['Repeated consistent markers','S01E02 Episode 2',null,1,2,'structured_title_source_season',''],
+ ['Source season contradiction','S02E03',null,1,null,'unresolved','title_season_conflicts_source'],
+ ['Explicit season contradiction','Season 2 Episode 3',null,1,null,'unresolved','title_season_conflicts_source'],
+ ['Conflicting title episodes','S01E02 Episode 3',null,1,null,'unresolved','conflicting_explicit_title_markers'],
+ ['Conflicting title seasons','S01E02 Season 2',null,1,null,'unresolved','conflicting_explicit_title_markers'],
+ ['Compound range','S01E01-E02',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Compound adjacent marker','S01E01E02',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Compound episode labels','Episode 1/2',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Resolution is not a range','Episode 12 - 1080p',null,1,12,'episode_label_source_season',''],
+ ['Numeric suffix ignored','Fixture 12',null,1,null,'unresolved','no_authoritative_episode_marker'],
+ ['NxM ignored','Fixture 1x12',null,1,null,'unresolved','no_authoritative_episode_marker'],
+ ['Junk ignored','random title',null,1,null,'unresolved','no_authoritative_episode_marker'],
+ ['Plain Arabic ignored','مسلسل تجريبي ١٢',null,1,null,'unresolved','no_authoritative_episode_marker'],
+ ['Metadata episode','Fixture','{"episode_num":4,"season":1}',1,4,'explicit_metadata_source_season',''],
+ ['Nested metadata episode','Fixture','{"episode":{"number":4,"season":1}}',1,4,'explicit_metadata_source_season',''],
+ ['Integral metadata float','Fixture','{"episode_num":4.0,"season":1.0}',1.0,4,'explicit_metadata_source_season',''],
+ ['Metadata special zero season','Fixture','{"episode_num":1,"season":0}',0,1,'explicit_metadata_source_season',''],
+ ['Matching title metadata','S01E02','{"episode_num":2,"season":1}',1,2,'explicit_metadata_source_season',''],
+ ['Title metadata contradiction','S01E02','{"episode_num":3,"season":1}',1,null,'unresolved','title_episode_conflicts_metadata'],
+ ['Metadata season contradiction','Episode 2','{"season":2}',1,null,'unresolved','metadata_season_conflicts_source'],
+ ['Conflicting metadata episodes','Fixture','{"episode_num":2,"episode_number":3}',1,null,'unresolved','conflicting_explicit_metadata_markers'],
+ ['Invalid metadata number','Episode 2','{"episode_num":"junk"}',1,null,'unresolved','invalid_explicit_metadata_marker'],
+ ['Invalid JSON metadata','Episode 2','{',1,null,'unresolved','metadata_invalid_json'],
+ ['Metadata input object rejected','Episode 2',(object)['episode_num'=>2],1,null,'unresolved','metadata_not_json_text'],
+ ['Stored empty list absent','Episode 2','[]',1,2,'episode_label_source_season',''],
+ ['Stored scalar absent','Episode 2','4',1,2,'episode_label_source_season',''],
+ ['Zero episode rejected','S01E00',null,1,null,'unresolved','invalid_explicit_episode_marker'],
+ ['Missing source season','Episode 2',null,null,null,'unresolved','source_season_not_nonnegative_integer'],
+ ['Negative source season','Episode 2',null,-1,null,'unresolved','source_season_not_nonnegative_integer'],
+ ['Boolean source season','Episode 2',null,true,null,'unresolved','source_season_not_nonnegative_integer'],
+ ['Missing title','',null,1,null,'unresolved','no_authoritative_episode_marker'],
+ ['Null title',null,null,1,null,'unresolved','title_not_text'],
+ ['Oversize title',str_repeat('a',8193),null,1,null,'unresolved','title_scan_over_bound'],
+ ['Unicode length bound',str_repeat('ع',8182).' Episode 2',null,1,2,'episode_label_source_season',''],
+ ['Sort-like number cannot supply episode','Fixture sort=12',null,1,null,'unresolved','no_authoritative_episode_marker'],
+ ['Structured fractional number','S01E02.5',null,1,null,'unresolved','fractional_explicit_numbering'],
+ ['Label fractional number','Episode2.5',null,1,null,'unresolved','fractional_explicit_numbering'],
+ ['Comma fractional number','Episode 2,5',null,1,null,'unresolved','fractional_explicit_numbering'],
+ ['Arabic decimal separator','الحلقة ٢٫٥',null,1,null,'unresolved','fractional_explicit_numbering'],
+ ['Unicode fractional suffix','Episode 2½',null,1,null,'unresolved','fractional_explicit_numbering'],
+ ['English to range','S01E01 to 02',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['English through range','EP 2 through 3',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['English until range','Episode 2 until Episode 3',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['English conjunction range','S01E02 AND E03',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['English up to range','Episode 2 up to 3',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Arabic range','الحلقة ٢ إلى ٣',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Arabic until range','الحلقة ٢ حتى ٣',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Arabic colloquial range','الحلقة٢لحد٣',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Arabic conjunction range','الحلقة٢و٣',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Season range','Season 1 to 2 Episode 3',null,1,null,'unresolved','compound_explicit_numbering'],
+ ['Dot resolution preserved','S01E02.1080p',null,1,2,'structured_title_source_season',''],
+ ['Interlaced resolution preserved','Episode2.1080i',null,1,2,'episode_label_source_season',''],
+ ['Hyphen English title preserved','Episode 2 - The Beginning',null,1,2,'episode_label_source_season',''],
+ ['Hyphen Arabic title preserved','الحلقة ٢ - البداية',null,1,2,'episode_label_source_season',''],
+ ['Ordinary word after marker','Episode 2 tomorrow',null,1,2,'episode_label_source_season',''],
+];
+foreach($cases as [$label,$title,$metadata,$sourceSeason,$number,$kind,$reason]){
+ $before=serialize([$title,$metadata,$sourceSeason]);$actual=EpisodeNumberEvidence::evaluate($title,$metadata,$sourceSeason);
+ $expected=['number'=>$number,'evidence_kind'=>$kind,'needs_review'=>$number===null,'reason'=>$reason];
+ if($actual!==$expected||$before!==serialize([$title,$metadata,$sourceSeason]))throw new RuntimeException('Episode evidence mismatch: '.$label);
+ if(array_keys($actual)!==['number','evidence_kind','needs_review','reason'])throw new RuntimeException('Unexpected evidence output');
+}
+echo 'PASS '.count($cases).' pure episode-evidence cases; inputs preserved; no database or network access'.PHP_EOL;
