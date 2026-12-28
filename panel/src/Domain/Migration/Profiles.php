@@ -50,7 +50,14 @@ final class Profiles {
                 foreach($ids as $id){$type=$streamTypes instanceof \Closure?$streamTypes((string)$id):($streamTypes[(string)$id]??null);$key=match((int)$type){1,3=>'channels',2=>'movies',4=>'radios',default=>null};if($key===null)throw new \RuntimeException('MIGRATION_BOUQUET_STREAM_TYPE');$lists[$key][]=$id;}
                 foreach($lists as $key=>$values)$out['bouquet_'.$key]=json_encode($values,JSON_THROW_ON_ERROR);
             }
-            if($target==='users_groups'){$out['can_view_vod']=!empty($source['reset_stb_data'])?1:($out['can_view_vod']??0);}
+            if($target==='users_groups'){
+                $out['can_view_vod']=!empty($source['reset_stb_data'])?1:($out['can_view_vod']??0);
+                // Legacy DECIMAL credits fit this integer field only when no
+                // fractional value is lost. Keep strings to avoid overflow.
+                if(is_string($out['minimum_trial_credits']??null)&&preg_match('/^(-?)([0-9]+)\.0+$/D',$out['minimum_trial_credits'],$credits)){
+                    $digits=ltrim($credits[2],'0')?:'0';$out['minimum_trial_credits']=$digits==='0'?'0':$credits[1].$digits;
+                }
+            }
             if($target==='users_packages'){$out['is_line']=empty($source['only_mag'])&&empty($source['only_e2'])?1:0;$out['lock_device']=1;$out['check_compatible']=1;if(empty(json_decode((string)($out['output_formats']??'[]'),true)))$out['output_formats']='[1,2,3]';}
             if($target==='lines'){if(isset($source['output']))$out['allowed_outputs']=$source['output'];elseif($outputs){$formats=$outputs((string)($source['id']??''));if($formats)$out['allowed_outputs']=json_encode($formats,JSON_THROW_ON_ERROR);}}
         }

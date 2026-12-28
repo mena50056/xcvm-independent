@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "reviewed_on": "2026-12-21",
-  "review_note": "Reviewed resolver-owned bounded TMDB HTTPS connection reuse, explicit PHP callback cleanup, lifecycle and isolated TLS regression. Fixed host, TLS, ten HTTP starts per second, body/cache bounds, timeouts, matching, authentication and retry behavior remain unchanged; existing operator instructions and settings remain accurate, so no procedural guide edit is needed.",
-  "basis_revision": "3308d346bbe737a71053852f929ccfa2e84e2cff",
+  "reviewed_on": "2026-12-28",
+  "review_note": "Reviewed Xtream and Master group trial-credit conversion: only all-zero decimal fractions normalize lexically to equal integers; source rows, other fields, integer limits and conflict-blocking policies remain unchanged. Updated migration instructions and added real SQL fixture coverage.",
+  "basis_revision": "02970588f5ef76069bfd0b88fc4365b2b428d488",
   "sources": {
     "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -920,7 +920,7 @@
     "panel/src/Domain/Migration/JobStore.php": "b12dc19a9900ff2b53d1a985fa641414c90e7d5000f0de9b458d36bcfcdcd100",
     "panel/src/Domain/Migration/MasterAdapter.php": "c048239ea2a3906cc1a7479d21e0bab4a2641ff23ddde700df6fe10924419c2a",
     "panel/src/Domain/Migration/MigrationService.php": "17e7f2e17365450d3310ac7ac46091b73d7d13bf2d2b43aecef54eb7727fff10",
-    "panel/src/Domain/Migration/Profiles.php": "d44ab12a68d700fa2607b8bba715e6bee13f3402fdd23db31a02371ee1e94952",
+    "panel/src/Domain/Migration/Profiles.php": "0fcf07250bd69e5c0008b724fd2f1d1d77884ade13630839e247d31837e18260",
     "panel/src/Domain/Migration/SourceArchive.php": "6ce2951de4bd2ac9a33cd217ebb353f52621583fad9bd2a0646bf54ed587ab43",
     "panel/src/Domain/Migration/SqlDumpReader.php": "fc2d4924a386e419782edf684d843752f391ae34b48849eace5c7bd716dff7b3",
     "panel/src/Domain/Migration/Stage.php": "3ebb14ea13a4ced770e5f7ffa1331ec3703b000ba84b45fff2da2ca5f9be66d3",
@@ -3097,7 +3097,7 @@
     "client:credentials": "cdeeb4125b6b7694c9a5747a42d4b833b95bc44f503ca66c456eae232ebedb72",
     "client:activity": "5394dd054cfc8b8330092c2dce318dd7866d1f359bbd4729061460f86aebe53e",
     "client:migration": "adad48c2d7355b252015442d2a462d763b817644b8997470c0237be0cee8d271",
-    "client:migration-mapping": "f1b21b5c3c320047a7660384bf32030526ef3a80a6ba9e8ab31da4d096417dbc",
+    "client:migration-mapping": "fbe5a27f848c638dce9ad96821b7b92510e4abda4f256e783255bdceebdc0583",
     "client:migration-apply": "2f142ea4d5866ad599a163055e7f3dfb0ee1705b0b77bdcacd3e290ae2cf1d4b",
     "client:maintenance": "c9b7e31d5dd9e996662a9b23953a4409ad9895e279800e59e3f98a547c5f4bee",
     "client:maintenance-update": "3b4a98bb4132f1cbd4e611f8c4f5c221748c68280e2d6078563dbe9e3ec673ce",
@@ -3123,5 +3123,5 @@
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
   "journeys_sha256": "9ee79f98d05d8ce0e91a8ed5a52c1074c9d6f22182554b6324d31cc505f0800d",
-  "review_id": "85c310c49cc9a4c40ecfc623ef7b11b161e9a37a43c2d66787ba7547d648aa49"
+  "review_id": "cd4ccfc7788058bcee21ecde1bc2e08bf48d17ec6b685b03f917e044291897cc"
 }
