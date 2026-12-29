@@ -4,7 +4,7 @@ use PHPUnit\Framework\TestCase;
 use XcVm\Core\Reference\PermissionReference;
 
 /**
- * The four activation-code pages link to each other, and each has a rule of
+ * The activation-code pages link to each other, and each has a rule of
  * its own: generating codes, the list and the batch manager, and the mass edit
  * ask for three different permissions. A page offers an administrator whose
  * group lists advanced permissions only the pages that group may open, and
@@ -19,6 +19,7 @@ final class AuditAdminViewsActiveCodeLinksTest extends TestCase {
 	private const PAGES = [
 		'active_code' => 'add_user',
 		'active_codes' => 'users',
+		'active_code_groups' => 'users',
 		'active_codes_batch' => 'users',
 		'active_codes_mass' => 'mass_edit_lines',
 	];
@@ -51,6 +52,18 @@ namespace {
 	$language = AuditAdminViewsLanguage::class;
 	$batches = [['batch_name' => 'B1', 'package_name' => 'P', 'creator_name' => 'admin', 'total_codes' => 1, 'stock_count' => 1, 'active_count' => 0, 'created_at' => 0]];
 	$resellers = $rResellers = $rPackages = $rBouquets = [];
+
+	// The real page controllers supply this authenticated presentation model.
+	$rCodeGroups = [];
+	$rGroupText = (require MAIN_HOME . 'Public/Views/shared/active_code_groups_i18n.php')['en'];
+	$rGroupCsrf = str_repeat('a', 64);
+	$rGroupPickerCanManage = \XcVm\Core\Auth\Authorization::check('adv', 'users');
+	$rGroupIsAdmin = true;
+	$rGroupCanCreate = \XcVm\Core\Auth\Authorization::check('adv', 'add_user');
+	$rGroupCanEdit = \XcVm\Core\Auth\Authorization::check('adv', 'edit_user') || \XcVm\Core\Auth\Authorization::check('adv', 'mass_edit_lines');
+	$rGroupCanGateway = $rGroupCanForceTrial = \XcVm\Core\Auth\Authorization::isFullAdmin();
+	$rGroupPackages = $rGroupOwners = [];
+
 
 	require MAIN_HOME . 'Public/Views/admin/' . $rIn['view'] . '.php';
 }
@@ -113,9 +126,10 @@ PHP;
 	public function testAPageOffersEveryPageTheGroupMayOpen(): void {
 		// What each page leads to when nothing is held back.
 		$rLeads = [
-			'active_code' => ['active_codes', 'active_codes_batch'],
+			'active_code' => ['active_code_groups', 'active_codes', 'active_codes_batch'],
 			'active_codes' => $this->others('active_codes'),
 			'active_codes_batch' => ['active_code', 'active_codes'],
+			'active_code_groups' => ['active_codes'],
 			'active_codes_mass' => ['active_codes'],
 		];
 		foreach ($rLeads as $rView => $rPages) {

@@ -22,7 +22,8 @@ use XcVm\Tests\Support\InstallSchema;
  * codes do not. The reseller's form names the kind of code and its price
  * before the reseller pays, so the form and the service read a package by one
  * rule: the reseller is charged what the form showed. An administrator's
- * codes on a package that gives trials are trial codes.
+ * codes default to official on a mixed package; trials are explicit unless
+ * the package gives trials only.
  */
 final class AuditReviewResellerCodePackageTest extends TestCase {
 	private const RESELLER = 5;
@@ -259,10 +260,25 @@ final class AuditReviewResellerCodePackageTest extends TestCase {
 		$this->assertSame(100.0, UserCredits::balance(self::RESELLER));
 	}
 
-	public function testAnAdministratorsCodesOnAPackageThatOffersBothAreTrials(): void {
+	public function testAnAdministratorsCodesOnAMixedPackageDefaultToOfficial(): void {
 		$rResult = ActiveCodeService::generateCodes(['package_id' => self::BOTH, 'num_codes' => 1, 'created_by' => self::RESELLER], ['id' => 1, 'member_group_id' => 1], true);
 
 		$this->assertSame('SUCCESS', $rResult['status'], $rResult['message']);
-		$this->assertEquals([['is_trial' => 1, 'purchase_cost' => 0, 'line_is_trial' => 1]], $this->kinds());
+		$this->assertEquals([['is_trial' => 0, 'purchase_cost' => 0, 'line_is_trial' => 0]], $this->kinds());
+        $this->assertSame(100.0, UserCredits::balance(self::RESELLER), 'administrator issuance does not charge the reseller');
 	}
+
+    public function testAnAdministratorCanExplicitlyRequestTrialsOnAMixedPackage(): void {
+        $rResult = ActiveCodeService::generateCodes(['package_id' => self::BOTH, 'num_codes' => 1, 'created_by' => self::RESELLER, 'is_trial' => 1], ['id' => 1, 'member_group_id' => 1], true);
+        $this->assertSame('SUCCESS', $rResult['status'], $rResult['message']);
+        $this->assertEquals([['is_trial' => 1, 'purchase_cost' => 0, 'line_is_trial' => 1]], $this->kinds());
+        $this->assertSame(100.0, UserCredits::balance(self::RESELLER), 'explicit administrative trials do not charge the reseller');
+    }
+
+    public function testAnAdministratorsTrialOnlyPackageStillDefaultsToTrialCodes(): void {
+        $rResult = ActiveCodeService::generateCodes(['package_id' => self::TRIAL_ONLY, 'num_codes' => 1, 'created_by' => self::RESELLER], ['id' => 1, 'member_group_id' => 1], true);
+        $this->assertSame('SUCCESS', $rResult['status'], $rResult['message']);
+        $this->assertEquals([['is_trial' => 1, 'purchase_cost' => 0, 'line_is_trial' => 1]], $this->kinds());
+        $this->assertSame(100.0, UserCredits::balance(self::RESELLER), 'administrative trial-only issuance retains the existing credit policy');
+    }
 }

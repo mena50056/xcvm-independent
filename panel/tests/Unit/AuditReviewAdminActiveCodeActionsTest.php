@@ -42,6 +42,8 @@ namespace {
 	$language = AuditReviewAdminLanguage::class;
 	$batches = [['batch_name' => 'B1', 'package_name' => 'P', 'creator_name' => 'admin', 'total_codes' => 1, 'stock_count' => 1, 'active_count' => 0, 'created_at' => 0]];
 	$resellers = $rPackages = [];
+	// Same CSRF view-model field supplied before rendering by the batch controller.
+	$rGroupCsrf = str_repeat('b', 64);
 
 	require MAIN_HOME . 'Public/Views/admin/' . $rIn['view'] . '.php';
 }

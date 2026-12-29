@@ -50,6 +50,8 @@ final class AuditDecisionPackagesOfficialTest extends TestCase {
 		}
 		$this->rDb->exec(InstallSchema::migration('021_add_category_templates'));
 		$this->rDb->exec(InstallSchema::migration('024_add_custom_data_to_lines'));
+		// The real code form now reads stable native groups as well as packages.
+		$this->rDb->exec(InstallSchema::migration('103_add_native_active_code_groups'));
 		// One trial in a day.
 		$this->rDb->exec("INSERT INTO `users_groups` (`group_id`, `group_name`, `is_reseller`, `total_allowed_gen_trials`, `total_allowed_gen_in`, `minimum_trial_credits`) VALUES (2, 'Resellers', 1, 1, 'day', 0)");
 		$this->rDb->exec("INSERT INTO `users_packages` (`id`, `package_name`, `is_trial`, `is_official`, `trial_credits`, `official_credits`, `trial_duration`, `trial_duration_in`, `official_duration`, `official_duration_in`, `groups`, `bouquets`, `output_formats`, `is_line`, `is_mag`, `is_e2`, `check_compatible`) VALUES"
