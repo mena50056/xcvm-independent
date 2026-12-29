@@ -41,6 +41,11 @@ if($path==='/player_api.php') {
     $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='player_api';
     require MAIN_HOME.'Public/index.php';return;
 }
+// A legacy source is selected by server-owned configuration, never by a query field.
+if($path==='/api/active') {
+    $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='master_active';
+    require MAIN_HOME.'Public/index.php';return;
+}
 // Public playlist downloads use subscriber authentication, never an admin session.
 if (in_array($path, ['/get.php', '/playlist', '/playlist.php', '/api/playlist'], true)
     || preg_match('~^/playlist/([^/]+)/([^/]+)(?:/([^/]+))?$~', $path, $playlistCredentials)

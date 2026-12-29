@@ -177,6 +177,7 @@ if (isset($rawScope) && $rawScope === 'api' && !empty($_SERVER['XC_API'])) {
 		'playlist'     => [PlaylistApiController::class,     'web'],
 		'active_code'  => [ActiveCodeApiController::class,   'web'],
 		'active_codes' => [ActiveCodeApiController::class,   'web'],
+		'master_active' => [\XcVm\Public\Controllers\Api\MasterActiveApiController::class, 'web'],
 		// MAIN only: nginx routes them there, and the load balancer build has no controller.
 		'metrics'      => [MetricsController::class,         'web'],
 		'healthz'      => [MetricsController::class,         'web'],

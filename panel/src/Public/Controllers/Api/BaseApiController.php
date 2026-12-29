@@ -57,7 +57,7 @@ class BaseApiController {
 		}
 
 		// Active Code transparent auto-activation fallback (e.g. for get.php / playlist / epg)
-		if (!$rUserInfo && class_exists(\XcVm\Domain\Line\ActiveCodeService::class)) {
+		if (!$rUserInfo && !preg_match('/^hmv1_[a-f0-9]{24}$/iD', !empty($rUsername)?$rUsername:$rToken) && class_exists(\XcVm\Domain\Line\ActiveCodeService::class)) {
 			$candidateCode = strtoupper(!empty($rUsername) ? $rUsername : $rToken);
 			if (!empty($candidateCode)) {
 				$codeRow = \XcVm\Domain\Line\ActiveCodeService::getByCode($candidateCode);

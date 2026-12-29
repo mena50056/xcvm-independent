@@ -171,7 +171,7 @@ class PlayerApiController {
 			}
 
 			// Active Code transparent auto-activation fallback
-			if (!$rUserInfo && !empty($rUsername) && class_exists(ActiveCodeService::class)) {
+			if (!$rUserInfo && !empty($rUsername) && !preg_match('/^hmv1_[a-f0-9]{24}$/iD', $rUsername) && class_exists(ActiveCodeService::class)) {
 				$candidateCode = strtoupper(trim($rUsername));
 				$codeRow = ActiveCodeService::getByCode($candidateCode);
 				if ($codeRow) {
@@ -206,7 +206,7 @@ class PlayerApiController {
 
 				$rUserInfo = UserRepository::getStreamingUserInfo($rSettings, $rCached, $rBouquets, null, $rToken, null, $rGetChannels, $rGetConnections);
 
-				if (!$rUserInfo && class_exists(ActiveCodeService::class)) {
+				if (!$rUserInfo && !preg_match('/^hmv1_[a-f0-9]{24}$/iD', $rToken) && class_exists(ActiveCodeService::class)) {
 					$candidateCode = strtoupper(trim($rToken));
 					$codeRow = ActiveCodeService::getByCode($candidateCode);
 					if ($codeRow) {
@@ -290,6 +290,30 @@ class PlayerApiController {
 		if (is_object($db)) {
 			$db->close_mysql();
 		}
+	}
+
+	/** Internal legacy projection through the same scoped subscriber admission and catalog filters. */
+	public function forMasterCompatibility(array $line, string $action, array $params): array {
+		global $rSettings,$rCached,$rRequest;
+		$allowed=['get_live_categories','get_vod_categories','get_series_categories','get_live_streams','get_vod_streams','get_series','get_vod_info','get_series_info'];
+		if(!in_array($action,$allowed,true)||!\XcVm\Domain\Migration\MasterCodeActivation::isRuntimeUsername((string)($line['username']??''))||!empty($rSettings['disable_player_api'])||Maintenance::active($rSettings))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+		$previous=$rRequest;
+		try {
+			$rRequest=['username'=>(string)$line['username'],'password'=>(string)($line['password']??''),'action'=>$action];
+			foreach(['category_id','vod_id','series_id'] as $field)if(isset($params[$field])){
+				if(!is_scalar($params[$field])||!preg_match('/^[1-9][0-9]{0,9}$/D',(string)$params[$field]))throw new \RuntimeException('MASTER_CATALOG_SELECTOR');
+				$rRequest[$field]=(string)$params[$field];
+			}
+			$this->offset=max(0,min(1000000,(int)($params['params']['offset']??0)));
+			$this->limit=max(1,min(500,(int)($params['params']['items_per_page']??100)));
+			$needsIds=!in_array($action,['get_live_categories','get_vod_categories','get_series_categories'],true);
+			$this->userInfo=UserRepository::getStreamingUserInfo($rSettings,(bool)$rCached,$needsIds?(CacheReader::get('bouquets')?:null):null,null,$rRequest['username'],$rRequest['password'],$needsIds,false);
+			if(!$this->userInfo||empty($this->userInfo['enabled'])||empty($this->userInfo['admin_enabled'])||($this->userInfo['exp_date']!==null&&(int)$this->userInfo['exp_date']<=time()))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+			BruteforceGuard::checkAuthFlood($this->userInfo);
+			$this->domainName=DomainResolver::resolve(SERVER_ID);$this->domain=parse_url($this->domainName,PHP_URL_HOST)?:'';
+			$answer=$this->dispatch($action,$needsIds?null:(CacheReader::get('categories')?:[]));
+			return is_array($answer)?$answer:[];
+		}finally{$rRequest=$previous;}
 	}
 
 	private function dispatch($rAction, $rCategories) {

@@ -79,7 +79,21 @@ class UserRepository {
 	 * @param string|null $rPassword Password.
 	 * @return array|false The line row, or false when it cannot be resolved.
 	 */
+	private static function isMasterRuntimeUsername(string $username): bool {
+		return preg_match('/^hmv1_[a-f0-9]{24}$/iD', $username) === 1;
+	}
+
 	private static function loadUserRow(mixed $db, bool $rCached, array $rSettings, ?int &$rUserID, ?string $rUsername, ?string $rPassword) {
+		// Compatibility credentials name a source-scoped runtime line. They are
+		// re-admitted before any cached/native lookup and never fall back to a code.
+		if (is_string($rUsername) && self::isMasterRuntimeUsername($rUsername)) {
+			try {
+				$service=\XcVm\Domain\Migration\MasterActivationRuntime::service($db);
+				$row=$service?->admit($rUsername,(string)$rPassword,time());
+				if(!is_array($row))return false;
+				$rUserID=(int)$row['id'];return $row;
+			}catch(\Throwable){return false;}
+		}
 		if ($rCached) {
 			if (empty($rPassword) && empty($rUserID) && strlen($rUsername) == 32) {
 				$rKey = $rSettings['case_sensitive_line'] ? $rUsername : strtolower($rUsername);
@@ -100,6 +114,9 @@ class UserRepository {
 				if (file_exists($rInfoPath)) {
 					$cachedData = @igbinary_unserialize(file_get_contents($rInfoPath));
 					if (is_array($cachedData)) {
+						if (self::isMasterRuntimeUsername((string)($cachedData['username']??''))) {
+							try{return \XcVm\Domain\Migration\MasterActivationRuntime::service($db)?->admit((string)$cachedData['username'],(string)($cachedData['password']??''),time())?:false;}catch(\Throwable){return false;}
+						}
 						return $cachedData;
 					}
 				}
@@ -119,6 +136,9 @@ class UserRepository {
 
 		if (0 < $db->num_rows()) {
 			$row = $db->get_row();
+			if (self::isMasterRuntimeUsername((string)($row['username']??''))) {
+				try{$row=\XcVm\Domain\Migration\MasterActivationRuntime::service($db)?->admit((string)$row['username'],(string)($row['password']??''),time());if(!is_array($row))return false;}catch(\Throwable){return false;}
+			}
 			$rUserID = (int) ($row['id'] ?? 0);
 			if ($rCached && $rUserID > 0) {
 				FileCache::writeAtomic(LINES_TMP_PATH . 'line_i_' . $rUserID, igbinary_serialize($row));

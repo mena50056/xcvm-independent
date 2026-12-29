@@ -36,6 +36,17 @@ with tempfile.TemporaryDirectory(prefix='horus-migration-mysql-') as temp:
         records=subprocess.run(['php',str(ROOT/'tests/migration-master-records.php')],env=records_env,text=True,capture_output=True,timeout=60)
         if records.returncode:print(records.stdout+'\n'+records.stderr,flush=True);raise RuntimeError('Lossless Master source records test failed')
         print(records.stdout,flush=True)
+        for pure in ['migration-master-policy.php','migration-master-request.php']:
+            result=subprocess.run(['php',str(ROOT/'tests'/pure)],text=True,capture_output=True,timeout=60)
+            if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('Master compatibility pure test failed: '+pure)
+            print(result.stdout,flush=True)
+        activation_name='migration_qa_master_activation';subprocess.run(client+['-e','CREATE DATABASE `'+activation_name+'` CHARACTER SET utf8mb4'],check=True,capture_output=True)
+        with (ROOT/'panel/src/bin/install/database.sql').open('rb') as schema:subprocess.run(client+[activation_name],stdin=schema,check=True,capture_output=True,timeout=30)
+        activation_env=dict(os.environ,HORUS_MIGRATION_TEST_SOCKET=str(sock),HORUS_MIGRATION_TEST_DATABASE=activation_name)
+        for fixture in ['migration-master-activation.php','migration-master-legacy.php']:
+            result=subprocess.run(['php',str(ROOT/'tests'/fixture)],env=activation_env,text=True,capture_output=True,timeout=120)
+            if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('Master compatibility MySQL test failed: '+fixture)
+            print(result.stdout,flush=True)
         if master_only:sys.exit(0)
         result=subprocess.run(['php',str(ROOT/'tests/migration-center.php')],env=env,text=True,capture_output=True,timeout=60)
         if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('MAIN-local coordinator test failed')
