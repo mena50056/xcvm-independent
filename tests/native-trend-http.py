@@ -1,5 +1,5 @@
 """Real authenticated controllers and Trend wire protocol against the disposable native fixture."""
-import base64,concurrent.futures,http.cookiejar,json,pathlib,re,subprocess,sys,urllib.error,urllib.parse,urllib.request
+import base64,concurrent.futures,hashlib,http.cookiejar,json,pathlib,re,subprocess,sys,urllib.error,urllib.parse,urllib.request
 
 work=pathlib.Path(sys.argv[1]);assert re.fullmatch('/tmp/horus-native-trend-[a-f0-9]{12}',str(work)) and work.resolve()==work
 fixture=json.loads((work/'fixture.private.json').read_text());base=fixture['base'];assert re.fullmatch(r'http://127\.0\.0\.1:[0-9]+',base)
@@ -31,6 +31,18 @@ check(post(admin,au,ac,'list',{},xhr=False)[0]==403,'A session and token without
 status,body,_=post(admin,au,ac,'save',dict(name='HTTP native QA group',owner_id=2,package_id=fixture['package_id'],lookup_type='code',code_format='numeric',code_length=10));saved=json.loads(body);check(status==200 and saved.get('result') is True,'Actual admin HTTP controller creates a native group');group=saved['data']['group']['id']
 status,body,_=post(other,ou,oc,'generate',dict(id=group,num_codes=1));check(json.loads(body).get('result') is False,'A different reseller cannot generate in this group')
 status,body,_=post(reseller,ru,rc,'generate',dict(id=group,num_codes=2,batch_name='HTTP-NATIVE-QA'));generated=json.loads(body);check(status==200 and generated.get('result') is True and len(generated['data']['codes'])==2,'Actual reseller HTTP generation creates only owned native stock');codes=generated['data']['codes']
+# Exercise the original wizard and batch routes as well as the new group controller.
+status,body,_=post(admin,au,ac,'save',dict(name='HTTP legacy-route QA group',owner_id=2,package_id=fixture['package_id'],lookup_type='code',code_format='numeric',code_length=10));legacyGroup=int(json.loads(body)['data']['group']['id']);legacyOk=True
+for op,url,config in [(admin,au,ac),(reseller,ru,rc)]:
+ status,body,_=request(op,url+'api',dict(action='generate_active_codes',csrf=config['csrf'],group_id=legacyGroup,created_by=2,package_id=fixture['package_id'],num_codes=1,batch_name='HTTP-NATIVE-QA',is_trial=0),{'X-Requested-With':'XMLHttpRequest'});answer=json.loads(body);legacyOk=legacyOk and status==200 and answer.get('result') is True and len(answer.get('codes',[]))==1
+check(legacyOk,'Authorized admin and reseller legacy wizard routes generate owned grouped stock with XHR and CSRF')
+client=['mariadb','--no-defaults','--socket='+str(work/'mysql.sock'),'-uroot','native_trend_qa','--batch','--raw','--skip-column-names']
+def sql(query):return subprocess.run(client+['-e',query],capture_output=True,check=True,timeout=10).stdout
+def otherHash():return hashlib.sha256(sql('SELECT a.*,l.* FROM activation_codes a LEFT JOIN `lines` l ON l.id=a.subscriber_id WHERE a.group_id IS NULL OR a.group_id<>'+str(legacyGroup)+' ORDER BY a.id')).digest()
+untouched=otherHash();batchOk=True
+for op,url,config,action,statusValue,lineValue in [(admin,au,ac,'mass_disable',0,0),(reseller,ru,rc,'mass_enable',1,0)]:
+ status,body,_=request(op,url+'api',dict(action='active_codes_batch_action',csrf=config['csrf'],group_id=legacyGroup,batch_name='HTTP-NATIVE-QA',sub_action=action),{'X-Requested-With':'XMLHttpRequest'});answer=json.loads(body);expected=sql('SELECT COUNT(*) FROM activation_codes a JOIN `lines` l ON l.id=a.subscriber_id WHERE a.group_id='+str(legacyGroup)+" AND a.batch_name='HTTP-NATIVE-QA' AND a.status="+str(statusValue)+' AND l.enabled='+str(lineValue)).strip();batchOk=batchOk and status==200 and answer.get('result') is True and expected==b'2' and otherHash()==untouched
+check(batchOk,'Legacy batch disable and enable use the stable group ID without changing same-label codes in other groups')
 status,body,_=request(reseller,ru+'api?action=active_code_gateway');check(status in (403,404) or not body.strip() or (body.lstrip().startswith(b'{') and json.loads(body).get('result') is False),'Reseller HTTP cannot read or change the native gateway')
 status,body,_=request(admin,au+'api?action=active_code_gateway',headers={'X-Requested-With':'XMLHttpRequest'});safe=json.loads(body);check(safe.get('result') is True and fixture['wire_key'].encode() not in body and 'wire_key' not in safe.get('gateway',{}),'Actual gateway status never returns the saved application key')
 gatewayFields={'action':'active_code_gateway','enabled':'1','wire_key':fixture['wire_key']}

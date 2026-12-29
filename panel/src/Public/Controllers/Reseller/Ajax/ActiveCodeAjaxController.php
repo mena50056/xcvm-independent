@@ -170,9 +170,8 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 	 * Handle Batch Action AJAX (Enable, Disable, Delete)
 	 */
 	public function batchAction(): void {
-		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
-
 		[$rUserInfo] = $this->begin();
+		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
 		$db = self::db();
 		$batchName = trim(RequestManager::get('batch_name') ?? '');
 		$subAction = trim(RequestManager::get('sub_action') ?? '');
@@ -230,9 +229,8 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 	 * Handle AJAX Code Generation
 	 */
 	public function generate(): void {
-		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
-
 		[$rUserInfo] = $this->begin();
+		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
 		$data = RequestManager::getAll();
 		$res = ActiveCodeService::generateCodes($data, $rUserInfo, false);
 

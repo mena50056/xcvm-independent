@@ -155,6 +155,12 @@
       "review_note": "Reviewed complete native Active Code management and Trend V1 application compatibility: scoped groups and generation, official/trial defaults, frozen terms, renewal and device reset, MAIN-only secret configuration and hosted execution, preserved imported-source isolation, four-language desktop/mobile forms, and the updated Arabic guide and journey. No production import or deployment performed.",
       "basis_revision": "a70c0604d4c1615010105eefd40ac41f18fcd0db",
       "review_id": "f1c57576607059faf93ec3dfdfa609457d9f57f539b534a35111e580cf31fef6"
+    },
+    {
+      "reviewed_on": "2026-12-29",
+      "review_note": "Restored permission-first rejection in native admin and reseller code generation and batch actions before the CSRF helper. Revoked roles are denied without dependent UI/session work; authorized actions still require POST, XHR and a valid CSRF token before any database action. Existing Arabic operating instructions and permissions remain accurate.",
+      "basis_revision": "b36888a4258360c86062c7ea3ac6e2c9ac9f43fd",
+      "review_id": "7d5b154e2b83095d8694c918f57bfed3107e34010894e396987ab4e413d1d25d"
     }
   ]
 }

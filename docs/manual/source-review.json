@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-29",
-  "review_note": "Reviewed complete native Active Code management and Trend V1 application compatibility: scoped groups and generation, official/trial defaults, frozen terms, renewal and device reset, MAIN-only secret configuration and hosted execution, preserved imported-source isolation, four-language desktop/mobile forms, and the updated Arabic guide and journey. No production import or deployment performed.",
-  "basis_revision": "a70c0604d4c1615010105eefd40ac41f18fcd0db",
+  "review_note": "Restored permission-first rejection in native admin and reseller code generation and batch actions before the CSRF helper. Revoked roles are denied without dependent UI/session work; authorized actions still require POST, XHR and a valid CSRF token before any database action. Existing Arabic operating instructions and permissions remain accurate.",
+  "basis_revision": "b36888a4258360c86062c7ea3ac6e2c9ac9f43fd",
   "sources": {
     "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -2047,7 +2047,7 @@
     "panel/src/Public/Controllers/Admin/AdminActionController.php": "0f5c75a8ff5e29b9bfe3b1d4d92c6e549c283c2249942eb007703acad474f603",
     "panel/src/Public/Controllers/Admin/AdminLogoutController.php": "ae96eee46809a362de034347b18711efafef92096bb1cdf4c5ebfd9b99cf2281",
     "panel/src/Public/Controllers/Admin/AdminResizeController.php": "569923c7d1dcd86e340bcb687fa3ade9abf676315e60ef80204abaea500a312c",
-    "panel/src/Public/Controllers/Admin/Ajax/ActiveCodeAjaxController.php": "738beeb6447b39f5ff824d8223e09e4ebac97fd87a6732226eec2acaf6a10518",
+    "panel/src/Public/Controllers/Admin/Ajax/ActiveCodeAjaxController.php": "4f925d769d2285402290f56b6b28822f2a7f7dc0b93de5af880ddcdb1eb60bef",
     "panel/src/Public/Controllers/Admin/Ajax/ActiveCodeGatewayAjaxController.php": "ec90d29c0fa28b6a74b28e54996761f5959094e6b88a85900fbde770bf59c72c",
     "panel/src/Public/Controllers/Admin/Ajax/ActiveCodeGroupsAjaxController.php": "b1e959c729c577aa1758771857985948654bdca091d2148f2b7517cc54aede36",
     "panel/src/Public/Controllers/Admin/Ajax/AlertAjaxController.php": "d3d8cf26ea66b9bd963a3d19766ab6673d34adf5ef2441bfc2598f736d9fb238",
@@ -2243,7 +2243,7 @@
     "panel/src/Public/Controllers/PlayerV2/RefreshController.php": "599fa10116a9d32f84b45d7ea4dee17e75081deed734afb1b1f1a1a400c1784c",
     "panel/src/Public/Controllers/PlayerV2/SearchController.php": "eb1da6f7780841cb7693d0ff29dea6180625b0dfc12957756304a44005000683",
     "panel/src/Public/Controllers/PlayerV2/SeriesController.php": "d0048835977b82efd96cd68283dd94d9c69f1b7b13decdeccafe755c7d7f42ff",
-    "panel/src/Public/Controllers/Reseller/Ajax/ActiveCodeAjaxController.php": "2878c47d9fac9e9529141a29518e7f00db3ad2d314ef868b3f9010c2747d8751",
+    "panel/src/Public/Controllers/Reseller/Ajax/ActiveCodeAjaxController.php": "31bdc636b0e6e4291711e7b2e496ae0b2227397a305608c8f2d8b2ca46189004",
     "panel/src/Public/Controllers/Reseller/Ajax/ActiveCodeGroupsAjaxController.php": "f7a9124b144b21cf67108572cbf317e245224838dd19593fb74661fcba0efa64",
     "panel/src/Public/Controllers/Reseller/Ajax/BaseResellerAjaxController.php": "149a4217565f392485412d40a1a3366ebaa2be158aeaee5e82e0e904b447a831",
     "panel/src/Public/Controllers/Reseller/Ajax/DeviceAjaxController.php": "b759a02c4117922220ac97063ce838a2aa9f82a6610ea0bb0301cbdd87994ad2",
@@ -3157,5 +3157,5 @@
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
   "journeys_sha256": "d8babdeec478dddde82ca878cd729de3860a6ae302e68bbc0a92f8386c55d701",
-  "review_id": "f1c57576607059faf93ec3dfdfa609457d9f57f539b534a35111e580cf31fef6"
+  "review_id": "7d5b154e2b83095d8694c918f57bfed3107e34010894e396987ab4e413d1d25d"
 }
