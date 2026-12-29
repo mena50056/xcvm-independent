@@ -65,6 +65,10 @@ final class MasterCodeActivation {
         if($contract['native_subscriber_id']!==null&&(!is_int($contract['native_subscriber_id'])||$contract['native_subscriber_id']<1)||!is_array($contract['line_template'])||!is_array($contract['blocked_reasons'])||!array_is_list($contract['blocked_reasons']))throw new \RuntimeException('MASTER_ACTIVATION_CONTRACT_INPUT');
         foreach($contract['blocked_reasons'] as $reason)if(!is_string($reason)||!preg_match('/^[A-Z][A-Z0-9_]{0,79}$/D',$reason))throw new \RuntimeException('MASTER_ACTIVATION_CONTRACT_INPUT');
         foreach($contract['line_template'] as $field=>$value)if(!in_array($field,self::FIELDS,true)||!is_scalar($value)&&$value!==null)throw new \RuntimeException('MASTER_ACTIVATION_TEMPLATE_INPUT');
+        if(array_key_exists('native_business_baseline',$contract)){
+            if(!is_array($contract['native_business_baseline']))throw new \RuntimeException('MASTER_ACTIVATION_BASELINE_INPUT');
+            foreach($contract['native_business_baseline'] as $field=>$value)if(!in_array($field,self::FIELDS,true)||!is_scalar($value)&&$value!==null)throw new \RuntimeException('MASTER_ACTIVATION_BASELINE_INPUT');
+        }
         $body=self::json($contract);$key=[$ctx['import_scope'],$ctx['source_namespace'],$sourceId];
         $old=$this->query('SELECT body,body_sha FROM `'.self::CONTRACT.'` WHERE import_scope=? AND source_namespace=? AND source_id=? FOR UPDATE',$key)->fetch(\PDO::FETCH_ASSOC);
         if($old){if($old['body']!==$body||!hash_equals($old['body_sha'],hash('sha256',$body,true)))throw new \RuntimeException('MASTER_ACTIVATION_CONTRACT_CHANGED');return;}
@@ -103,21 +107,37 @@ final class MasterCodeActivation {
         $raw=json_decode($record['source_body'],true,512,JSON_THROW_ON_ERROR);$contract=json_decode($saved['body'],true,512,JSON_THROW_ON_ERROR);
         if(!is_array($raw)||!is_array($contract)||($contract['source_sha']??null)!==bin2hex($record['source_sha'])||(string)($raw['id']??'')!==$record['source_id']||($raw['code']??null)!==$record['activation_code']||!$this->bindingIntegrity($record,$raw)||!self::equal($record['native_subscriber_id'],$contract['native_subscriber_id']??null))return ['reasons'=>['SOURCE_INTEGRITY_REVIEW']];
         $policy=MasterActivationPolicy::inspect($ctx['source_namespace'],$raw,$contract['raw_source_user'],$contract['raw_pool'],$now,$ctx['profile']);
+        if($policy['state']==='bound')$policy=MasterActivationPolicy::inspectBoundReuse($ctx['source_namespace'],$raw,$contract['raw_source_user'],$contract['raw_pool'],$now,$ctx['profile']);
         $reasons=array_merge($contract['blocked_reasons'],$policy['reasons']);$parent=null;
-        if($record['native_activation_id']!==null)$reasons[]='SOURCE_NATIVE_ACTIVATION_ALIAS_REVIEW';
+        if($record['native_activation_id']!==null&&$policy['state']!=='bound')$reasons[]='SOURCE_NATIVE_ACTIVATION_ALIAS_REVIEW';
         $sourcePoolId=self::reference($raw['pool_id']??null);$contractPoolId=is_array($contract['raw_pool'])?self::reference($contract['raw_pool']['id']??null):null;
         if($sourcePoolId===null||$contractPoolId===null||$sourcePoolId!==$contractPoolId)$reasons[]='SOURCE_POOL_MAPPING_REVIEW';
         if($policy['state']==='bound'){
-            // A companion must not multiply the still-live canonical subscriber's connection budget.
-            $reasons[]='SOURCE_SHARED_SUBSCRIBER_BUDGET_REVIEW';
             $parent=$this->query('SELECT * FROM `lines` WHERE id=? FOR UPDATE',[$contract['native_subscriber_id']])->fetch(\PDO::FETCH_ASSOC);
             if(!$parent||!$contract['raw_source_user'])$reasons[]='NATIVE_SUBSCRIBER_MISSING';
             else{
                 foreach(['username','password','enabled','admin_enabled'] as $field)if(!self::equal($parent[$field],$contract['raw_source_user'][$field]??null))$reasons[]='NATIVE_SUBSCRIBER_CHANGED';
                 if(!self::equal($parent['exp_date'],$policy['expiry']))$reasons[]='NATIVE_SUBSCRIBER_CHANGED';
-                foreach($contract['native_business_baseline']??[] as $field=>$value)if(!in_array($field,self::FIELDS,true)||!self::equal($parent[$field]??null,$value))$reasons[]='NATIVE_SUBSCRIBER_CHANGED';
-                $count=$this->query('SELECT COUNT(*) FROM horus_migration_code_records WHERE import_scope=? AND native_subscriber_id=?',[$ctx['import_scope'],$parent['id']])->fetchColumn();
-                if((int)$count!==1)$reasons[]='SOURCE_SUBSCRIBER_SHARED';
+                $baseline=$contract['native_business_baseline']??null;
+                if(!is_array($baseline)||count($baseline)!==count(self::FIELDS)||array_diff(self::FIELDS,array_keys($baseline)))$reasons[]='NATIVE_SUBSCRIBER_BASELINE_REQUIRED';
+                else foreach($baseline as $field=>$value){
+                    if(in_array($field,['isp_desc','as_number'],true)&&(int)$baseline['is_isplock']===0&&(int)$parent['is_isplock']===0)continue;
+                    if($field==='forced_country'&&in_array($value,[null,'','ALL'],true)&&(in_array($parent[$field],[null,'','ALL'],true)||preg_match('/^[A-Z]{2}$/D',(string)$parent[$field])))continue;
+                    if(!in_array($field,self::FIELDS,true)||!array_key_exists($field,$parent)||!self::equal($parent[$field],$value))$reasons[]='NATIVE_SUBSCRIBER_CHANGED';
+                }
+                if(!self::equal($parent['max_connections'],$policy['bound_max_connections']??null))$reasons[]='NATIVE_SUBSCRIBER_CHANGED';
+                if(self::isRuntimeUsername((string)$parent['username']))$reasons[]='NATIVE_SUBSCRIBER_RESERVED_CREDENTIALS';
+                if((int)$parent['is_mag']!==0||(int)$parent['is_e2']!==0)$reasons[]='NATIVE_SUBSCRIBER_TYPE_UNSUPPORTED';
+                // Use the same collation as native credential lookup, including case collisions.
+                $matches=$this->query('SELECT id FROM `lines` WHERE username=? AND password=? LIMIT 2 FOR UPDATE',[$parent['username'],$parent['password']])->fetchAll(\PDO::FETCH_COLUMN);
+                if(count($matches)!==1||(int)$matches[0]!== (int)$parent['id'])$reasons[]='NATIVE_SUBSCRIBER_CREDENTIALS_AMBIGUOUS';
+                $aliases=$this->query('SELECT * FROM activation_codes WHERE subscriber_id=? ORDER BY id FOR UPDATE',[$parent['id']])->fetchAll(\PDO::FETCH_ASSOC);$matched=$record['native_activation_id']===null;
+                foreach($aliases as $alias){
+                    if((int)$alias['status']!==2||!ctype_digit((string)($alias['activated_at']??''))||(int)$alias['activated_at']<1||(int)$alias['activated_at']>$now||!self::equal($alias['max_connections'],$parent['max_connections'])||!MasterActivationPolicy::evaluateBoundDevice($policy,['mac'=>(string)($alias['mac']??''),'serial'=>(string)($alias['device_id']??'')])['eligible'])$reasons[]='SOURCE_NATIVE_ACTIVATION_ALIAS_REVIEW';
+                    if($record['native_activation_id']!==null&&self::equal($alias['id'],$record['native_activation_id'])){$matched=true;if($alias['activation_code']!==$record['activation_code'])$reasons[]='SOURCE_NATIVE_ACTIVATION_ALIAS_REVIEW';}
+                }
+                if(!$matched)$reasons[]='SOURCE_NATIVE_ACTIVATION_ALIAS_REVIEW';
+                if((int)$this->query('SELECT COUNT(*) FROM `'.self::STATE.'` WHERE import_scope=? AND source_namespace=? AND source_id=?',[$ctx['import_scope'],$ctx['source_namespace'],$record['source_id']])->fetchColumn()!==0)$reasons[]='SOURCE_RUNTIME_STATE_CONFLICT';
             }
         }elseif($contract['native_subscriber_id']!==null)$reasons[]='SOURCE_SUBSCRIBER_STATE_CONFLICT';
         return ['reasons'=>$reasons,'policy'=>$policy,'contract'=>$contract,'contract_sha'=>$saved['body_sha'],'parent'=>$parent];
@@ -146,7 +166,13 @@ final class MasterCodeActivation {
         if(!$rows)return self::denied([],'NOT_FOUND');if(count($rows)!==1)return self::denied(['AMBIGUOUS_SOURCE_RECORD']);$record=$rows[0];
         $e=$this->evidence($ctx,$record,$now);if($e['reasons'])return self::denied($e['reasons']);
         if($claims['mac']===''||$claims['serial']==='')return self::denied(['MISSING_DEVICE'],'MISSING_DEVICE');
-        $device=MasterActivationPolicy::evaluateDevice($e['policy'],$claims);if(!$device['eligible'])return self::denied($device['reasons'],$device['status']);
+        $bound=$e['policy']['state']==='bound';
+        $device=$bound?MasterActivationPolicy::evaluateBoundDevice($e['policy'],$claims):MasterActivationPolicy::evaluateDevice($e['policy'],$claims);if(!$device['eligible'])return self::denied($device['reasons'],$device['status']);
+        if($bound){
+            // The source already started this account. Reuse its native identity and
+            // connection counter without claiming a device, creating a grant or writing a line.
+            $line=$e['parent'];return ['status'=>'SUCCESS','username'=>$line['username'],'password'=>$line['password'],'line_id'=>(int)$line['id'],'source_record_id'=>$record['source_id'],'state'=>'bound','new_activation'=>false,'reused_existing'=>true,'start'=>$e['policy']['start'],'expiry'=>$e['policy']['expiry']];
+        }
         $key=[$ctx['import_scope'],$ctx['source_namespace'],$record['source_id']];
         $state=$this->query('SELECT * FROM `'.self::STATE.'` WHERE import_scope=? AND source_namespace=? AND source_id=? FOR UPDATE',$key)->fetch(\PDO::FETCH_ASSOC);$new=!$state;
         if($state){
@@ -168,7 +194,55 @@ final class MasterCodeActivation {
             $this->query('INSERT INTO `'.self::STATE.'` VALUES(?,?,?,?,?,?,?,?,?,?,?)',[...$key,$id,$start,$expiry,$claims['mac'],$claims['serial'],$record['source_sha'],$e['contract_sha'],self::aliasHash($line,$e['contract']['line_template'])]);
             $state=['start_date'=>$start,'expiry'=>$expiry];
         }
-        return ['status'=>'SUCCESS','username'=>$line['username'],'password'=>$line['password'],'line_id'=>(int)$line['id'],'source_record_id'=>$record['source_id'],'state'=>$e['policy']['state'],'new_activation'=>$new,'start'=>(int)$state['start_date'],'expiry'=>$state['expiry']===null?null:(int)$state['expiry']];
+        return ['status'=>'SUCCESS','username'=>$line['username'],'password'=>$line['password'],'line_id'=>(int)$line['id'],'source_record_id'=>$record['source_id'],'state'=>$e['policy']['state'],'new_activation'=>$new,'reused_existing'=>false,'start'=>(int)$state['start_date'],'expiry'=>$state['expiry']===null?null:(int)$state['expiry']];
+    }
+    /** Server-only diagnostics for a provisioning review; no credentials or source values leave this method. */
+    public function assessContextSource(string $contextId,string $sourceId,int $now): array {
+        if(!self::id($sourceId)||$now<0)return ['eligible'=>false,'state'=>null]+self::denied(['SOURCE_REQUEST_INVALID']);
+        if($this->pdo->inTransaction())throw new \RuntimeException('MASTER_ACTIVATION_NESTED_TRANSACTION');
+        $this->pdo->beginTransaction();
+        try{
+            $out=['eligible'=>false,'state'=>null]+self::denied(['SOURCE_CONTEXT_REQUIRED'],'SOURCE_CONTEXT_REQUIRED');$ctx=$this->context($contextId);
+            if($ctx&&(int)$ctx['enabled']===1){
+                $record=$this->query('SELECT * FROM horus_migration_code_records WHERE import_scope=? AND source_namespace=? AND source_id=? FOR UPDATE',[$ctx['import_scope'],$ctx['source_namespace'],$sourceId])->fetch(\PDO::FETCH_ASSOC);
+                $out=['eligible'=>false,'state'=>null]+self::denied([],'NOT_FOUND');
+                if($record){
+                    $same=$this->query('SELECT source_id FROM horus_migration_code_records WHERE import_scope=? AND source_namespace=? AND activation_code=CAST(? AS BINARY) LIMIT 2 FOR UPDATE',[$ctx['import_scope'],$ctx['source_namespace'],$record['activation_code']])->fetchAll(\PDO::FETCH_COLUMN);
+                    $e=$this->evidence($ctx,$record,$now);$reasons=$e['reasons'];if(count($same)!==1)$reasons[]='AMBIGUOUS_SOURCE_RECORD';
+                    $out=['eligible'=>!$reasons,'state'=>$e['policy']['state']??null]+self::denied($reasons,$reasons?'SOURCE_REVIEW_REQUIRED':'ELIGIBLE');
+                }
+            }
+            $this->pdo->rollBack();return $out;
+        }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw new \RuntimeException('MASTER_ACTIVATION_ASSESSMENT_FAILED',0,$e);}
+    }
+    /** Internal context admission; ordinary preexisting credentials keep their native login lifecycle. */
+    public function admitContext(string $contextId,string $sourceId,string $username,string $password,int $now): ?array {
+        if(!self::id($sourceId)||$now<0)return null;
+        if($this->pdo->inTransaction())throw new \RuntimeException('MASTER_ACTIVATION_NESTED_TRANSACTION');
+        $this->pdo->beginTransaction();
+        try{
+            $line=null;$ctx=$this->context($contextId);
+            if($ctx&&(int)$ctx['enabled']===1){
+                $key=[$ctx['import_scope'],$ctx['source_namespace'],$sourceId];
+                $record=$this->query('SELECT * FROM horus_migration_code_records WHERE import_scope=? AND source_namespace=? AND source_id=? FOR UPDATE',$key)->fetch(\PDO::FETCH_ASSOC);
+                if($record){
+                    $duplicates=$this->query('SELECT source_id FROM horus_migration_code_records WHERE import_scope=? AND source_namespace=? AND activation_code=CAST(? AS BINARY) LIMIT 2 FOR UPDATE',[$ctx['import_scope'],$ctx['source_namespace'],$record['activation_code']])->fetchAll(\PDO::FETCH_COLUMN);
+                    if(count($duplicates)===1){
+                        $e=$this->evidence($ctx,$record,$now);
+                        if(!$e['reasons']){
+                            if($e['policy']['state']==='bound')$line=$e['parent'];
+                            else{
+                                $state=$this->query('SELECT * FROM `'.self::STATE.'` WHERE import_scope=? AND source_namespace=? AND source_id=? FOR UPDATE',$key)->fetch(\PDO::FETCH_ASSOC);
+                                if($state&&MasterActivationPolicy::evaluateDevice($e['policy'],['mac'=>$state['claimed_mac'],'serial'=>$state['claimed_serial']])['eligible'])$line=$this->alias($state,$record,$e,$now)?:null;
+                            }
+                        }
+                    }
+                }
+            }
+            if($line&&(!hash_equals((string)$line['username'],$username)||!hash_equals((string)$line['password'],$password)))$line=null;
+            if($line)$line['_master_admission']=['context_id'=>$contextId,'source_id'=>$sourceId];
+            $this->pdo->rollBack();return $line;
+        }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw new \RuntimeException('MASTER_ACTIVATION_ADMISSION_FAILED',0,$e);}
     }
     /** Native admission gate for the reserved prefix. A null result must never use normal-login fallback. */
     public function admit(string $username,string $password,int $now): ?array {

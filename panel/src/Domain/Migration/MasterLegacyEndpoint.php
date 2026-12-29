@@ -21,7 +21,7 @@ final class MasterLegacyEndpoint {
             if(!is_string($exactCode))return $this->encode(['status'=>101,'message'=>'Activation unavailable.','error_code'=>'NOT_FOUND']);
             $auth=$this->activation->activate($this->context,$exactCode,$device,$now,$first);
             if(($auth['status']??'')!=='SUCCESS')return $this->encode(['status'=>in_array($auth['status']??'', ['EXPIRED','SOURCE_EXPIRED'],true)?104:101,'message'=>'Activation unavailable.','error_code'=>$auth['status']??'SOURCE_REVIEW_REQUIRED']);
-            $line=$this->activation->admit((string)$auth['username'],(string)$auth['password'],$now);
+            $line=$this->activation->admitContext($this->context,(string)$auth['source_record_id'],(string)$auth['username'],(string)$auth['password'],$now);
             if(!is_array($line))return $this->encode(['status'=>101,'message'=>'Activation unavailable.','error_code'=>'RUNTIME_GRANT_INVALID']);
             $this->authorized=true;
             if($first)return $this->encode(['status'=>'ACTIVE','message'=>'The Code is active','expire'=>'The code expiration date is :- '.(($line['exp_date']??null)===null?'Unlimited':date('d-m-Y H-i-sa',(int)$line['exp_date'])),'user_agent'=>'iptv.AGENT1.0','code_id'=>$auth['source_record_id'],'user'=>$line['username'],'password'=>$line['password']]);

@@ -89,6 +89,52 @@ final class MasterActivationPolicy {
         $reasons=array_values(array_unique($reasons));sort($reasons);
         return ['eligible'=>!$reasons,'state'=>$state,'reasons'=>$reasons,'start'=>$start,'expiry'=>$expiry,'term'=>$term,'devices'=>$devices,'flags'=>$flags,'source'=>['namespace'=>$namespace,'code'=>$code,'user'=>$sourceUser,'pool'=>$sourcePool]];
     }
+    /** A comparison copy only: the original V1 binding representation is never edited. */
+    private static function boundDevice(string $field,mixed $value): ?string {
+        if(!is_string($value)||$value===''||strlen($value)>255||preg_match('/\p{Cc}/u',$value)!==0)return null;
+        if($field==='mac')return preg_match('/^(?:[a-fA-F0-9]{12}|(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2})$/D',$value)?strtolower(str_replace(':','',$value)):null;
+        return preg_match('/\S/u',$value)===1?strtolower($value):null;
+    }
+    private static function boundLimit(mixed $value): ?int {return $value===0||$value==='0'?0:self::positive($value);}
+    /**
+     * Read-only eligibility to reuse an already activated original subscriber.
+     * Native mapping, current row/baseline and uniqueness proofs belong to the caller.
+     * The result contains private credentials/source evidence and is never a response.
+     */
+    public static function inspectBoundReuse(string $namespace,array $code,?array $sourceUser,?array $sourcePool,int $now,string $profile='master_v1'): array {
+        $policy=self::inspect($namespace,$code,$sourceUser,$sourcePool,$now,$profile);$reasons=$policy['reasons'];
+        if($profile!=='master_v1')$reasons[]='SOURCE_BOUND_REUSE_PROFILE_REQUIRED';
+        if($policy['state']!=='bound'||($policy['flags']['active']??null)!==1)$reasons[]='SOURCE_BOUND_REUSE_ONLY';
+        // A lifetime is explicit NULL on both existing source fields, never an
+        // interpretation of missing, empty, or zero-valued dates as unlimited.
+        foreach([[$code,'expire_date'],[$sourceUser,'exp_date']] as [$raw,$field])if(!is_array($raw)||!array_key_exists($field,$raw)||$raw[$field]!==null&&self::unused($raw[$field]))$reasons[]='SOURCE_BOUND_EXPIRY_REQUIRED';
+        foreach(['username','password'] as $field)if(!is_string($code[$field]??null)||$code[$field]===''||preg_match('/[\x00-\x1f\x7f]/',$code[$field]))$reasons[]='SOURCE_BOUND_CREDENTIALS_REQUIRED';
+        $limit=self::boundLimit($sourceUser['max_connections']??null);
+        if($limit===null)$reasons[]='SOURCE_BOUND_CONNECTION_LIMIT_REVIEW';
+        if(array_key_exists('max_connections',$code)&&$code['max_connections']!==null&&$code['max_connections']!==''){
+            $codeLimit=self::boundLimit($code['max_connections']);if($codeLimit===null||$codeLimit!==$limit)$reasons[]='SOURCE_BOUND_CONNECTION_LIMIT_REVIEW';
+        }
+        $comparison=['mac'=>null,'serial'=>null];
+        foreach(['mac','serial'] as $field){
+            $values=$policy['devices'][$field];
+            if(count($values)!==1){$reasons[]='SOURCE_BOUND_BINDING_REQUIRED';continue;}
+            $comparison[$field]=self::boundDevice($field,$values[0]);
+            if($comparison[$field]===null)$reasons[]='SOURCE_BOUND_DEVICE_REVIEW';
+        }
+        $reasons=array_values(array_unique($reasons));sort($reasons);
+        $policy['eligible']=!$reasons;$policy['reasons']=$reasons;$policy['bound_reuse']=true;
+        $policy['bound_max_connections']=$limit;$policy['bound_devices']=$comparison;return $policy;
+    }
+    /** Match only existing singleton V1 bindings; never claim, reset, or persist a device. */
+    public static function evaluateBoundDevice(array $policy,array $claims): array {
+        if(($policy['eligible']??false)!==true||($policy['bound_reuse']??false)!==true||($policy['state']??'')!=='bound')return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>!empty($policy['reasons'])?$policy['reasons']:['SOURCE_BOUND_REUSE_ONLY']];
+        foreach(['mac','serial'] as $field){
+            $expected=$policy['bound_devices'][$field]??null;$actual=self::boundDevice($field,$claims[$field]??null);
+            if(!is_string($expected)||self::boundDevice($field,$expected)!==$expected)return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>['SOURCE_BOUND_DEVICE_REVIEW']];
+            if($actual===null||!hash_equals($expected,$actual))return ['eligible'=>false,'status'=>'DEVICE_MISMATCH','reasons'=>['DEVICE_MISMATCH']];
+        }
+        return ['eligible'=>true,'status'=>'SUCCESS','reasons'=>[]];
+    }
     /** Every configured device field must be satisfied; this never binds or resets a device. */
     public static function evaluateDevice(array $policy,array $claims): array {
         if(($policy['eligible']??false)!==true)return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>$policy['reasons']??['SOURCE_POLICY_INVALID']];

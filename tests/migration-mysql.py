@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='horus-migration-mysql-') as temp:
         records=subprocess.run(['php',str(ROOT/'tests/migration-master-records.php')],env=records_env,text=True,capture_output=True,timeout=60)
         if records.returncode:print(records.stdout+'\n'+records.stderr,flush=True);raise RuntimeError('Lossless Master source records test failed')
         print(records.stdout,flush=True)
-        for pure in ['migration-master-policy.php','migration-master-request.php']:
+        for pure in ['migration-master-policy.php','migration-master-request.php','master-catalog-admission.php']:
             result=subprocess.run(['php',str(ROOT/'tests'/pure)],text=True,capture_output=True,timeout=60)
             if result.returncode:print(result.stdout+'\n'+result.stderr,flush=True);raise RuntimeError('Master compatibility pure test failed: '+pure)
             print(result.stdout,flush=True)

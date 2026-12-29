@@ -294,9 +294,13 @@ class PlayerApiController {
 
 	/** Internal legacy projection through the same scoped subscriber admission and catalog filters. */
 	public function forMasterCompatibility(array $line, string $action, array $params): array {
-		global $rSettings,$rCached,$rRequest;
+		global $rSettings,$rCached,$rRequest,$db;
 		$allowed=['get_live_categories','get_vod_categories','get_series_categories','get_live_streams','get_vod_streams','get_series','get_vod_info','get_series_info'];
-		if(!in_array($action,$allowed,true)||!\XcVm\Domain\Migration\MasterCodeActivation::isRuntimeUsername((string)($line['username']??''))||!empty($rSettings['disable_player_api'])||Maintenance::active($rSettings))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+		if(!in_array($action,$allowed,true)||!empty($rSettings['disable_player_api'])||Maintenance::active($rSettings))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+		$config=\XcVm\Domain\Migration\MasterActivationRuntime::configuration();$proof=$line['_master_admission']??null;
+		if(!$config||!is_array($proof)||($proof['context_id']??null)!==$config['context_id']||!is_string($proof['source_id']??null))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+		$admitted=is_object($db)?\XcVm\Domain\Migration\MasterActivationRuntime::service($db)?->admitContext($config['context_id'],$proof['source_id'],(string)($line['username']??''),(string)($line['password']??''),time()):null;
+		if(!is_array($admitted)||(int)$admitted['id']!==(int)($line['id']??0))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
 		$previous=$rRequest;
 		try {
 			$rRequest=['username'=>(string)$line['username'],'password'=>(string)($line['password']??''),'action'=>$action];
@@ -307,7 +311,7 @@ class PlayerApiController {
 			$this->offset=max(0,min(1000000,(int)($params['params']['offset']??0)));
 			$this->limit=max(1,min(500,(int)($params['params']['items_per_page']??100)));
 			$needsIds=!in_array($action,['get_live_categories','get_vod_categories','get_series_categories'],true);
-			$this->userInfo=UserRepository::getStreamingUserInfo($rSettings,(bool)$rCached,$needsIds?(CacheReader::get('bouquets')?:null):null,null,$rRequest['username'],$rRequest['password'],$needsIds,false);
+			$this->userInfo=UserRepository::getAdmittedCatalogInfo($admitted,$needsIds,$needsIds?(CacheReader::get('bouquets')?:null):null);
 			if(!$this->userInfo||empty($this->userInfo['enabled'])||empty($this->userInfo['admin_enabled'])||($this->userInfo['exp_date']!==null&&(int)$this->userInfo['exp_date']<=time()))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
 			BruteforceGuard::checkAuthFlood($this->userInfo);
 			$this->domainName=DomainResolver::resolve(SERVER_ID);$this->domain=parse_url($this->domainName,PHP_URL_HOST)?:'';

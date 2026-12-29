@@ -632,6 +632,22 @@ class UserRepository {
 	}
 
 	/**
+	 * Build catalog rights from a caller-admitted fresh row. The caller owns
+	 * context authentication; this never looks up a line or applies GeoIP writes.
+	 * Only shared output-format and bouquet/category metadata may be resolved.
+	 */
+	public static function getAdmittedCatalogInfo(array $admitted, bool $getChannelIDs = false, ?array $bouquets = null): array {
+		$info = self::decodeUserFields($admitted);
+		$info['output_formats'] = self::resolveOutputFormats(self::db(), true, $info['allowed_outputs']);
+		if ($getChannelIDs) {
+			$info = array_merge($info, self::aggregateBouquetIds($info['bouquet'], self::resolveBouquets($bouquets)));
+		}
+		$categoryMap = @igbinary_unserialize((string) @file_get_contents(CACHE_TMP_PATH . 'category_map'));
+		$info['category_ids'] = self::resolveCategoryIds($info['bouquet'], is_array($categoryMap) ? $categoryMap : []);
+		return $info;
+	}
+
+	/**
 	 * The bouquet map to aggregate against: the caller-supplied one, or the
 	 * shared cache (falling back to a fresh DB load) when none was passed.
 	 *
