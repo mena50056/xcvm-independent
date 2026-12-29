@@ -137,6 +137,12 @@
       "review_note": "Reviewed existing Master V1 account reuse: preserve original native ID, credentials, dates, singleton device bindings and max connections; no new line, device claim, activation state or countdown. Shared source references retain one native counter. Context-scoped admission and read-only assessment verify immutable evidence and full native baseline, reject incomplete mappings and ambiguous credentials. Catalog rights derive directly from the fresh admitted row instead of a stale user cache, without GeoIP writes. Context disable preserves original native login. Updated compatibility and customer migration instructions; local policy, framing, catalog and documentation checks passed; isolated native trial is recorded separately.",
       "basis_revision": "558795ef7a81dfd3b9faab0a4b80e78a70dfee85",
       "review_id": "41713f6a93d259230367d2d79debd7e3481c9281f357f5586e512a2844653c4a"
+    },
+    {
+      "reviewed_on": "2026-12-29",
+      "review_note": "Reviewed remaining activated Trend V1 holds against original getDetails behavior. Operational expiry and max connections come only from the verified existing source subscriber and matching native row; code-ledger date and limit discrepancies remain immutable and become fixed diagnostic notices. Genuine subscriber expiry remains denied as EXPIRED, with legacy 104 response only for expired-only failures; mixed unresolved identity or mapping reasons stay visible. Added the measured normal-pool 16-hex device-ID case requiring equal original MAC and Serial values, without inferring missing bindings. Stock and strict rules, context protection, native limits and read-only reuse remain unchanged. Updated migration instructions; 250 pure policy checks and 26 documentation tests passed, isolated native trial is tracked separately.",
+      "basis_revision": "a3813502e249300a996841d5f8416d852824790a",
+      "review_id": "42e026e18ccb0a9ef1b53d97939a8de85027acf678a90cb106d745dba83d8f23"
     }
   ]
 }

@@ -96,41 +96,83 @@ final class MasterActivationPolicy {
         return preg_match('/\S/u',$value)===1?strtolower($value):null;
     }
     private static function boundLimit(mixed $value): ?int {return $value===0||$value==='0'?0:self::positive($value);}
+    private static function boundDeviceId16(mixed $value): ?string {
+        if(!is_string($value)||!preg_match('/^[a-fA-F0-9]{16}$/D',$value))return null;
+        $canonical=strtolower($value);return in_array($canonical,[str_repeat('0',16),str_repeat('f',16)],true)?null:$canonical;
+    }
+    private static function provenV1NormalPool(?array $pool,array $code): bool {
+        if($pool===null||($id=self::userId($pool['id']??null))===null||$id!==self::userId($code['pool_id']??null))return false;
+        return in_array($pool['type']??null,[0,'0'],true)||array_key_exists('unicode',$pool)&&$pool['unicode']==='';
+    }
     /**
      * Read-only eligibility to reuse an already activated original subscriber.
      * Native mapping, current row/baseline and uniqueness proofs belong to the caller.
      * The result contains private credentials/source evidence and is never a response.
      */
     public static function inspectBoundReuse(string $namespace,array $code,?array $sourceUser,?array $sourcePool,int $now,string $profile='master_v1'): array {
-        $policy=self::inspect($namespace,$code,$sourceUser,$sourcePool,$now,$profile);$reasons=$policy['reasons'];
+        $policy=self::inspect($namespace,$code,$sourceUser,$sourcePool,$now,$profile);$reasons=$policy['reasons'];$notices=[];
+        $subscriberAuthority=$profile==='master_v1'&&$policy['state']==='bound';
+        if($subscriberAuthority){
+            // Trend V1's already-active path reads users.exp_date. Historical
+            // code ledger fields remain evidence, not a second countdown.
+            $ledgerReasons=['SOURCE_START_INVALID','SOURCE_EXPIRY_INVALID','SOURCE_NOT_STARTED','SOURCE_DATE_ORDER_INVALID','SOURCE_EXPIRED','SOURCE_EXPIRY_CONFLICT'];
+            foreach($reasons as $reason)if(in_array($reason,$ledgerReasons,true))$notices[]=$reason;
+            $reasons=array_values(array_diff($reasons,$ledgerReasons));
+            if(!array_key_exists('expire_date',$code)||$code['expire_date']!==null&&self::unused($code['expire_date']))$notices[]='SOURCE_CODE_EXPIRY_LEDGER_UNSPECIFIED';
+            $effectiveExpiry=null;$valid=true;
+            if(!is_array($sourceUser)||!array_key_exists('exp_date',$sourceUser)||$sourceUser['exp_date']==='')$reasons[]='SOURCE_BOUND_EXPIRY_REQUIRED';
+            elseif($sourceUser['exp_date']!==null){
+                if($sourceUser['exp_date']===0||is_string($sourceUser['exp_date'])&&preg_match('/^0+$/D',$sourceUser['exp_date'])){$effectiveExpiry=0;$reasons[]='SOURCE_SUBSCRIBER_EXPIRED';}
+                else{
+                    $effectiveExpiry=self::date($sourceUser['exp_date'],$valid);
+                    if(!$valid||$effectiveExpiry===null)$reasons[]='SOURCE_SUBSCRIBER_EXPIRY_INVALID';
+                    elseif($effectiveExpiry<=$now)$reasons[]='SOURCE_SUBSCRIBER_EXPIRED';
+                }
+            }
+            $policy['expiry']=$effectiveExpiry;$policy['expiry_authority']='source_subscriber';
+        }
         if($profile!=='master_v1')$reasons[]='SOURCE_BOUND_REUSE_PROFILE_REQUIRED';
         if($policy['state']!=='bound'||($policy['flags']['active']??null)!==1)$reasons[]='SOURCE_BOUND_REUSE_ONLY';
-        // A lifetime is explicit NULL on both existing source fields, never an
-        // interpretation of missing, empty, or zero-valued dates as unlimited.
-        foreach([[$code,'expire_date'],[$sourceUser,'exp_date']] as [$raw,$field])if(!is_array($raw)||!array_key_exists($field,$raw)||$raw[$field]!==null&&self::unused($raw[$field]))$reasons[]='SOURCE_BOUND_EXPIRY_REQUIRED';
+        if(!$subscriberAuthority)foreach([[$code,'expire_date'],[$sourceUser,'exp_date']] as [$raw,$field])if(!is_array($raw)||!array_key_exists($field,$raw)||$raw[$field]!==null&&self::unused($raw[$field]))$reasons[]='SOURCE_BOUND_EXPIRY_REQUIRED';
         foreach(['username','password'] as $field)if(!is_string($code[$field]??null)||$code[$field]===''||preg_match('/[\x00-\x1f\x7f]/',$code[$field]))$reasons[]='SOURCE_BOUND_CREDENTIALS_REQUIRED';
         $limit=self::boundLimit($sourceUser['max_connections']??null);
         if($limit===null)$reasons[]='SOURCE_BOUND_CONNECTION_LIMIT_REVIEW';
         if(array_key_exists('max_connections',$code)&&$code['max_connections']!==null&&$code['max_connections']!==''){
-            $codeLimit=self::boundLimit($code['max_connections']);if($codeLimit===null||$codeLimit!==$limit)$reasons[]='SOURCE_BOUND_CONNECTION_LIMIT_REVIEW';
+            $codeLimit=self::boundLimit($code['max_connections']);
+            if($subscriberAuthority){if($codeLimit===null)$notices[]='SOURCE_CODE_MAX_CONNECTIONS_INVALID';elseif($limit!==null&&$codeLimit!==$limit)$notices[]='SOURCE_CODE_MAX_CONNECTIONS_DIFFERS';}
+            elseif($codeLimit===null||$codeLimit!==$limit)$reasons[]='SOURCE_BOUND_CONNECTION_LIMIT_REVIEW';
         }
-        $comparison=['mac'=>null,'serial'=>null];
+        $comparison=['mac'=>null,'serial'=>null];$deviceKind='v1_mac';
+        if($profile==='master_v1'&&self::provenV1NormalPool($sourcePool,$code)&&count($policy['devices']['mac'])===1&&count($policy['devices']['serial'])===1){
+            $macId=self::boundDeviceId16($policy['devices']['mac'][0]);$serialId=self::boundDeviceId16($policy['devices']['serial'][0]);
+            if($macId!==null&&$serialId!==null&&hash_equals($macId,$serialId))$deviceKind='v1_device_id16';
+        }
         foreach(['mac','serial'] as $field){
             $values=$policy['devices'][$field];
             if(count($values)!==1){$reasons[]='SOURCE_BOUND_BINDING_REQUIRED';continue;}
-            $comparison[$field]=self::boundDevice($field,$values[0]);
+            $comparison[$field]=$deviceKind==='v1_device_id16'?self::boundDeviceId16($values[0]):self::boundDevice($field,$values[0]);
             if($comparison[$field]===null)$reasons[]='SOURCE_BOUND_DEVICE_REVIEW';
         }
         $reasons=array_values(array_unique($reasons));sort($reasons);
         $policy['eligible']=!$reasons;$policy['reasons']=$reasons;$policy['bound_reuse']=true;
-        $policy['bound_max_connections']=$limit;$policy['bound_devices']=$comparison;return $policy;
+        $notices=array_values(array_unique($notices));sort($notices);$policy['ledger_notices']=$notices;
+        $policy['bound_max_connections']=$limit;$policy['bound_devices']=$comparison;$policy['bound_device_kind']=$deviceKind;return $policy;
     }
     /** Match only existing singleton V1 bindings; never claim, reset, or persist a device. */
     public static function evaluateBoundDevice(array $policy,array $claims): array {
         if(($policy['eligible']??false)!==true||($policy['bound_reuse']??false)!==true||($policy['state']??'')!=='bound')return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>!empty($policy['reasons'])?$policy['reasons']:['SOURCE_BOUND_REUSE_ONLY']];
+        $kind=$policy['bound_device_kind']??'v1_mac';
+        if(!in_array($kind,['v1_mac','v1_device_id16'],true))return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>['SOURCE_BOUND_DEVICE_REVIEW']];
+        if($kind==='v1_device_id16'){
+            $code=$policy['source']['code']??null;$pool=$policy['source']['pool']??null;
+            if(!is_array($code)||!is_array($pool)||!self::provenV1NormalPool($pool,$code)||($policy['expiry_authority']??null)!=='source_subscriber')return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>['SOURCE_BOUND_DEVICE_REVIEW']];
+            $original=[];foreach(['mac','serial'] as $field){$values=$policy['devices'][$field]??[];if(count($values)!==1||($original[$field]=self::boundDeviceId16($values[0]))===null||$original[$field]!==($policy['bound_devices'][$field]??null))return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>['SOURCE_BOUND_DEVICE_REVIEW']];}
+            if(!hash_equals($original['mac'],$original['serial']))return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>['SOURCE_BOUND_DEVICE_REVIEW']];
+        }
         foreach(['mac','serial'] as $field){
-            $expected=$policy['bound_devices'][$field]??null;$actual=self::boundDevice($field,$claims[$field]??null);
-            if(!is_string($expected)||self::boundDevice($field,$expected)!==$expected)return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>['SOURCE_BOUND_DEVICE_REVIEW']];
+            $expected=$policy['bound_devices'][$field]??null;$actual=$kind==='v1_device_id16'?self::boundDeviceId16($claims[$field]??null):self::boundDevice($field,$claims[$field]??null);
+            $canonical=$kind==='v1_device_id16'?self::boundDeviceId16($expected):self::boundDevice($field,$expected);
+            if(!is_string($expected)||$canonical!==$expected)return ['eligible'=>false,'status'=>'SOURCE_POLICY_BLOCKED','reasons'=>['SOURCE_BOUND_DEVICE_REVIEW']];
             if($actual===null||!hash_equals($expected,$actual))return ['eligible'=>false,'status'=>'DEVICE_MISMATCH','reasons'=>['DEVICE_MISMATCH']];
         }
         return ['eligible'=>true,'status'=>'SUCCESS','reasons'=>[]];
