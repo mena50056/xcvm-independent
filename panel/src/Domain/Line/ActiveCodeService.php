@@ -31,6 +31,9 @@ class ActiveCodeService {
 	 */
 	private const SWITCH_LINE_ON = '`enabled` = IF(`exp_date` IS NULL AND NOT EXISTS (SELECT 1 FROM `activation_codes` WHERE `subscriber_id` = `lines`.`id` AND `activated_at` IS NOT NULL), `enabled`, 1)';
 
+	/** Hosted UI and its MAIN RPC worker must resolve the playback server, never the GUI host. */
+	private static function hostedRequest(): bool {return (defined('HORUS_FULL_UI') && HORUS_FULL_UI) || defined('HORUS_MAIN_CODE_ID');}
+
 	/**
 	 * Generate unique collision-free code string.
 	 */
@@ -69,6 +72,12 @@ class ActiveCodeService {
 	 */
 	public static function generateCodes(array $data, array $user, bool $isAdmin): array {
 		$db = self::db();
+		$groupPlan = null;
+		if ((int) ($data['group_id'] ?? 0) > 0) {
+			$groupPlan = ActiveCodeGroupService::generationPlan((int) $data['group_id'], $data, $user, $isAdmin);
+			if (($groupPlan['status'] ?? '') !== 'SUCCESS') return $groupPlan;
+			$data = array_replace($data, $groupPlan['settings']);
+		}
 
 		$qty = max(1, min(500, intval($data['num_codes'] ?? 1)));
 		$length = max(6, min(24, intval($data['code_length'] ?? 10)));
@@ -85,12 +94,14 @@ class ActiveCodeService {
 		// Calculate credit cost per code. Only an admin may issue trial codes from a
 		// package that is not a trial one: a reseller sending is_trial=1 used to pay
 		// the trial price (usually 0) for official codes.
+		// Mixed packages default to official; a trial-only package defaults to trial.
+		// Administrators may still explicitly request a trial from another package.
 		// A reseller's codes follow its lines: official from a package that sells
 		// subscriptions unless trial codes are asked for, and trial codes only
 		// from a package that gives trials. A package that does neither sells none.
 		// Either one's is_trial is read as a switch: sent as false it asks for none.
 		$isTrial = $isAdmin
-			? (!empty($package['is_trial']) || filter_var($data['is_trial'] ?? false, FILTER_VALIDATE_BOOLEAN))
+			? (filter_var($data['is_trial'] ?? false, FILTER_VALIDATE_BOOLEAN) || (empty($package['is_official']) && !empty($package['is_trial'])))
 			: (filter_var($data['is_trial'] ?? false, FILTER_VALIDATE_BOOLEAN) || empty($package['is_official']));
 		if ($isTrial && !$isAdmin && empty($package['is_trial'])) {
 			return ['status' => 'ERROR', 'message' => 'Invalid package selected.'];
@@ -228,6 +239,15 @@ class ActiveCodeService {
 
 		$db->beginTransaction();
 		try {
+			$groupTerm = null;
+			if ($groupPlan !== null) {
+				$locked = ActiveCodeGroupService::generationPlan((int) $groupPlan['group']['id'], $data, $user, $isAdmin, true);
+				if (($locked['status'] ?? '') !== 'SUCCESS' || $locked['group'] !== $groupPlan['group']) throw new \RuntimeException('Group changed; retry generation.');
+				$duration = $isTrial ? ($package['trial_duration'] ?? null) : ($package['official_duration'] ?? null);
+				$unit = $isTrial ? ($package['trial_duration_in'] ?? null) : ($package['official_duration_in'] ?? null);
+				if ((!is_string($duration) && !is_int($duration)) || !preg_match('/^[1-9][0-9]{0,5}$/D', (string) $duration) || !in_array($unit, ['hours','days','months','years'], true)) throw new \RuntimeException('Invalid explicit group subscription term.');
+				$groupTerm = [(int) $duration, $unit];
+			}
 			// 1. Deduct reseller credits if non-admin
 			if (!$isAdmin && $totalCost > 0) {
 				// The balance pays as it is stored now: the copy in $user was read
@@ -264,7 +284,7 @@ class ActiveCodeService {
 
 			// 2. Generate subscriber lines & activation codes
 			for ($i = 0; $i < $qty; $i++) {
-				$code = self::generateCodeString($length, $format);
+				$code = $groupPlan !== null && $groupPlan['identities'] !== [] ? (string) $groupPlan['identities'][$i] : self::generateCodeString($length, $format);
 
 				if ($qty === 1 && $customUsername !== '') {
 					$lineUsername = $customUsername;
@@ -338,8 +358,14 @@ class ActiveCodeService {
 					$lastErr = (isset($db->lastError) && $db->lastError) ? $db->lastError : 'Database error';
 					throw new \RuntimeException("Failed to register activation code {$code}: {$lastErr}");
 				}
+				if ($groupPlan !== null) {
+					$type = $groupPlan['group']['lookup_type'];
+					if (!$db->query('UPDATE activation_codes SET group_id=?,term_duration=?,term_unit=?,mac=?,device_id=? WHERE id=?', (int) $groupPlan['group']['id'], $groupTerm[0], $groupTerm[1], $type === 'mac' ? strtolower($code) : null, $type === 'serial' ? strtolower($code) : null, $acId)) throw new \RuntimeException('Unable to attach native code group.');
+				}
 
 				$generatedCodes[] = [
+					'id' => $acId,
+					'group_id' => $groupPlan !== null ? (int) $groupPlan['group']['id'] : null,
 					'code' => $code,
 					'line_id' => $lineId,
 					'username' => $lineUsername,
@@ -352,6 +378,7 @@ class ActiveCodeService {
 
 			return [
 				'status' => 'SUCCESS',
+				'group_id' => $groupPlan !== null ? (int) $groupPlan['group']['id'] : null,
 				'message' => "Successfully generated {$qty} active codes.",
 				'batch_name' => $batchName,
 				'qty' => $qty,
@@ -359,10 +386,11 @@ class ActiveCodeService {
 				'codes' => $generatedCodes,
 			];
 		} catch (\Throwable $e) {
-			$db->rollback();
+            $rolledBack=false;
+            try{$rolledBack=$db->rollback()===true;}catch(\Throwable $rollbackError){}
 			return [
 				'status' => 'ERROR',
-				'message' => 'Failed to generate codes: ' . $e->getMessage()
+                'message' => $rolledBack ? 'Failed to generate codes. No codes or credits were changed.' : 'Failed to generate codes. Check server logs before retrying.'
 			];
 		} finally {
 			if ($holdsTrials) {
@@ -379,21 +407,80 @@ class ActiveCodeService {
 	 * @param array $deviceInfo Client device details (mac, device_id, ip, user_agent)
 	 * @return array Result with status, line info, M3U playlists, XC credentials
 	 */
+	/** Validated claims for newly managed native Trend groups only. */
+	public static function groupDeviceClaims(array $info): ?array {
+		$mac=$info['mac']??'';$serial=$info['device_id']??$info['serial']??'';
+		if(!is_string($mac)||!is_string($serial)||$mac===''||$serial===''||strlen($mac)>50||strlen($serial)>100||preg_match('/[\x00-\x20\x7f]/',$mac)||preg_match('/[\x00-\x1f\x7f]/',$serial))return null;
+		if(isset($info['device_id'],$info['serial'])&&strtolower((string)$info['device_id'])!==strtolower((string)$info['serial']))return null;
+		$mac=strtolower(str_replace(':','',$mac));$serial=strtolower($serial);
+        if(in_array($mac,[str_repeat('0',12),str_repeat('f',12)],true))return null;
+		if(!preg_match('/^[a-f0-9]{12}$/D',$mac)&&!(preg_match('/^[a-f0-9]{16}$/D',$mac)&&$mac===$serial&&!in_array($mac,[str_repeat('0',16),str_repeat('f',16)],true)))return null;
+		return ['mac'=>$mac,'device_id'=>$serial,'serial'=>$serial];
+	}
+	/** One native code and its existing native line; an admission-only call never writes. */
+	public static function activateGroupedCode(int $codeId,array $deviceInfo,int $now,bool $allowFirst=true,bool $admissionOnly=false,bool $strictTrend=false): array {
+		$db=self::db();$pdo=$db->dbh??$db->pdo??null;
+		$fail=static fn(string $status,string $message):array=>['status'=>$status,'message'=>$message];
+		if(!$pdo instanceof \PDO||$pdo->inTransaction()||$now<0)return $fail('ERROR','Native activation unavailable.');
+		$claims=self::groupDeviceClaims($deviceInfo);
+        if(!$strictTrend){
+            $claims=['mac'=>null,'device_id'=>null,'serial'=>null];
+            foreach(['mac','device_id'] as $field){$value=$deviceInfo[$field]??($field==='device_id'?($deviceInfo['serial']??null):null);if($value===null||$value==='')continue;if(!is_string($value)||strlen($value)>($field==='mac'?50:100)||preg_match('/[\x00-\x1f\x7f]/',$value))return $fail('DEVICE_MISMATCH','Invalid native device identifier.');$value=trim($value);if($value==='')continue;$claims[$field]=strtolower($field==='mac'?str_replace(':','',$value):$value);}
+            $claims['serial']=$claims['device_id'];
+        }
+        if($claims===null)return $fail('DEVICE_MISMATCH','Both valid device identifiers are required.');
+		$pdo->beginTransaction();$changed=false;
+		try{
+			$query=$pdo->prepare('SELECT a.*,g.lookup_type AS group_lookup_type,g.owner_id AS group_owner_id FROM activation_codes a JOIN activation_code_groups g ON g.id=a.group_id WHERE a.id=? FOR UPDATE');$query->execute([$codeId]);$row=$query->fetch(\PDO::FETCH_ASSOC);
+			if(!$row){$pdo->rollBack();return $fail('INVALID_CODE','Native group code not found.');}
+			$query=$pdo->prepare('SELECT * FROM `lines` WHERE id=? FOR UPDATE');$query->execute([$row['subscriber_id']]);$line=$query->fetch(\PDO::FETCH_ASSOC);
+			if(!$line){$pdo->rollBack();return $fail('LINE_NOT_FOUND','Subscription line not found.');}
+			if((int)$row['created_by']!==(int)$row['group_owner_id']||(int)$line['member_id']!==(int)$row['group_owner_id']||(int)$line['is_activecode']!==1){$pdo->rollBack();return $fail('ERROR','Native group ownership is inconsistent.');}
+            if((int)$row['status']===0||(int)$line['admin_enabled']!==1){$pdo->rollBack();return $fail('DISABLED','Code or account is disabled.');}
+			if((int)$line['is_mag']!==0||(int)$line['is_e2']!==0){$pdo->rollBack();return $fail('ERROR','Unsupported native line type.');}
+			$fresh=(int)$row['status']===1&&$row['activated_at']===null;
+			if(!$fresh&&((int)$row['status']!==2||!is_numeric($row['activated_at'])||(int)$row['activated_at']<1||(int)$row['activated_at']>$now)){ $pdo->rollBack();return $fail('ERROR','Inconsistent native code state.'); }
+			if(!$fresh&&((int)$line['enabled']!==1||$line['exp_date']!==null&&(int)$line['exp_date']<=$now)){$pdo->rollBack();return $fail((int)$line['enabled']!==1?'DISABLED':'EXPIRED','Subscription is disabled or expired.');}
+			if(!in_array($row['group_lookup_type'],['code','mac','serial'],true)||$row['group_lookup_type']==='mac'&&strtoupper((string)$claims['mac'])!==$row['activation_code']||$row['group_lookup_type']==='serial'&&strtoupper((string)$claims['serial'])!==$row['activation_code']){$pdo->rollBack();return $fail('DEVICE_MISMATCH','Hardware identity does not match this code.');}
+			foreach(['mac'=>'mac','device_id'=>'device_id'] as $field=>$claim){$stored=$row[$field];if($stored!==null&&$stored!==''&&strtolower($field==='mac'?str_replace(':','',$stored):$stored)!==$claims[$claim]){$pdo->rollBack();return $fail('DEVICE_MISMATCH','Code is locked to another device.');}}
+			if($fresh){
+				if(!$allowFirst||$admissionOnly){$pdo->rollBack();return $fail('STOCK','Activate this code before requesting content.');}
+				if($line['exp_date']!==null||!preg_match('/^[1-9][0-9]{0,5}$/D',(string)($row['term_duration']??''))||!in_array($row['term_unit']??null,['hours','days','months','years'],true)){$pdo->rollBack();return $fail('ERROR','Invalid frozen native term.');}
+				$expiry=(new \DateTimeImmutable('@'.$now))->modify('+'.$row['term_duration'].' '.$row['term_unit'])->getTimestamp();
+				if($expiry<=$now||$expiry>2147483647){$pdo->rollBack();return $fail('ERROR','Native term is out of range.');}
+				$query=$pdo->prepare('UPDATE `lines` SET exp_date=?,enabled=1 WHERE id=?');$query->execute([$expiry,$line['id']]);
+				$query=$pdo->prepare('UPDATE activation_codes SET status=2,activated_at=?,mac=IF(mac IS NULL OR mac=\'\',?,mac),device_id=IF(device_id IS NULL OR device_id=\'\',?,device_id) WHERE id=?');$query->execute([$now,$claims['mac'],$claims['device_id'],$codeId]);$changed=true;
+			}else{
+				$unbound=($row['mac']===null||$row['mac']==='')&&$claims['mac']!==null||($row['device_id']===null||$row['device_id']==='')&&$claims['device_id']!==null;
+				if($unbound&&(!$allowFirst||$admissionOnly)){$pdo->rollBack();return $fail('DEVICE_MISMATCH','Reactivate after an authorized device reset.');}
+				if($unbound){$query=$pdo->prepare('UPDATE activation_codes SET mac=IF(mac IS NULL OR mac=\'\',?,mac),device_id=IF(device_id IS NULL OR device_id=\'\',?,device_id) WHERE id=?');$query->execute([$claims['mac'],$claims['device_id'],$codeId]);}
+			}
+			$query=$pdo->prepare('SELECT * FROM `lines` WHERE id=?');$query->execute([$line['id']]);$line=$query->fetch(\PDO::FETCH_ASSOC);
+			if(!is_string($line['username'])||!is_string($line['password'])||$line['username']===''||$line['password']===''){$pdo->rollBack();return $fail('ERROR','Invalid native credentials.');}
+            $query=$pdo->prepare('SELECT id FROM `lines` WHERE username=? AND password=? LIMIT 2');$query->execute([$line['username'],$line['password']]);$ids=$query->fetchAll(\PDO::FETCH_COLUMN);
+			if(count($ids)!==1||(int)$ids[0]!== (int)$line['id']){$pdo->rollBack();return $fail('ERROR','Ambiguous native credentials.');}
+			$admissionOnly?$pdo->rollBack():$pdo->commit();
+			if($changed){try{if(defined('LINES_TMP_PATH'))@unlink(LINES_TMP_PATH.'line_i_'.$line['id']);LineService::updateLineSignal((int)$line['id']);}catch(\Throwable $signalError){/* Native activation is already committed; future reads use the authoritative row. */}}
+			return ['status'=>'SUCCESS','message'=>'Native code admitted.','line'=>$line,'code_id'=>$codeId,'line_id'=>(int)$line['id'],'username'=>$line['username'],'password'=>$line['password'],'new_activation'=>$fresh,'is_new_activation'=>$fresh,'expiry'=>$line['exp_date']===null?null:(int)$line['exp_date'],'device'=>array_filter($claims,static fn($value):bool=>$value!==null)];
+		}catch(\Throwable $error){if($pdo->inTransaction())$pdo->rollBack();return $fail('ERROR','Native activation failed.');}
+	}
 	public static function activateCode(string $code, array $deviceInfo = []): array {
 		$db = self::db();
+		$managedActivation=null;
 		$cleanCode = strtoupper(trim($code));
 
 		$codeRow = self::getByCode($cleanCode);
 		if (!$codeRow) {
 			return ['status' => 'INVALID_CODE', 'message' => 'Invalid or unknown activation code.'];
 		}
+		if((int)($codeRow['group_id']??0)>0){$managedActivation=self::activateGroupedCode((int)$codeRow['id'],$deviceInfo,time(),true);if($managedActivation['status']!=='SUCCESS')return $managedActivation;$deviceInfo=array_replace($deviceInfo,$managedActivation['device']);$codeRow=self::getById((int)$codeRow['id']);if(!$codeRow)return ['status'=>'INVALID_CODE','message'=>'Native code was removed.'];}
 
 		// Revoked or disabled
 		if ($codeRow['status'] == 0) {
 			return ['status' => 'DISABLED', 'message' => 'This activation code has been suspended or revoked.'];
 		}
 
-		$line = UserRepository::getLineById($codeRow['subscriber_id']);
+		$line = $managedActivation['line'] ?? UserRepository::getLineById($codeRow['subscriber_id']);
 		if (!$line) {
 			return ['status' => 'LINE_NOT_FOUND', 'message' => 'Underlying subscription line not found.'];
 		}
@@ -416,7 +503,7 @@ class ActiveCodeService {
 
 		// ─── First-Time Activation (Countdown starts now) ───
 		$claimed = false;
-		if ($codeRow['status'] == 1 || empty($codeRow['activated_at'])) {
+		if ($managedActivation===null && ($codeRow['status'] == 1 || empty($codeRow['activated_at']))) {
 			$duration = intval($codeRow['is_trial'] ? ($package['trial_duration'] ?? 1) : ($package['official_duration'] ?? 1));
 			$unit = (string) ($codeRow['is_trial'] ? ($package['trial_duration_in'] ?? 'days') : ($package['official_duration_in'] ?? 'months'));
 
@@ -492,7 +579,7 @@ class ActiveCodeService {
 			}
 		}
 
-		if (!$claimed) {
+		if ($managedActivation===null && !$claimed) {
 			// Already activated: check if expired
 			if (!empty($line['exp_date']) && $line['exp_date'] < $now) {
 				return [
@@ -569,10 +656,10 @@ class ActiveCodeService {
 			if (!preg_match('#^https?://#i', $portalHost)) {
 				$portalHost = "{$currentScheme}://{$portalHost}";
 			}
-		} elseif (!(defined('HORUS_FULL_UI') && HORUS_FULL_UI) && !empty($_SERVER['HTTP_HOST'])) {
+		} elseif (!self::hostedRequest() && !empty($_SERVER['HTTP_HOST'])) {
 			$portalHost = "{$currentScheme}://{$_SERVER['HTTP_HOST']}";
 		} else {
-			$portalHost = rtrim(DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, $isHttps, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null), '/');
+			$portalHost = rtrim(DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, $isHttps, self::hostedRequest() ? ServerRepository::getAll() : null), '/');
 		}
 		$portalParsed = parse_url($portalHost);
 		$serverDomain = $portalParsed['host'] ?? $_SERVER['HTTP_HOST'] ?? 'localhost';
@@ -591,7 +678,7 @@ class ActiveCodeService {
 		return [
 			'status' => 'SUCCESS',
 			'code' => $cleanCode,
-			'is_new_activation' => $claimed,
+			'is_new_activation' => $managedActivation['new_activation'] ?? $claimed,
 			'package_name' => $package['package_name'] ?? 'Premium IPTV',
 			'exp_date' => (int) $line['exp_date'],
 			'exp_date_formatted' => date('Y-m-d H:i:s', (int) $line['exp_date']),
@@ -742,7 +829,7 @@ class ActiveCodeService {
 		// Security check: restrict non-admins to their report tree
 		$whereScope = '';
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			$reportsList = implode(',', array_map('intval', $allowedReports));
 			$whereScope = " AND `created_by` IN ({$reportsList})";
 		}
@@ -891,7 +978,7 @@ class ActiveCodeService {
 		// Scope check: restrict non-admins to their report hierarchy
 		$whereScope = '';
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			$reportsList = implode(',', array_map('intval', $allowedReports));
 			$whereScope = " AND `created_by` IN ({$reportsList})";
 		}
@@ -912,6 +999,14 @@ class ActiveCodeService {
 		if (empty($newCode)) {
 			return ['status' => 'ERROR', 'message' => 'Activation code cannot be empty.'];
 		}
+
+        if((int)($code['group_id']??0)>0){
+            $group=$db->fetchOne('SELECT * FROM activation_code_groups WHERE id=?',(int)$code['group_id']);
+            $ownedLine=$db->fetchOne('SELECT member_id FROM `lines` WHERE id=?',(int)$code['subscriber_id']);
+            if(!$group||!$ownedLine||(int)$group['owner_id']!==(int)$code['created_by']||(int)$ownedLine['member_id']!==(int)$group['owner_id'])return ['status'=>'ERROR','message'=>'Native group ownership is inconsistent.'];
+            if($group['lookup_type']!=='code'&&$newCode!==$code['activation_code'])return ['status'=>'ERROR','message'=>'Hardware group identities cannot be renamed.'];
+            if($group['lookup_type']==='code'){$newCode=strtoupper($newCode);if(!preg_match('/^[A-Z0-9]{6,50}$/D',$newCode))return ['status'=>'ERROR','message'=>'Invalid native group code.'];}
+        }
 
 		// Check uniqueness if changed
 		if (strcasecmp($newCode, (string) $code['activation_code']) !== 0) {
@@ -965,7 +1060,9 @@ class ActiveCodeService {
 		$batchName = $batchName !== '' ? $batchName : null;
 
 		// 6. Max connections
-		$maxConn = isset($data['max_connections']) ? max(1, (int) $data['max_connections']) : max(1, (int) $code['max_connections']);
+		$maxRaw=$data['max_connections']??$code['max_connections'];
+        if(!is_int($maxRaw)&&(!is_string($maxRaw)||!preg_match('/^[0-9]{1,9}$/D',$maxRaw))|| (int)$maxRaw<0)return ['status'=>'ERROR','message'=>'Invalid connection limit.'];
+        $maxConn=(int)$maxRaw;
 
 		// 7. Expiration date
 		$subId = (int) $code['subscriber_id'];
@@ -1080,7 +1177,7 @@ class ActiveCodeService {
 		$params = [];
 
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			$where[] = "`created_by` IN (" . implode(',', array_map('intval', $allowedReports)) . ")";
 		}
 
@@ -1093,6 +1190,7 @@ class ActiveCodeService {
 
 		$sql = "SELECT 
                     `batch_name`,
+                    `group_id`,
                     `created_by`,
                     `package_id`,
                     `is_trial`,
@@ -1103,7 +1201,7 @@ class ActiveCodeService {
                     SUM(CASE WHEN `status` = 0 THEN 1 ELSE 0 END) as `disabled_count`
                 FROM `activation_codes`
                 {$whereClause}
-                GROUP BY `batch_name`, `created_by`, `package_id`, `is_trial`
+                GROUP BY `batch_name`, `group_id`, `created_by`, `package_id`, `is_trial`
                 ORDER BY `created_at` DESC;";
 
 		$rows = $db->fetchAll($sql, ...$params);
@@ -1134,13 +1232,15 @@ class ActiveCodeService {
 	/**
 	 * Export scratch-card formatted text for printing.
 	 */
-	public static function exportBatchTxt(string $batchName, array $user, bool $isAdmin): string {
+	public static function exportBatchTxt(string $batchName, array $user, bool $isAdmin, ?int $groupId = null): string {
 		$db = self::db();
 		$where = ["`batch_name` = ?"];
 		$params = [$batchName];
+		$where[] = $groupId !== null && $groupId > 0 ? "`group_id` = ?" : "`group_id` IS NULL";
+		if ($groupId !== null && $groupId > 0) $params[] = $groupId;
 
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			$where[] = "`created_by` IN (" . implode(',', array_map('intval', $allowedReports)) . ")";
 		}
 
@@ -1154,7 +1254,7 @@ class ActiveCodeService {
 		$first = $codes[0];
 		$pkg = PackageService::getById($first['package_id']);
 		$pkgName = $pkg['package_name'] ?? 'IPTV Subscription';
-		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null);
+		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, self::hostedRequest() ? ServerRepository::getAll() : null);
 		if (!empty($first['dns_base'])) {
 			$portalUrl = rtrim($first['dns_base'], '/');
 		}
@@ -1198,7 +1298,7 @@ class ActiveCodeService {
 
 		// Role-based scoping for resellers
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			$reportsList = implode(',', array_map('intval', $allowedReports));
 			$where[] = "`ac`.`created_by` IN ({$reportsList})";
 		} elseif (!empty($filters['created_by']) || !empty($filters['reseller_id'])) {
@@ -1216,6 +1316,8 @@ class ActiveCodeService {
 			$params[] = $batchName;
 		}
 
+		if(isset($filters['group_id'])&&(int)$filters['group_id']>0){$where[]='`ac`.`group_id` = ?';$params[]=(int)$filters['group_id'];}
+
 		// Filter by package
 		if (!empty($filters['package_id']) || !empty($filters['package'])) {
 			$packageId = (int) ($filters['package_id'] ?? $filters['package']);
@@ -1231,7 +1333,7 @@ class ActiveCodeService {
 			if ($statusVal === '1' || strtolower($statusVal) === 'stock' || strtolower($statusVal) === 'ready') {
 				$where[] = "`ac`.`status` = 1";
 			} elseif ($statusVal === '2' || strtolower($statusVal) === 'active') {
-				$where[] = "(`ac`.`status` = 2 AND (`l`.`exp_date` IS NULL OR `l`.`exp_date` > UNIX_TIMESTAMP()))";
+				$where[] = "(`ac`.`status` = 2 AND `l`.`id` IS NOT NULL AND `l`.`enabled` = 1 AND `l`.`admin_enabled` = 1 AND (`l`.`exp_date` IS NULL OR `l`.`exp_date` > UNIX_TIMESTAMP()))";
 			} elseif ($statusVal === '3' || strtolower($statusVal) === 'expired') {
 				$where[] = "(`ac`.`status` = 2 AND `l`.`exp_date` IS NOT NULL AND `l`.`exp_date` <= UNIX_TIMESTAMP())";
 			} elseif ($statusVal === '0' || strtolower($statusVal) === 'disabled' || strtolower($statusVal) === 'suspended') {
@@ -1296,7 +1398,7 @@ class ActiveCodeService {
 			$rawStatus = (int) $r['status'];
 			$expDate = $r['line_exp_date'] ? (int) $r['line_exp_date'] : null;
 
-			if ($rawStatus === 0) {
+			if ($rawStatus === 0 || !isset($r['line_username']) || (int)($r['line_admin_enabled']??0)!==1 || $rawStatus===2&&(int)($r['line_enabled']??0)!==1) {
 				$statusKey = 'disabled';
 				$statusLabel = 'Disabled';
 			} elseif ($rawStatus === 1) {
@@ -1314,6 +1416,8 @@ class ActiveCodeService {
 
 			$data[] = [
 				'id' => (int) $r['id'],
+				'group_id' => isset($r['group_id'])?(int)$r['group_id']:null,
+                'origin' => 'native',
 				'activation_code' => $r['activation_code'],
 				'batch_name' => $r['batch_name'] ?: 'None',
 				'status' => $rawStatus,
@@ -1395,7 +1499,7 @@ class ActiveCodeService {
 
 		// Permission check for non-admin
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			if (!in_array((int) $codeRow['created_by'], array_map('intval', $allowedReports), true)) {
 				return null;
 			}
@@ -1424,10 +1528,10 @@ class ActiveCodeService {
 		}
 
 		// Resolve portal & streaming URLs
-		$portalHost = rtrim(DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null), '/');
+		$portalHost = rtrim(DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, self::hostedRequest() ? ServerRepository::getAll() : null), '/');
 		if (!empty($codeRow['dns_base'])) {
 			$portalHost = rtrim($codeRow['dns_base'], '/');
-		} elseif (!(defined('HORUS_FULL_UI') && HORUS_FULL_UI) && !empty($_SERVER['HTTP_HOST'])) {
+		} elseif (!self::hostedRequest() && !empty($_SERVER['HTTP_HOST'])) {
 			$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 			$portalHost = "{$scheme}://{$_SERVER['HTTP_HOST']}";
 		}
@@ -1583,7 +1687,7 @@ class ActiveCodeService {
 		}
 
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			if (!in_array((int) $codeRow['created_by'], array_map('intval', $allowedReports), true)) {
 				return ['status' => 'ERROR', 'message' => 'Access denied to this activation code.'];
 			}
@@ -1613,7 +1717,7 @@ class ActiveCodeService {
 		$params = [$batchName];
 
 		if (!$isAdmin) {
-			$allowedReports = (array) ($user['reports'] ?? [$user['id']]);
+			$allowedReports = array_values(array_unique(array_merge([(int)$user['id']],array_map('intval',(array)($user['reports']??[])))));
 			$where[] = "`ac`.`created_by` IN (" . implode(',', array_map('intval', $allowedReports)) . ")";
 		}
 
@@ -1633,7 +1737,7 @@ class ActiveCodeService {
 		$pkg = PackageService::getById($pkgId);
 		$pkgName = $pkg['package_name'] ?? 'Premium IPTV';
 
-		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, defined('HORUS_FULL_UI') && HORUS_FULL_UI ? ServerRepository::getAll() : null);
+		$portalUrl = DomainResolver::resolve(defined('SERVER_ID') ? constant('SERVER_ID') : 1, false, self::hostedRequest() ? ServerRepository::getAll() : null);
 		if (!empty($codes[0]['dns_base'])) {
 			$portalUrl = rtrim($codes[0]['dns_base'], '/');
 		}

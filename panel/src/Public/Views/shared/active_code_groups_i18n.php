@@ -1,0 +1,108 @@
+<?php
+declare(strict_types=1);
+return [
+ 'en'=>[
+  "trial_codes"=>"Trial codes",
+  "trial_help"=>"Uses the trial term, price and allowance. Trial-only packages always generate trials; the server checks your permissions and credits.",
+
+  "invalid_request"=>"The request expired or is invalid. Refresh this page and retry.",
+  "no_permissions"=>"You do not have permission for this action.",
+  "invalid_group"=>"This group is unavailable.",
+
+  "previous"=>"Previous",
+  "next"=>"Next",
+  "future_only"=>"Changes affect future generation. Existing subscriptions and generated code terms are retained.",
+  "device_requirement"=>"Managed groups require the application MAC and serial. Independent batches retain standard activation.",
+
+  'heading'=>'Active Code groups','intro'=>'Keep generation defaults, ownership and device families together. Existing codes keep their subscriptions.',
+  'groups'=>'Groups','new'=>'New group','edit'=>'Edit','save'=>'Save group','cancel'=>'Cancel','delete'=>'Delete empty group','archive'=>'Archive','unarchive'=>'Resume generation',
+  'name'=>'Group name','owner'=>'Owner','package'=>'Package','type'=>'Code type','code'=>'Activation code','mac'=>'MAC identity','serial'=>'Serial identity','family'=>'Application family key','family_help'=>'Required for MAC and serial families. This selects the application family; it is not the private application key.',
+  'format'=>'Code format','numeric'=>'Digits','alphanumeric'=>'Letters and digits','length'=>'Code length','archived'=>'Pause generation for this group','archive_help'=>'Archiving stops new generation. Each existing code keeps its own enabled state.',
+  'generate'=>'Generate codes','quantity'=>'Quantity','identities'=>'Device identities','identities_help'=>'One identity per line. Existing identities are rejected; codes are not renamed automatically.','batch'=>'Batch name (optional)',
+  'search'=>'Search groups','all'=>'All groups','current'=>'Available for generation','paused'=>'Archived','refresh'=>'Refresh','loading'=>'Loading groups…','empty'=>'No groups match this filter.','failed'=>'Unable to complete this action.','saved'=>'Group saved.','deleted'=>'Empty group deleted.','generated'=>'Codes generated.',
+  'total'=>'Codes','stock'=>'Stock','active'=>'Active','expired'=>'Expired','disabled'=>'Disabled','inventory'=>'Open inventory','group_count'=>'Groups','defaults'=>'Generation defaults','defaults_help'=>'The group supplies the package, owner, format and device family. The server checks permissions and credits.',
+  'native_notice'=>'These controls manage native codes. Imported source records retain their reviewed compatibility and are not edited by native group actions.',
+  'delete_confirm'=>'Delete this empty group? Groups containing codes can only be archived.','archive_confirm'=>'Pause new generation? Existing subscriptions will keep their current state.','read_only'=>'Read only','no_group'=>'Independent batch — existing settings','group_label'=>'Generation group','configure'=>'Manage groups','group_selected'=>'Group defaults apply. Change the group in Group Management.',
+  'gateway'=>'Trend V1 application gateway','gateway_intro'=>'Use the approved application’s original key. The gateway stays disabled until it is configured; no key is guessed or displayed.',
+  'gateway_enable'=>'Enable the native /api/active gateway','gateway_key'=>'Application key','gateway_keep'=>'Leave blank to keep the configured key','gateway_save'=>'Save gateway','gateway_key_set'=>'Application key configured','gateway_key_missing'=>'Application key required','gateway_enabled'=>'Native gateway enabled','gateway_disabled'=>'Native gateway disabled','gateway_external'=>'An imported gateway is selected on the server. Native activation cannot be enabled at the same time.','gateway_unavailable'=>'Gateway configuration is unavailable.','gateway_saved'=>'Gateway settings saved.',
+  'result_codes'=>'Generated codes','copy'=>'Copy codes','download'=>'Download TXT','copied'=>'Copied.','none'=>'Not set','group_required'=>'Select an available group.','select_package'=>'Select a package','saving'=>'Saving…','generating'=>'Generating…','generation_unavailable'=>'Generation is unavailable for this group.',
+ ],
+ 'ar'=>[
+  "trial_codes"=>"أكواد تجريبية",
+  "trial_help"=>"تُطبّق مدة التجربة وسعرها وحدودها. الباقات التجريبية فقط تولّد تجارب دائمًا، ويتحقق السيرفر من الصلاحيات والرصيد.",
+
+  "invalid_request"=>"الطلب غير صالح أو انتهت صلاحيته. حدّث الصفحة ثم أعد المحاولة.",
+  "no_permissions"=>"ليس لديك صلاحية لتنفيذ هذه العملية.",
+  "invalid_group"=>"هذه المجموعة غير متاحة.",
+
+  "previous"=>"السابق",
+  "next"=>"التالي",
+  "future_only"=>"تؤثر التغييرات على التوليد القادم فقط. تحتفظ الاشتراكات والأكواد التي تم توليدها بمددها.",
+  "device_requirement"=>"تتطلب المجموعات معرّف MAC وSerial من التطبيق. تحتفظ الدفعات المستقلة بالتفعيل المعتاد.",
+
+  'heading'=>'مجموعات الأكواد النشطة','intro'=>'اجمع إعدادات التوليد والملكية وعائلات الأجهزة في مكان واحد، مع الحفاظ على اشتراكات الأكواد الموجودة.',
+  'groups'=>'المجموعات','new'=>'مجموعة جديدة','edit'=>'تعديل','save'=>'حفظ المجموعة','cancel'=>'إلغاء','delete'=>'حذف المجموعة الفارغة','archive'=>'أرشفة','unarchive'=>'استئناف التوليد',
+  'name'=>'اسم المجموعة','owner'=>'المالك','package'=>'الباقة','type'=>'نوع الكود','code'=>'كود تفعيل','mac'=>'معرّف MAC','serial'=>'معرّف Serial','family'=>'مفتاح عائلة التطبيق','family_help'=>'مطلوب لعائلات MAC وSerial. يُستخدم لاختيار عائلة التطبيق، وليس المفتاح السري للتطبيق.',
+  'format'=>'صيغة الكود','numeric'=>'أرقام','alphanumeric'=>'حروف وأرقام','length'=>'طول الكود','archived'=>'إيقاف التوليد لهذه المجموعة','archive_help'=>'الأرشفة توقف توليد أكواد جديدة؛ تظل حالة كل كود موجود كما هي.',
+  'generate'=>'توليد الأكواد','quantity'=>'الكمية','identities'=>'معرّفات الأجهزة','identities_help'=>'معرّف واحد في كل سطر. تُرفض المعرّفات الموجودة ولا تتغير الأكواد تلقائيًا.','batch'=>'اسم الدفعة (اختياري)',
+  'search'=>'البحث في المجموعات','all'=>'كل المجموعات','current'=>'متاحة للتوليد','paused'=>'مؤرشفة','refresh'=>'تحديث','loading'=>'جارٍ تحميل المجموعات…','empty'=>'لا توجد مجموعات تطابق الفلتر.','failed'=>'تعذّر إكمال العملية.','saved'=>'تم حفظ المجموعة.','deleted'=>'تم حذف المجموعة الفارغة.','generated'=>'تم توليد الأكواد.',
+  'total'=>'الأكواد','stock'=>'المخزون','active'=>'نشط','expired'=>'منتهي','disabled'=>'معطّل','inventory'=>'فتح الأكواد','group_count'=>'المجموعات','defaults'=>'إعدادات التوليد','defaults_help'=>'تحدد المجموعة الباقة والمالك والصيغة وعائلة الجهاز. يتحقق السيرفر من الصلاحيات والرصيد.',
+  'native_notice'=>'هذه الأدوات للأكواد الأصلية في النظام. تحتفظ سجلات المصادر المستوردة بتوافقها المراجع، ولا تعدّلها إجراءات المجموعات الأصلية.',
+  'delete_confirm'=>'حذف هذه المجموعة الفارغة؟ المجموعة التي تحتوي أكوادًا يمكن أرشفتها فقط.','archive_confirm'=>'إيقاف التوليد الجديد؟ ستبقى الاشتراكات الحالية بحالتها.','read_only'=>'للقراءة فقط','no_group'=>'دفعة مستقلة — الإعدادات الحالية','group_label'=>'مجموعة التوليد','configure'=>'إدارة المجموعات','group_selected'=>'تُطبّق إعدادات المجموعة. غيّرها من إدارة المجموعات.',
+  'gateway'=>'بوابة تطبيق Trend V1','gateway_intro'=>'استخدم المفتاح الأصلي للتطبيق المعتمد. تبقى البوابة معطّلة حتى إعدادها؛ لا يُخمّن المفتاح ولا يُعرض.',
+  'gateway_enable'=>'تفعيل بوابة /api/active الأصلية','gateway_key'=>'مفتاح التطبيق','gateway_keep'=>'اتركه فارغًا للاحتفاظ بالمفتاح المضبوط','gateway_save'=>'حفظ البوابة','gateway_key_set'=>'مفتاح التطبيق مضبوط','gateway_key_missing'=>'مفتاح التطبيق مطلوب','gateway_enabled'=>'البوابة الأصلية مفعّلة','gateway_disabled'=>'البوابة الأصلية معطّلة','gateway_external'=>'السيرفر يستخدم بوابة مستوردة. لا يمكن تفعيل البوابة الأصلية معها في الوقت نفسه.','gateway_unavailable'=>'إعدادات البوابة غير متاحة.','gateway_saved'=>'تم حفظ إعدادات البوابة.',
+  'result_codes'=>'الأكواد التي تم توليدها','copy'=>'نسخ الأكواد','download'=>'تنزيل TXT','copied'=>'تم النسخ.','none'=>'غير مضبوط','group_required'=>'اختر مجموعة متاحة.','select_package'=>'اختر الباقة','saving'=>'جارٍ الحفظ…','generating'=>'جارٍ التوليد…','generation_unavailable'=>'التوليد غير متاح لهذه المجموعة.',
+ ],
+ 'fr'=>[
+  "trial_codes"=>"Codes d’essai",
+  "trial_help"=>"Applique la durée, le tarif et le quota d’essai. Les offres exclusivement d’essai génèrent toujours des essais ; le serveur vérifie les droits et les crédits.",
+
+  "invalid_request"=>"La requête a expiré ou est invalide. Actualisez la page puis réessayez.",
+  "no_permissions"=>"Vous n’avez pas le droit d’effectuer cette opération.",
+  "invalid_group"=>"Ce groupe n’est pas disponible.",
+
+  "previous"=>"Précédent",
+  "next"=>"Suivant",
+  "future_only"=>"Les modifications concernent les générations futures. Les durées des codes existants sont conservées.",
+  "device_requirement"=>"Les groupes exigent le MAC et le numéro de série de l’application. Les lots indépendants conservent l’activation standard.",
+
+  'heading'=>'Groupes de codes d’activation','intro'=>'Regroupez les réglages de génération, le propriétaire et les familles d’appareils. Les abonnements existants sont conservés.',
+  'groups'=>'Groupes','new'=>'Nouveau groupe','edit'=>'Modifier','save'=>'Enregistrer le groupe','cancel'=>'Annuler','delete'=>'Supprimer le groupe vide','archive'=>'Archiver','unarchive'=>'Reprendre la génération',
+  'name'=>'Nom du groupe','owner'=>'Propriétaire','package'=>'Offre','type'=>'Type de code','code'=>'Code d’activation','mac'=>'Identifiant MAC','serial'=>'Numéro de série','family'=>'Clé de famille de l’application','family_help'=>'Requise pour les familles MAC et série. Ce sélecteur n’est pas la clé privée de l’application.',
+  'format'=>'Format du code','numeric'=>'Chiffres','alphanumeric'=>'Lettres et chiffres','length'=>'Longueur du code','archived'=>'Suspendre la génération pour ce groupe','archive_help'=>'L’archivage arrête la génération. Chaque code existant conserve son état.',
+  'generate'=>'Générer les codes','quantity'=>'Quantité','identities'=>'Identifiants des appareils','identities_help'=>'Un identifiant par ligne. Les identifiants existants sont refusés, sans renommer les codes.','batch'=>'Nom du lot (facultatif)',
+  'search'=>'Rechercher des groupes','all'=>'Tous les groupes','current'=>'Disponibles pour la génération','paused'=>'Archivés','refresh'=>'Actualiser','loading'=>'Chargement des groupes…','empty'=>'Aucun groupe ne correspond à ce filtre.','failed'=>'Impossible de terminer cette opération.','saved'=>'Groupe enregistré.','deleted'=>'Groupe vide supprimé.','generated'=>'Codes générés.',
+  'total'=>'Codes','stock'=>'Stock','active'=>'Actifs','expired'=>'Expirés','disabled'=>'Désactivés','inventory'=>'Ouvrir les codes','group_count'=>'Groupes','defaults'=>'Réglages de génération','defaults_help'=>'Le groupe définit l’offre, le propriétaire, le format et la famille. Le serveur vérifie les droits et les crédits.',
+  'native_notice'=>'Ces outils gèrent les codes natifs. Les sources importées conservent leur compatibilité validée et ne sont pas modifiées ici.',
+  'delete_confirm'=>'Supprimer ce groupe vide ? Un groupe contenant des codes peut seulement être archivé.','archive_confirm'=>'Suspendre la génération ? Les abonnements existants conservent leur état.','read_only'=>'Lecture seule','no_group'=>'Lot indépendant — réglages actuels','group_label'=>'Groupe de génération','configure'=>'Gérer les groupes','group_selected'=>'Les réglages du groupe s’appliquent. Modifiez-les dans la gestion des groupes.',
+  'gateway'=>'Passerelle d’application Trend V1','gateway_intro'=>'Utilisez la clé originale de l’application approuvée. La passerelle reste désactivée avant configuration ; aucune clé n’est devinée ou affichée.',
+  'gateway_enable'=>'Activer la passerelle native /api/active','gateway_key'=>'Clé de l’application','gateway_keep'=>'Laisser vide pour conserver la clé configurée','gateway_save'=>'Enregistrer la passerelle','gateway_key_set'=>'Clé de l’application configurée','gateway_key_missing'=>'Clé de l’application requise','gateway_enabled'=>'Passerelle native activée','gateway_disabled'=>'Passerelle native désactivée','gateway_external'=>'Une passerelle importée est sélectionnée sur le serveur. La passerelle native ne peut pas être activée simultanément.','gateway_unavailable'=>'Configuration de la passerelle indisponible.','gateway_saved'=>'Configuration de la passerelle enregistrée.',
+  'result_codes'=>'Codes générés','copy'=>'Copier les codes','download'=>'Télécharger TXT','copied'=>'Copié.','none'=>'Non défini','group_required'=>'Sélectionnez un groupe disponible.','select_package'=>'Sélectionner une offre','saving'=>'Enregistrement…','generating'=>'Génération…','generation_unavailable'=>'La génération n’est pas disponible pour ce groupe.',
+ ],
+ 'es'=>[
+  "trial_codes"=>"Códigos de prueba",
+  "trial_help"=>"Aplica la duración, el precio y el cupo de prueba. Los paquetes solo de prueba siempre generan pruebas; el servidor comprueba los permisos y el saldo.",
+
+  "invalid_request"=>"La solicitud ha caducado o no es válida. Actualiza la página e inténtalo de nuevo.",
+  "no_permissions"=>"No tienes permiso para realizar esta acción.",
+  "invalid_group"=>"Este grupo no está disponible.",
+
+  "previous"=>"Anterior",
+  "next"=>"Siguiente",
+  "future_only"=>"Los cambios afectan a la generación futura. Los códigos existentes conservan su duración.",
+  "device_requirement"=>"Los grupos requieren MAC y serie de la aplicación. Los lotes independientes conservan la activación habitual.",
+
+  'heading'=>'Grupos de códigos de activación','intro'=>'Organiza los valores de generación, el propietario y las familias de dispositivos. Se conservan las suscripciones existentes.',
+  'groups'=>'Grupos','new'=>'Nuevo grupo','edit'=>'Editar','save'=>'Guardar grupo','cancel'=>'Cancelar','delete'=>'Eliminar grupo vacío','archive'=>'Archivar','unarchive'=>'Reanudar generación',
+  'name'=>'Nombre del grupo','owner'=>'Propietario','package'=>'Paquete','type'=>'Tipo de código','code'=>'Código de activación','mac'=>'Identificador MAC','serial'=>'Número de serie','family'=>'Clave de familia de la aplicación','family_help'=>'Obligatoria para las familias MAC y serie. Este selector no es la clave privada de la aplicación.',
+  'format'=>'Formato del código','numeric'=>'Números','alphanumeric'=>'Letras y números','length'=>'Longitud del código','archived'=>'Pausar la generación de este grupo','archive_help'=>'Archivar detiene la generación. Cada código existente mantiene su estado.',
+  'generate'=>'Generar códigos','quantity'=>'Cantidad','identities'=>'Identificadores de dispositivos','identities_help'=>'Un identificador por línea. Se rechazan los ya existentes; no se cambian los códigos automáticamente.','batch'=>'Nombre del lote (opcional)',
+  'search'=>'Buscar grupos','all'=>'Todos los grupos','current'=>'Disponibles para generar','paused'=>'Archivados','refresh'=>'Actualizar','loading'=>'Cargando grupos…','empty'=>'Ningún grupo coincide con el filtro.','failed'=>'No se pudo completar la operación.','saved'=>'Grupo guardado.','deleted'=>'Grupo vacío eliminado.','generated'=>'Códigos generados.',
+  'total'=>'Códigos','stock'=>'Inventario','active'=>'Activos','expired'=>'Caducados','disabled'=>'Desactivados','inventory'=>'Abrir códigos','group_count'=>'Grupos','defaults'=>'Valores de generación','defaults_help'=>'El grupo define el paquete, propietario, formato y familia. El servidor comprueba los permisos y el saldo.',
+  'native_notice'=>'Estas herramientas gestionan códigos nativos. Los registros importados conservan su compatibilidad revisada y no se modifican aquí.',
+  'delete_confirm'=>'¿Eliminar este grupo vacío? Los grupos con códigos solo se pueden archivar.','archive_confirm'=>'¿Pausar la generación? Las suscripciones existentes conservarán su estado.','read_only'=>'Solo lectura','no_group'=>'Lote independiente — ajustes actuales','group_label'=>'Grupo de generación','configure'=>'Gestionar grupos','group_selected'=>'Se aplican los valores del grupo. Cámbialos desde la gestión de grupos.',
+  'gateway'=>'Pasarela de aplicación Trend V1','gateway_intro'=>'Utiliza la clave original de la aplicación aprobada. La pasarela permanece desactivada hasta configurarla; no se adivina ni se muestra ninguna clave.',
+  'gateway_enable'=>'Activar pasarela nativa /api/active','gateway_key'=>'Clave de la aplicación','gateway_keep'=>'Déjalo vacío para conservar la clave configurada','gateway_save'=>'Guardar pasarela','gateway_key_set'=>'Clave de la aplicación configurada','gateway_key_missing'=>'Se necesita la clave de la aplicación','gateway_enabled'=>'Pasarela nativa activada','gateway_disabled'=>'Pasarela nativa desactivada','gateway_external'=>'El servidor tiene seleccionada una pasarela importada. La pasarela nativa no se puede activar al mismo tiempo.','gateway_unavailable'=>'La configuración de la pasarela no está disponible.','gateway_saved'=>'Configuración de la pasarela guardada.',
+  'result_codes'=>'Códigos generados','copy'=>'Copiar códigos','download'=>'Descargar TXT','copied'=>'Copiado.','none'=>'Sin configurar','group_required'=>'Selecciona un grupo disponible.','select_package'=>'Seleccionar paquete','saving'=>'Guardando…','generating'=>'Generando…','generation_unavailable'=>'La generación no está disponible para este grupo.',
+ ],
+];

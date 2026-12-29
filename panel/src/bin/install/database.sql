@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS `access_codes` (
 CREATE TABLE IF NOT EXISTS `activation_codes` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `activation_code` varchar(50) COLLATE utf8_unicode_ci NOT NULL,
+  `group_id` int(11) UNSIGNED DEFAULT NULL,
+  `term_duration` int(11) UNSIGNED DEFAULT NULL,
+  `term_unit` varchar(8) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   `batch_name` varchar(100) COLLATE utf8_unicode_ci DEFAULT NULL,
   `subscriber_id` int(11) NOT NULL DEFAULT '0',
   `status` tinyint(1) NOT NULL DEFAULT '1' COMMENT '1=Ready/Stock, 2=Active/Bound, 0=Disabled',
@@ -54,8 +57,38 @@ CREATE TABLE IF NOT EXISTS `activation_codes` (
   KEY `idx_created_by` (`created_by`),
   KEY `idx_subscriber_id` (`subscriber_id`),
   KEY `idx_batch_name` (`batch_name`),
-  KEY `idx_status` (`status`)
+  KEY `idx_status` (`status`),
+  KEY `idx_activation_group` (`group_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci;
+
+-- --------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS `activation_code_groups` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` varchar(128) COLLATE utf8_unicode_ci NOT NULL,
+  `owner_id` int(11) NOT NULL,
+  `package_id` int(11) NOT NULL,
+  `lookup_type` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'code',
+  `family_key` varchar(100) COLLATE utf8_bin DEFAULT NULL,
+  `code_format` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'alphanumeric',
+  `code_length` tinyint(3) UNSIGNED NOT NULL DEFAULT '10',
+  `archived` tinyint(1) NOT NULL DEFAULT '0',
+  `created_at` int(11) NOT NULL,
+  `updated_at` int(11) NOT NULL,
+  PRIMARY KEY (`id`), KEY `idx_active_group_owner` (`owner_id`), KEY `idx_active_group_package` (`package_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci;
+
+-- MAIN-only application compatibility secret. Never add this table to a node replica.
+-- Disabled by default; no existing code, subscription or imported context is changed.
+CREATE TABLE IF NOT EXISTS `activation_code_gateway` (
+  `id` tinyint unsigned NOT NULL,
+  `enabled` tinyint unsigned NOT NULL DEFAULT 0,
+  `wire_key` varbinary(1024) NOT NULL DEFAULT '',
+  `updated_at` int unsigned NOT NULL DEFAULT 0,
+  `updated_by` int unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT IGNORE INTO `activation_code_gateway` (`id`) VALUES (1);
 
 -- --------------------------------------------------------
 

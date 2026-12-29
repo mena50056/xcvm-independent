@@ -20,7 +20,7 @@ final class GuideAccess {
     private const RESELLER_FLAGS = [
         'user' => 'create_sub_resellers', 'users' => 'create_sub_resellers', 'user_logs' => 'create_sub_resellers',
         'line' => 'create_line', 'lines' => 'create_line', 'active_code' => 'create_line',
-        'active_codes' => 'create_line', 'active_codes_batch' => 'create_line',
+        'active_codes' => 'create_line', 'active_codes_batch' => 'create_line', 'active_code_groups' => 'create_line',
         'mag' => 'create_mag', 'mags' => 'create_mag', 'enigma' => 'create_enigma', 'enigmas' => 'create_enigma',
         'streams' => 'can_view_vod', 'movies' => 'can_view_vod', 'episodes' => 'can_view_vod',
         'radios' => 'can_view_vod', 'created_channels' => 'can_view_vod', 'epg_view' => 'can_view_vod',

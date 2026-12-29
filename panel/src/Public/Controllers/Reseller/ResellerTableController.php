@@ -1733,9 +1733,12 @@ class ResellerTableController extends BaseResellerController {
 
 		$rWhere = [];
 		$rWhereV = [];
+		$groupId = max(0,(int)(RequestManager::get('group_id')??0));
+		if($groupId>0){$rWhere[]='`activation_codes`.`group_id` = ?';$rWhereV[]=$groupId;}
+		elseif((string)(RequestManager::get('group_id')??'')==='ungrouped')$rWhere[]='`activation_codes`.`group_id` IS NULL';
 
 		// Scoped to reseller and sub-resellers
-		$rWhere[] = '`activation_codes`.`created_by` IN (' . implode(',', array_map('intval', $rUserInfo['reports'])) . ')';
+		$rWhere[] = '`activation_codes`.`created_by` IN (' . implode(',', array_map('intval', array_unique(array_merge([(int)$rUserInfo['id']],(array)($rUserInfo['reports']??[]))))) . ')';
 
 		// Search
 		$searchVal = trim(RequestManager::get('search')['value'] ?? '');

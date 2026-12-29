@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require dirname(__DIR__).'/panel/src/Domain/Line/TrendV1Catalog.php';
+require dirname(__DIR__).'/panel/src/Domain/Line/NativeTrendGateway.php';
 foreach(['MasterCodeRecords','MasterActivationPolicy','MasterCodeActivation','LegacyMasterRequest','MasterLegacySelector','MasterLegacyEndpoint','MasterActivationRuntime'] as $class)require dirname(__DIR__).'/panel/src/Domain/Migration/'.$class.'.php';
 use XcVm\Domain\Migration\{MasterCodeRecords,MasterCodeActivation,MasterLegacySelector,MasterLegacyEndpoint,MasterActivationRuntime};
 $socket=getenv('HORUS_MIGRATION_TEST_SOCKET');$database=getenv('HORUS_MIGRATION_TEST_DATABASE');
@@ -113,7 +115,14 @@ try{
 $check(hash_equals($boundParentHash,$snapshot('lines','id='.$parent))&&hash_equals($boundStateHash,$snapshot('horus_master_activation_states'))&&$countLines()===$before+3,'Bound legacy success content and refusal paths leave all native and runtime state untouched');
 $previous=getenv('HORUS_MASTER_ACTIVATION_CONFIG');putenv('HORUS_MASTER_ACTIVATION_CONFIG');try{$check(MasterActivationRuntime::configuration()===null,'Default configuration leaves legacy compatibility unavailable');}finally{if($previous!==false)putenv('HORUS_MASTER_ACTIVATION_CONFIG='.$previous);}
 $controller=file_get_contents(dirname(__DIR__).'/panel/src/Public/Controllers/Api/MasterActiveApiController.php');$check(str_contains($controller,"header('Content-Type: application/octet-stream')")&&str_contains($controller,"header('Cache-Control: no-store')")&&str_contains($controller,"header('X-Content-Type-Options: nosniff')"),'Controller source contract declares binary noncached legacy responses');
-$check(str_contains($controller,'if($config===null||$service===null)')&&str_contains($controller,'http_response_code(404)'),'Controller source contract refuses unconfigured compatibility');
+$previousBackend=getenv('HORUS_MASTER_ACTIVATION_CONFIG');
+try{
+ putenv('HORUS_MASTER_ACTIVATION_CONFIG');
+ $gateway=new \XcVm\Domain\Line\NativeTrendGateway($pdo);
+ $check(MasterActivationRuntime::configuration()===null&&$gateway->configuration()===null,'Unconfigured imported and disabled native backends provide no activation configuration');
+ putenv('HORUS_MASTER_ACTIVATION_CONFIG=/synthetic/nonexistent/legacy-context.json');
+ $check(\XcVm\Domain\Line\NativeTrendGateway::externalSelected()&&MasterActivationRuntime::configuration()===null&&$gateway->configuration()===null,'An invalid explicitly selected imported backend remains exclusive without native fallback');
+}finally{$previousBackend===false?putenv('HORUS_MASTER_ACTIVATION_CONFIG'):putenv('HORUS_MASTER_ACTIVATION_CONFIG='.$previousBackend);}
 $pdo->beginTransaction();$service->provisionContext($grand,$scope,'code_grand',false);$pdo->commit();
 $check($service->admit($normal['user'],$normal['password'],$now+120)===null&&$service->admit($macFamily['user'],$macFamily['password'],$now+120)===null,'Disabling the fixed source context revokes its runtime aliases');
 $check(($call([], $now+120)['status']??null)===101,'Disabled context cannot reactivate through the legacy endpoint');

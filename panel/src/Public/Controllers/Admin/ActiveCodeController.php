@@ -17,6 +17,10 @@ class ActiveCodeController extends BaseAdminController {
 		$this->setTitle('Generate Active Codes');
 
 		$this->render('active_code', [
+			'rGroupPickerCanManage' => \XcVm\Core\Auth\Authorization::check('adv','users'),
+			'rCodeGroups' => \XcVm\Domain\Line\ActiveCodeGroupService::listGroups(($GLOBALS['rUserInfo'] ?? []),true),
+			'rGroupCsrf' => \XcVm\Public\Controllers\ActiveCodeGroupsUi::csrf(),
+			'rGroupText' => \XcVm\Public\Controllers\ActiveCodeGroupsUi::texts(),
 			'rPackages'  => PackageService::getAll(null, 'line') ?: [],
 			'rBouquets'  => BouquetService::getAllSimple() ?: [],
 			'rResellers' => ActiveCodeService::getResellersForAssignment(),

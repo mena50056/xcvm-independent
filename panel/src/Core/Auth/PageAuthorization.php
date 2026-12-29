@@ -52,6 +52,7 @@ class PageAuthorization {
 			case 'active_code':
 			case 'active_codes':
 			case 'active_codes_batch':
+			case 'active_code_groups':
 				return !empty($rPermissions['create_line']);
 
 			case 'mag':
@@ -459,6 +460,7 @@ class PageAuthorization {
 			case 'lines':
 			case 'active_codes':
 			case 'active_codes_batch':
+			case 'active_code_groups':
 				return Authorization::check('adv', 'users');
 
 			case 'mysql_syslog':

@@ -41,8 +41,9 @@ if($path==='/player_api.php') {
     $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='player_api';
     require MAIN_HOME.'Public/index.php';return;
 }
-// A legacy source is selected by server-owned configuration, never by a query field.
-if($path==='/api/active') {
+// Native or imported Trend compatibility is selected on MAIN, never by a request field.
+// Both V1 source routes use the same admission, subscription and device checks.
+if(in_array($path,['/api/active','/api/login'],true)) {
     $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='master_active';
     require MAIN_HOME.'Public/index.php';return;
 }

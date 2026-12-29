@@ -19,10 +19,13 @@ $rCanEdit = Authorization::check('adv', 'edit_user') || Authorization::check('ad
 
 ?>
 
+<?php if((int)($_GET['group_id']??0)>0): ?><div class="alert alert-info d-flex justify-content-between align-items-center gap-2"><span><?= $language::get('groups') ?> #<?= (int)$_GET['group_id'] ?></span><a class="btn btn-sm btn-label-primary" href="active_codes"><?= $language::get('active_codes') ?></a></div><?php endif; ?>
+
 <div class="card mb-4 xc-lines-workspace horus-device-workspace">
     <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
         <h5 class="card-title mb-0"><i class="ti tabler-key text-primary me-2"></i><?= $language::get('ac_active_codes_management') ?></h5>
         <div class="d-flex gap-2">
+            <a href="active_code_groups" class="btn btn-sm btn-label-secondary"><i class="ti tabler-folders me-1"></i><?= $language::get('groups') ?></a>
             <a href="active_codes_batch" class="btn btn-sm btn-label-secondary">
                 <i class="ti tabler-folders me-1"></i><?= $language::get('batch_manager') ?>
             </a>
@@ -294,6 +297,7 @@ LayoutRenderer::renderFooter('admin');
                 type: 'POST',
                 data: function(d) {
                     d.id = 'active_codes';
+                    d.group_id = new URLSearchParams(location.search).get('group_id') || '';
                     d.reseller = $('#filter-reseller').val();
                     d.filter = $('#filter-status').val();
                     d.batch = $('#filter-batch').val();

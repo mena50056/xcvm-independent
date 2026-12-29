@@ -34,6 +34,9 @@ final class Services {
         return $value;
     }
     private function method(string $class,string $method): \ReflectionMethod {
+        if($class==='XcVm\\Domain\\Line\\NativeTrendGateway'&&!in_array($method,['status','save'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
+        if($class==='XcVm\\Domain\\Line\\ActiveCodeGroupService'&&!in_array($method,['listGroups','getGroup','save','archive','delete','generate'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
+        if($class==='XcVm\\Domain\\Line\\ActiveCodeService'&&!in_array($method,['generateBatchName','generateCodes','getByCode','getById','getResellersWithCodes','getRecentBatchNames','getResellersForAssignment','massAction','deleteCode','updateCode','getBatchSummary','exportBatchTxt','listCodes','getCodeDetails','resetDevice','exportBatchJson','lineAwaitsRedemption','reference','checkCode'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
         if($class==='XcVm\\Domain\\External\\CatalogMirror'&&!in_array($method,['overview','save','schedule','preview','start','sync','job','categoryReview','approveCategories','previewNames','categoryOptions','additionChoices','additionDraft','additionItems','additionSave','additionApply'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
         if($class==='XcVm\\Domain\\Migration\\MigrationService'&&$method!=='request')throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');
         if(!isset($this->allowed[$class])||!preg_match('/^[A-Za-z][A-Za-z0-9_]*$/D',$method)||in_array($method,['setDb'],true))throw new \InvalidArgumentException('BACKEND_METHOD_DENIED');

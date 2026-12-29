@@ -301,6 +301,25 @@ class PlayerApiController {
 		if(!$config||!is_array($proof)||($proof['context_id']??null)!==$config['context_id']||!is_string($proof['source_id']??null))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
 		$admitted=is_object($db)?\XcVm\Domain\Migration\MasterActivationRuntime::service($db)?->admitContext($config['context_id'],$proof['source_id'],(string)($line['username']??''),(string)($line['password']??''),time()):null;
 		if(!is_array($admitted)||(int)$admitted['id']!==(int)($line['id']??0))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+		return $this->forAdmittedCompatibility($admitted,$action,$params);
+	}
+
+	/** Native application login is rechecked against current code, device and line state. */
+	public function forNativeTrend(array $line,string $action,array $params): array {
+		global $db;
+		$proof=$line['_native_trend_admission']??null;
+		if(!(($db->dbh??null) instanceof \PDO)||!is_array($proof)||!is_int($proof['code_id']??null)||!is_array($proof['device']??null)
+			||(new \XcVm\Domain\Line\NativeTrendGateway($db->dbh))->configuration()===null)throw new \RuntimeException('NATIVE_TREND_CATALOG_REFUSED');
+		$admitted=(new \XcVm\Domain\Line\NativeTrendActivation($db))->admit($proof['code_id'],(string)($line['username']??''),(string)($line['password']??''),time(),$proof['device']);
+		if(!is_array($admitted)||(int)$admitted['id']!==(int)($line['id']??0))throw new \RuntimeException('NATIVE_TREND_CATALOG_REFUSED');
+		return $this->forAdmittedCompatibility($admitted,$action,$params);
+	}
+
+	private function forAdmittedCompatibility(array $admitted,string $action,array $params): array {
+		global $rSettings,$rRequest;
+		$allowed=['get_live_categories','get_vod_categories','get_series_categories','get_live_streams','get_vod_streams','get_series','get_vod_info','get_series_info'];
+		if(!in_array($action,$allowed,true)||!empty($rSettings['disable_player_api'])||Maintenance::active($rSettings))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+		$line=$admitted;
 		$previous=$rRequest;
 		try {
 			$rRequest=['username'=>(string)$line['username'],'password'=>(string)($line['password']??''),'action'=>$action];

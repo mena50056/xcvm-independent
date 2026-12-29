@@ -112,6 +112,7 @@ $router->api('active_codes_mass', [ActiveCodeAjaxController::class, 'mass']);
 $router->api('active_codes_batch_action', [ActiveCodeAjaxController::class, 'batchAction']);
 $router->api('active_codes_export_txt', [ActiveCodeAjaxController::class, 'exportTxt']);
 $router->api('generate_active_codes', [ActiveCodeAjaxController::class, 'generate']);
+$router->api('active_code_groups', [\XcVm\Public\Controllers\Reseller\Ajax\ActiveCodeGroupsAjaxController::class, 'index']);
 $router->get('table', [ResellerTableController::class, 'index']);
 $router->post('table', [ResellerTableController::class, 'index']);
 $router->get('resize', [ResellerResizeController::class, 'index']);
@@ -126,6 +127,7 @@ $router->get('live_connections', [ResellerLiveConnectionsController::class, 'ind
 // ─── Smart Activation Codes ─────────────────────────
 
 $router->get('active_codes', [ResellerActiveCodesController::class, 'index']);
+$router->get('active_code_groups', [\XcVm\Public\Controllers\Reseller\ResellerActiveCodeGroupsController::class, 'index']);
 $router->get('active_code', [ResellerActiveCodeController::class, 'index']);
 $router->get('active_codes_batch', [ResellerActiveCodesBatchController::class, 'index']);
 

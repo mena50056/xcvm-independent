@@ -299,6 +299,9 @@ class TableController extends BaseAdminController {
 
 		$rWhere = [];
 		$rWhereV = [];
+		$groupId = max(0,(int)(RequestManager::get('group_id')??0));
+		if($groupId>0){$rWhere[]='`activation_codes`.`group_id` = ?';$rWhereV[]=$groupId;}
+		elseif((string)(RequestManager::get('group_id')??'')==='ungrouped')$rWhere[]='`activation_codes`.`group_id` IS NULL';
 
 		// Reseller filter
 		$resellerFilter = (int) (RequestManager::get("reseller") ?? 0);

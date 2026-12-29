@@ -23,6 +23,8 @@ class ActiveCodeAjaxController extends BaseAjaxController {
 	 * action=generate_active_codes — Generate active codes batch (Admin).
 	 */
 	public function generate(): never {
+		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
+
 		$this->requireXhr();
 		$this->gate('adv', 'add_user');
 
@@ -48,6 +50,8 @@ class ActiveCodeAjaxController extends BaseAjaxController {
 	 * action=active_codes_batch_action — Batch enable/disable/delete (Admin).
 	 */
 	public function batchAction(): never {
+		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
+
 		$this->requireXhr();
 		$this->gateAny([['adv', 'edit_user'], ['adv', 'mass_edit_lines']]);
 
@@ -55,13 +59,15 @@ class ActiveCodeAjaxController extends BaseAjaxController {
 		$batchName = trim(RequestManager::get('batch_name') ?? '');
 		$subAction = trim(RequestManager::get('sub_action') ?? '');
 		$refund = !empty(RequestManager::get('refund_credits'));
+		$groupId = max(0,(int)(RequestManager::get('group_id') ?? 0));
+		$groupWhere = $groupId > 0 ? ' AND `group_id` = '. $groupId : ' AND `group_id` IS NULL';
 
 		if (empty($batchName)) {
 			$this->fail(['message' => 'Missing batch name.']);
 		}
 
 		$codes = $db->fetchAll(
-			"SELECT `id` FROM `activation_codes` WHERE `batch_name` = ?;",
+			"SELECT `id` FROM `activation_codes` WHERE `batch_name` = ? {$groupWhere};",
 			$batchName
 		);
 
@@ -92,7 +98,7 @@ class ActiveCodeAjaxController extends BaseAjaxController {
 		}
 
 		$user = $GLOBALS['rUserInfo'] ?? [];
-		$content = ActiveCodeService::exportBatchTxt($batchName, $user, true);
+		$content = ActiveCodeService::exportBatchTxt($batchName, $user, true, max(0,(int)(RequestManager::get('group_id')??0)) ?: null);
 		$filename = preg_replace('/[^A-Za-z0-9_\-]/', '_', $batchName) . '_vouchers.txt';
 
 		header('Content-Type: text/plain; charset=utf-8');

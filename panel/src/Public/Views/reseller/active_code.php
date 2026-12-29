@@ -122,6 +122,7 @@ $dnsList = array_filter(array_map('trim', explode(',', (string)($rUserInfo['rese
 
             <div class="card-body p-4">
                 <form id="active-code-form">
+                    <?php require MAIN_HOME.'Public/Views/shared/active_code_group_picker.php'; ?>
                     <!-- Batch Information -->
                     <div class="row g-3 mb-4">
                         <div class="col-12 col-md-8">
@@ -814,6 +815,7 @@ LayoutRenderer::renderFooter('reseller');
         });
     })(jQuery);
 </script>
+<script src="assets/xcvm/active-code-group-picker.js?v=<?= (int)filemtime(MAIN_HOME.'Public/assets/admin/xcvm/active-code-group-picker.js') ?>" defer></script>
 </body>
 
 </html>

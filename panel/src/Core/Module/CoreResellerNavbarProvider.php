@@ -109,6 +109,9 @@ class CoreResellerNavbarProvider implements ResellerNavbarProviderInterface {
 		ResellerNavbarRegistry::add((new NavbarItem('active_codes.batch'))
 			->parent('active_codes')->url('active_codes_batch')
 			->label('batch_manager')->settingDisabled('hide_active_codes')->order(30));
+		ResellerNavbarRegistry::add((new NavbarItem('active_codes.groups'))
+			->parent('active_codes')->url('active_code_groups')
+			->label('groups')->settingDisabled('hide_active_codes')->order(25));
 
 		// Sub-resellers
 		ResellerNavbarRegistry::add((new NavbarItem('sub_resellers'))

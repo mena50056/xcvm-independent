@@ -109,9 +109,14 @@ jobs:
       - run: php -d memory_limit=512M tests/migration-reader.php
       - run: php tests/migration-contract.php
       - run: sudo apt-get update -qq
-      - run: sudo apt-get install -y --no-install-recommends mariadb-server-core-10.6 mariadb-client-10.6
+      - run: sudo apt-get install -y --no-install-recommends mariadb-server-core-10.6 mariadb-client-10.6 redis-server
       - run: python3 tests/reseller-workflows.py
       - run: npm install --prefix "$RUNNER_TEMP/horus-migration-browser" --no-save --ignore-scripts playwright-core@1.65.1
+      - run: php tests/native-trend-rpc.php
+      - run: python3 tests/native-trend-mysql.py
+        env:
+          NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
+          HORUS_NATIVE_TREND_BROWSER_COMMAND: '["node","tests/native-trend-browser.cjs"]'
       - run: python3 tests/migration-mysql.py
         env:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules

@@ -102,12 +102,13 @@ $totalActive = array_sum(array_column($batches, 'active_count'));
             <tbody>
                 <?php foreach ($batches as $b):
                     $bName = (string) $b['batch_name'];
+                    $batchGroupId=(int)($b['group_id']??0);
                 ?>
                     <tr>
                         <td></td>
                         <td class="text-nowrap">
-                            <span class="fw-semibold font-monospace"><?= htmlspecialchars($bName, ENT_QUOTES); ?></span>
-                            <a href="active_codes?batch=<?= urlencode($bName); ?>" class="d-block small text-muted text-decoration-none">
+                            <span class="fw-semibold font-monospace"><?= htmlspecialchars($bName, ENT_QUOTES); ?></span><?php if($batchGroupId>0): ?><a class="badge bg-label-info ms-1" href="active_code_groups"><?= $language::get('groups') ?> #<?= $batchGroupId ?></a><?php endif; ?>
+                            <a href="active_codes?batch=<?= urlencode($bName); ?>&amp;group_id=<?= $batchGroupId?:'ungrouped' ?>" class="d-block small text-muted text-decoration-none">
                                 <?= $language::get('ac_view_individual_codes') ?> <i class="ti tabler-arrow-right"></i>
                             </a>
                         </td>
@@ -124,16 +125,16 @@ $totalActive = array_sum(array_column($batches, 'active_count'));
                             <span class="text-muted"><?= $b['created_at'] ? date('Y-m-d H:i', (int) $b['created_at']) : '-'; ?></span>
                         </td>
                         <td class="text-end text-nowrap">
-                            <a href="./api?action=active_codes_export_txt&batch_name=<?= urlencode($bName); ?>" class="btn btn-sm btn-icon btn-label-primary me-1" title="<?= $language::get('ac_download_printable_vouchers') ?>">
+                            <a href="./api?action=active_codes_export_txt&amp;batch_name=<?= urlencode($bName); ?>&amp;group_id=<?= $batchGroupId ?>" class="btn btn-sm btn-icon btn-label-primary me-1" title="<?= $language::get('ac_download_printable_vouchers') ?>">
                                 <i class="ti tabler-printer"></i>
                             </a>
-                            <button type="button" class="btn btn-sm btn-icon btn-label-success btn-batch-enable me-1" data-batch="<?= htmlspecialchars($bName, ENT_QUOTES); ?>" title="<?= $language::get('ac_enable_batch') ?>">
+                            <button type="button" class="btn btn-sm btn-icon btn-label-success btn-batch-enable me-1" data-batch="<?= htmlspecialchars($bName, ENT_QUOTES); ?>" data-group="<?= $batchGroupId ?>" title="<?= $language::get('ac_enable_batch') ?>">
                                 <i class="ti tabler-check"></i>
                             </button>
-                            <button type="button" class="btn btn-sm btn-icon btn-label-warning btn-batch-disable me-1" data-batch="<?= htmlspecialchars($bName, ENT_QUOTES); ?>" title="<?= $language::get('ac_disable_batch') ?>">
+                            <button type="button" class="btn btn-sm btn-icon btn-label-warning btn-batch-disable me-1" data-batch="<?= htmlspecialchars($bName, ENT_QUOTES); ?>" data-group="<?= $batchGroupId ?>" title="<?= $language::get('ac_disable_batch') ?>">
                                 <i class="ti tabler-ban"></i>
                             </button>
-                            <button type="button" class="btn btn-sm btn-icon btn-label-danger btn-batch-delete" data-batch="<?= htmlspecialchars($bName, ENT_QUOTES); ?>" data-stock="<?= (int) $b['stock_count']; ?>" title="<?= $language::get('ac_delete_batch') ?>">
+                            <button type="button" class="btn btn-sm btn-icon btn-label-danger btn-batch-delete" data-batch="<?= htmlspecialchars($bName, ENT_QUOTES); ?>" data-group="<?= $batchGroupId ?>" data-stock="<?= (int) $b['stock_count']; ?>" title="<?= $language::get('ac_delete_batch') ?>">
                                 <i class="ti tabler-trash"></i>
                             </button>
                         </td>
@@ -178,7 +179,7 @@ LayoutRenderer::renderFooter('reseller');
     'use strict';
     $(function() {
         const L = { failed: <?= json_encode($language::get('ac_action_failed')) ?> };
-        let targetBatch = '';
+        let targetBatch = '', targetGroup=0;
 
         const table = jQuery('#batches-table').DataTable({
             responsive: {
@@ -204,6 +205,7 @@ LayoutRenderer::renderFooter('reseller');
         function execBatchAction(batchName, subAction, extra) {
             jQuery.post('./api', Object.assign({
                 action: 'active_codes_batch_action',
+                csrf: <?= json_encode($rGroupCsrf) ?>,
                 batch_name: batchName,
                 sub_action: subAction
             }, extra || {}), function(res) {
@@ -220,16 +222,18 @@ LayoutRenderer::renderFooter('reseller');
         }
 
         jQuery('#batches-table tbody').on('click', '.btn-batch-enable', function() {
-            execBatchAction(jQuery(this).data('batch'), 'mass_enable');
+            execBatchAction(jQuery(this).data('batch'), 'mass_enable',{group_id:jQuery(this).data('group')||0});
         });
 
         jQuery('#batches-table tbody').on('click', '.btn-batch-disable', function() {
-            execBatchAction(jQuery(this).data('batch'), 'mass_disable');
+            execBatchAction(jQuery(this).data('batch'), 'mass_disable',{group_id:jQuery(this).data('group')||0});
         });
+
+        jQuery('#batches-table').on('click','a[href*="active_codes_export_txt"]',async function(event){event.preventDefault();try{const r=await fetch(this.href,{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});if(!r.ok)throw new Error(L.failed);const blob=await r.blob();if(!r.headers.get('content-type')?.startsWith('text/plain'))throw new Error(L.failed);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='activation-codes.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){xcToast(L.failed,'error');}});
 
         const batchDeleteModal = new bootstrap.Modal(document.getElementById('batchDeleteModal'));
         jQuery('#batches-table tbody').on('click', '.btn-batch-delete', function() {
-            targetBatch = jQuery(this).data('batch');
+            targetBatch = jQuery(this).data('batch');targetGroup=jQuery(this).data('group')||0;
             jQuery('#modal-batch-name').text(targetBatch);
             jQuery('#modal-stock-count').text(jQuery(this).data('stock'));
             batchDeleteModal.show();
@@ -240,7 +244,7 @@ LayoutRenderer::renderFooter('reseller');
                 return;
             }
             const refund = jQuery('#batch-refund').is(':checked') ? 1 : 0;
-            execBatchAction(targetBatch, 'mass_delete', { refund_credits: refund });
+            execBatchAction(targetBatch, 'mass_delete', { refund_credits: refund, group_id:targetGroup });
             batchDeleteModal.hide();
         });
     });

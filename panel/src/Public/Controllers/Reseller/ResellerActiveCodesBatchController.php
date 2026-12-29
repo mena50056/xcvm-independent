@@ -19,6 +19,7 @@ class ResellerActiveCodesBatchController extends BaseResellerController {
 
 		$this->render('active_codes_batch', [
 			'batches' => $batches,
+			'rGroupCsrf'=>\XcVm\Public\Controllers\ActiveCodeGroupsUi::csrf(),
 		]);
 	}
 }

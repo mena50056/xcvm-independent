@@ -151,6 +151,10 @@ class LineService {
 			$rUsers = AdminHelpers::confirmIDs(json_decode($rData['users_selected'], true));
 
 			if (0 < count($rUsers)) {
+				if (isset($rArray['member_id'])) {
+					$db->query('SELECT a.id FROM activation_codes a JOIN `lines` l ON l.id=a.subscriber_id WHERE a.group_id IS NOT NULL AND l.id IN (' . implode(',', $rUsers) . ') AND NOT (l.member_id <=> ?) LIMIT 1', $rArray['member_id']);
+					if ($db->num_rows() > 0) return ['status'=>STATUS_INVALID_DATA, 'data'=>$rData + ['native_code_group_owner_locked'=>true]];
+				}
 				$rPrepare = QueryHelper::prepareArray($rArray);
 				if (0 < count($rPrepare['data'])) {
 					$rQuery = 'UPDATE `lines` SET ' . $rPrepare['update'] . ' WHERE `id` IN (' . implode(',', $rUsers) . ');';
@@ -265,6 +269,12 @@ class LineService {
 			// owner was deleted keeps none until the request names one.
 			if (!$rArray['member_id'] && !($rLine && is_null($rArray['member_id']))) {
 				$rArray['member_id'] = $GLOBALS['rAdminUserInfo']['id'];
+			}
+			// A managed code belongs to its stable group. Reassigning only the
+			// companion line would break both scoped inventory and application login.
+			if ($rLine && !empty($rLine['is_activecode']) && (int)($rArray['member_id'] ?? 0) !== (int)($rLine['member_id'] ?? 0)) {
+				$db->query('SELECT id FROM activation_codes WHERE subscriber_id=? AND group_id IS NOT NULL LIMIT 1', (int)$rLine['id']);
+				if ($db->num_rows() > 0) return ['status'=>STATUS_INVALID_DATA, 'data'=>$rData + ['native_code_group_owner_locked'=>true]];
 			}
 
 			if (isset($rData['allowed_ips'])) {

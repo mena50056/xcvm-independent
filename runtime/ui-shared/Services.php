@@ -70,6 +70,9 @@ return [
     'XcVm\\Domain\\User\\GroupService',
     'XcVm\\Domain\\Line\\LineService',
     'XcVm\\Domain\\Line\\PackageService',
+    'XcVm\\Domain\\Line\\ActiveCodeService',
+    'XcVm\\Domain\\Line\\ActiveCodeGroupService',
+    'XcVm\\Domain\\Line\\NativeTrendGateway',
     'XcVm\\Domain\\Device\\MagService',
     'XcVm\\Domain\\Device\\EnigmaService',
 ];

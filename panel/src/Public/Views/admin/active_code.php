@@ -67,6 +67,7 @@ $rResellers = $rResellers ?? [];
 
             <div class="card-body p-4">
                 <form id="admin-active-code-form">
+                    <?php require MAIN_HOME.'Public/Views/shared/active_code_group_picker.php'; ?>
                     <!-- Reseller Assignment -->
                     <div class="mb-4 p-3 bg-light-subtle rounded-3 border">
                         <label class="form-label fw-semibold" for="created_by"><?= $language::get('ac_assign_ownership_to_reseller') ?></label>
@@ -670,7 +671,7 @@ LayoutRenderer::renderFooter('admin');
 });
 })(jQuery);
 </script>
+<script src="assets/xcvm/active-code-group-picker.js?v=<?= (int)filemtime(MAIN_HOME.'Public/assets/admin/xcvm/active-code-group-picker.js') ?>" defer></script>
 </body>
 
 </html>
-

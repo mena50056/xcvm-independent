@@ -137,6 +137,9 @@ class CoreNavbarProvider implements NavbarProviderInterface {
 		NavbarRegistry::add((new NavbarItem('active_codes.batch'))
 			->parent('active_codes')->url('active_codes_batch')
 			->label('batch_manager')->permissions(['users'])->settingDisabled('hide_active_codes')->order(25));
+		NavbarRegistry::add((new NavbarItem('active_codes.groups'))
+			->parent('active_codes')->url('active_code_groups')
+			->label('groups')->permissions(['users'])->settingDisabled('hide_active_codes')->order(23));
 		NavbarRegistry::add((new NavbarItem('active_codes.mass'))
 			->parent('active_codes')->url('active_codes_mass')
 			->label('mass_edit_active_codes')->permissions(['mass_edit_lines'])->settingDisabled('hide_active_codes')->order(30));

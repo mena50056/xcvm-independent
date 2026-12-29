@@ -25,6 +25,10 @@ class ResellerActiveCodeController extends BaseResellerController {
 		);
 
 		$this->render('active_code', [
+			'rGroupPickerCanManage' => true,
+			'rCodeGroups' => \XcVm\Domain\Line\ActiveCodeGroupService::listGroups($rUserInfo,false),
+			'rGroupCsrf' => \XcVm\Public\Controllers\ActiveCodeGroupsUi::csrf(),
+			'rGroupText' => \XcVm\Public\Controllers\ActiveCodeGroupsUi::texts(),
 			'rPackages'         => $rPackages,
 			'rBouquets'         => $rBouquets,
 			'categoryTemplates' => $categoryTemplates,

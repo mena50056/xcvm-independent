@@ -1,6 +1,7 @@
 <?php
 
 $router->get('usage_guide', [\XcVm\Public\Controllers\UsageGuideController::class, 'admin']);
+$router->api('active_code_gateway', [\XcVm\Public\Controllers\Admin\Ajax\ActiveCodeGatewayAjaxController::class, 'index']);
 
 $router->api('assistant', [\XcVm\Public\Controllers\Admin\AssistantController::class, 'index']);
 $router->api('iptv_org', [\XcVm\Public\Controllers\Admin\Ajax\IptvOrgAjaxController::class, 'index']);
@@ -184,6 +185,7 @@ $router->get('hmacs', [HmacController::class, 'index']);
 $router->get('groups', [GroupController::class, 'index']);
 $router->get('codes', [CodeController::class, 'index']);
 $router->get('active_codes', [ActiveCodesController::class, 'index']);
+$router->get('active_code_groups', [\XcVm\Public\Controllers\Admin\ActiveCodeGroupsController::class, 'index']);
 $router->get('active_code', [ActiveCodeController::class, 'index']);
 $router->get('active_codes_batch', [ActiveCodesBatchController::class, 'index']);
 $router->get('active_codes_mass', [ActiveCodesMassController::class, 'index']);
@@ -420,6 +422,7 @@ $router->api('get_package_trial', [PackageAjaxController::class, 'getPackageTria
 // ─── Active Codes ──────────────────────────────────
 $router->api('active_code_details', [ActiveCodeDetailsController::class, 'index']);
 $router->api('generate_active_codes', [ActiveCodeAjaxController::class, 'generate']);
+$router->api('active_code_groups', [\XcVm\Public\Controllers\Admin\Ajax\ActiveCodeGroupsAjaxController::class, 'index']);
 $router->api('active_codes_batch_action', [ActiveCodeAjaxController::class, 'batchAction']);
 $router->api('active_codes_export_txt', [ActiveCodeAjaxController::class, 'exportTxt']);
 

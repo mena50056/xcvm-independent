@@ -482,7 +482,8 @@
       ],
       "troubleshooting": [
         "إذا ظهرت قائمة فارغة فراجع الباقات وصيغ الإخراج وتاريخ الانتهاء قبل إضافة محتوى مكرر.",
-        "قيود IP وISP وUser Agent قد ترفض جهازًا صحيح البيانات إذا تغيرت شبكته."
+        "قيود IP وISP وUser Agent قد ترفض جهازًا صحيح البيانات إذا تغيرت شبكته.",
+        "لا يمكن تغيير مالك خط تابع لكود في مجموعة أصلية بشكل منفرد أو جماعي؛ يرفض الخادم الطلب للحفاظ على تطابق مالك المجموعة والكود والخط. بقية التعديلات المصرح بها تظل متاحة."
       ],
       "related": [
         "admin:lines",
@@ -515,6 +516,10 @@
         {
           "file": "panel/src/Public/stream/auth.php",
           "line": 126
+        },
+        {
+          "file": "panel/src/Domain/Line/LineService.php",
+          "line": 79
         }
       ]
     },
@@ -567,7 +572,8 @@
         "أعد التصفية وافتح عينات للتحقق من التاريخ والباقات والمخرجات الجديدة."
       ],
       "troubleshooting": [
-        "تأكد من مفاتيح c_؛ الحقول غير المؤشرة لا تُختار لمجرد تعبئة قيمتها."
+        "تأكد من مفاتيح c_؛ الحقول غير المؤشرة لا تُختار لمجرد تعبئة قيمتها.",
+        "لا يمكن تغيير مالك خط تابع لكود في مجموعة أصلية بشكل منفرد أو جماعي؛ يرفض الخادم الطلب للحفاظ على تطابق مالك المجموعة والكود والخط. بقية التعديلات المصرح بها تظل متاحة."
       ],
       "related": [
         "admin:lines",
@@ -582,6 +588,10 @@
         {
           "file": "panel/src/Public/Views/admin/line_mass.php",
           "line": 22
+        },
+        {
+          "file": "panel/src/Domain/Line/LineService.php",
+          "line": 79
         }
       ]
     },
@@ -757,7 +767,8 @@
         "admin:active_codes_batch",
         "admin:active_codes_mass",
         "admin:codes",
-        "admin:lines"
+        "admin:lines",
+        "admin:active_code_groups"
       ],
       "sources": [
         {
@@ -817,7 +828,8 @@
         }
       ],
       "actions": [
-        "توليد أكواد فعلية؛ لا تعاود التوليد إذا فقدت الاستجابة قبل فحص قائمة الدفعة."
+        "توليد أكواد فعلية؛ لا تعاود التوليد إذا فقدت الاستجابة قبل فحص قائمة الدفعة.",
+        "في الباقة التي تقدم رسميًا وتجريبيًا، التوليد الافتراضي رسمي؛ اختر التجريبي صراحةً عند الحاجة. الباقة التجريبية فقط تظل تجريبية، مع بقاء تجاوز التجربة للأدمن وفق الصلاحية الأصلية."
       ],
       "verification": [
         "طابق اسم الدفعة وعدد الأكواد والحزمة مع الملخص، ثم جرّب كود اختبار مخصصًا لذلك."
@@ -828,7 +840,8 @@
       "related": [
         "admin:active_codes",
         "admin:active_codes_batch",
-        "admin:package"
+        "admin:package",
+        "admin:active_code_groups"
       ],
       "sources": [
         {
@@ -888,7 +901,8 @@
       "related": [
         "admin:active_codes",
         "admin:active_code",
-        "admin:active_codes_mass"
+        "admin:active_codes_mass",
+        "admin:active_code_groups"
       ],
       "sources": [
         {
@@ -952,7 +966,8 @@
       "related": [
         "admin:active_codes",
         "admin:active_codes_batch",
-        "admin:packages"
+        "admin:packages",
+        "admin:active_code_groups"
       ],
       "sources": [
         {

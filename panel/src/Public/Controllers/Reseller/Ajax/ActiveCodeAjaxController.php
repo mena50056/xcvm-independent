@@ -46,7 +46,7 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 			exit();
 		}
 
-		$allowedReports = (array) ($rUserInfo['reports'] ?? [$rUserInfo['id']]);
+		$allowedReports = array_values(array_unique(array_merge([(int)$rUserInfo['id']],(array)($rUserInfo['reports']??[]))));
 		$code = $db->fetchOne(
 			"SELECT `activation_codes`.*, `lines`.`username` as `sub_username`, `lines`.`password` as `sub_password`,
 			        `lines`.`exp_date` as `sub_exp_date`, `lines`.`max_connections` as `line_max_conn`
@@ -170,20 +170,24 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 	 * Handle Batch Action AJAX (Enable, Disable, Delete)
 	 */
 	public function batchAction(): void {
+		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
+
 		[$rUserInfo] = $this->begin();
 		$db = self::db();
 		$batchName = trim(RequestManager::get('batch_name') ?? '');
 		$subAction = trim(RequestManager::get('sub_action') ?? '');
 		$refund = !empty(RequestManager::get('refund_credits'));
+		$groupId = max(0,(int)(RequestManager::get('group_id') ?? 0));
+		$groupWhere = $groupId > 0 ? ' AND `group_id` = '. $groupId : ' AND `group_id` IS NULL';
 
 		if (empty($batchName)) {
 			echo json_encode(['result' => false, 'message' => 'Missing batch name.']);
 			exit();
 		}
 
-		$allowedReports = (array) ($rUserInfo['reports'] ?? [$rUserInfo['id']]);
+		$allowedReports = array_values(array_unique(array_merge([(int)$rUserInfo['id']],(array)($rUserInfo['reports']??[]))));
 		$codes = $db->fetchAll(
-			"SELECT `id` FROM `activation_codes` WHERE `batch_name` = ? AND `created_by` IN (" . implode(',', array_map('intval', $allowedReports)) . ");",
+			"SELECT `id` FROM `activation_codes` WHERE `batch_name` = ? {$groupWhere} AND `created_by` IN (" . implode(',', array_map('intval', $allowedReports)) . ");",
 			$batchName
 		);
 
@@ -212,7 +216,7 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 			exit('Invalid batch name');
 		}
 
-		$content = ActiveCodeService::exportBatchTxt($batchName, $rUserInfo, false);
+		$content = ActiveCodeService::exportBatchTxt($batchName, $rUserInfo, false, max(0,(int)(RequestManager::get('group_id')??0)) ?: null);
 		$filename = preg_replace('/[^A-Za-z0-9_\-]/', '_', $batchName) . '_vouchers.txt';
 
 		header('Content-Type: text/plain; charset=utf-8');
@@ -226,6 +230,8 @@ class ActiveCodeAjaxController extends BaseResellerAjaxController {
 	 * Handle AJAX Code Generation
 	 */
 	public function generate(): void {
+		if(!\XcVm\Public\Controllers\ActiveCodeGroupsUi::allowedRequest()){http_response_code(403);echo json_encode(['result'=>false,'error'=>'INVALID_REQUEST']);exit;}
+
 		[$rUserInfo] = $this->begin();
 		$data = RequestManager::getAll();
 		$res = ActiveCodeService::generateCodes($data, $rUserInfo, false);

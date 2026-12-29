@@ -421,7 +421,8 @@
       ],
       "related": [
         "reseller:active_code",
-        "reseller:active_codes_batch"
+        "reseller:active_codes_batch",
+        "reseller:active_code_groups"
       ],
       "kind": "page"
     },
@@ -485,7 +486,8 @@
       ],
       "related": [
         "reseller:active_codes",
-        "reseller:active_codes_batch"
+        "reseller:active_codes_batch",
+        "reseller:active_code_groups"
       ],
       "kind": "page"
     },
@@ -522,7 +524,8 @@
       ],
       "related": [
         "reseller:active_codes",
-        "reseller:active_code"
+        "reseller:active_code",
+        "reseller:active_code_groups"
       ],
       "kind": "page"
     },

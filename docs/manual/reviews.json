@@ -143,6 +143,18 @@
       "review_note": "Reviewed remaining activated Trend V1 holds against original getDetails behavior. Operational expiry and max connections come only from the verified existing source subscriber and matching native row; code-ledger date and limit discrepancies remain immutable and become fixed diagnostic notices. Genuine subscriber expiry remains denied as EXPIRED, with legacy 104 response only for expired-only failures; mixed unresolved identity or mapping reasons stay visible. Added the measured normal-pool 16-hex device-ID case requiring equal original MAC and Serial values, without inferring missing bindings. Stock and strict rules, context protection, native limits and read-only reuse remain unchanged. Updated migration instructions; 250 pure policy checks and 26 documentation tests passed, isolated native trial is tracked separately.",
       "basis_revision": "a3813502e249300a996841d5f8416d852824790a",
       "review_id": "42e026e18ccb0a9ef1b53d97939a8de85027acf678a90cb106d745dba83d8f23"
+    },
+    {
+      "reviewed_on": "2026-12-29",
+      "review_note": "Reviewed native Active Code groups, Trend V1 gateway and source isolation, ownership and credit checks, frozen subscription terms, device reset, hosted MAIN execution, bilingual and role-specific workflows; added the Arabic group guide and operating journey without importing or deploying customer data.",
+      "basis_revision": "a70c0604d4c1615010105eefd40ac41f18fcd0db",
+      "review_id": "01cc5224a7e055a7fe2ecf18b47ccf3e9b8cc1ccf687aeb3f49a6359c21f607a"
+    },
+    {
+      "reviewed_on": "2026-12-29",
+      "review_note": "Reviewed complete native Active Code management and Trend V1 application compatibility: scoped groups and generation, official/trial defaults, frozen terms, renewal and device reset, MAIN-only secret configuration and hosted execution, preserved imported-source isolation, four-language desktop/mobile forms, and the updated Arabic guide and journey. No production import or deployment performed.",
+      "basis_revision": "a70c0604d4c1615010105eefd40ac41f18fcd0db",
+      "review_id": "f1c57576607059faf93ec3dfdfa609457d9f57f539b534a35111e580cf31fef6"
     }
   ]
 }
