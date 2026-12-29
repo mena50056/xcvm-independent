@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-29",
-  "review_note": "Reviewed opt-in source-scoped Master V1 activation at /api/active, server-selected namespaces and legacy request framing, single-device stock countdown and independent runtime companions. Documented unchanged source codes/dates/bindings, held canonical subscribers and existing native activation aliases, fail-closed native cache admission, catalog filtering and URI construction, disabled-by-default private configuration, bearer playback limits and required receiver/node revocation checks before production.",
-  "basis_revision": "fadd56fd3f0dfb6a8459dc5bb12fa393a7da3cc6",
+  "review_note": "Reviewed Master V1 activation HTTP envelopes against original Laravel input handling. GET, form POST, application/text JSON and escaped JSON keys retain the same encoded payload. Conflicting or duplicate envelopes and oversized requests are rejected before activation; default-off source scoping and all activation data contracts remain unchanged. Updated compatibility documentation; 95 pure framing and envelope checks pass.",
+  "basis_revision": "a1a27be72adeb62d3d97df8508926d69efa6547f",
   "sources": {
     "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -919,7 +919,7 @@
     "panel/src/Domain/Migration/Conversion.php": "4d1d811cd903374b1912fc5dfbedaaa22286d05f8b098d3dde1dbfacc43c7768",
     "panel/src/Domain/Migration/EpisodeNumberEvidence.php": "d507fe37fd0884f2e3a0cecc3e44689279a2d0edcb1cfb3be66ec3ce940ba99c",
     "panel/src/Domain/Migration/JobStore.php": "b12dc19a9900ff2b53d1a985fa641414c90e7d5000f0de9b458d36bcfcdcd100",
-    "panel/src/Domain/Migration/LegacyMasterRequest.php": "808ff67e7f62778ee6b286051984b2c26f0a82843a04f04e9b3d331d638aebd1",
+    "panel/src/Domain/Migration/LegacyMasterRequest.php": "d63fb87d0a3740363594c9ec444ce3d4f863454be10093398f9a616e55451f3c",
     "panel/src/Domain/Migration/MasterActivationPolicy.php": "6433b30905678758d782a88ab3a5ff29b7f3b57b5c009cabd7566dca4b2a26d2",
     "panel/src/Domain/Migration/MasterActivationRuntime.php": "cb2ee88dc78a4bf530aa0faf6aa8f708408053746115e3c462cea08d766029ab",
     "panel/src/Domain/Migration/MasterAdapter.php": "c048239ea2a3906cc1a7479d21e0bab4a2641ff23ddde700df6fe10924419c2a",
@@ -2197,7 +2197,7 @@
     "panel/src/Public/Controllers/Api/EpgApiController.php": "264a004461ec9a3655be396f157ba77f9047c84b1775d7772a1f715d623cc083",
     "panel/src/Public/Controllers/Api/FileTicketController.php": "8b78ec3e6bfea8f7ce49cb1de138bbf33296850510f1c3b60e5eaef6f67c6106",
     "panel/src/Public/Controllers/Api/InternalApiController.php": "6c8f1211fa7c88459d87c26d99d865bfeabea6fb2ae6d412c8c64df775d34c62",
-    "panel/src/Public/Controllers/Api/MasterActiveApiController.php": "089cf4c35b34edaf302b443261ce5dc7aa9304cf7fc3775f60394fa8a7edca5c",
+    "panel/src/Public/Controllers/Api/MasterActiveApiController.php": "e03adefc049288fd29aea289109498988ff9ab7b1f3af996d82ea80b8f59aaff",
     "panel/src/Public/Controllers/Api/MetricsController.php": "d763e4a1012f11d5a5fac1c171c99feb73ba7d08355840bc6ccb89626dbc1ddc",
     "panel/src/Public/Controllers/Api/PlayerApiController.php": "98fcbcfde5706b3cffd76a9bde2bdb655ca551d7a9442fd51fa241942cdc89e6",
     "panel/src/Public/Controllers/Api/PlaylistApiController.php": "8d671bd334ebb90ca8455ed906996e2cea88a0e7f264222f6bafa6dc712ba045",
@@ -3132,5 +3132,5 @@
   },
   "settings_reference_sha256": "c495f5eecf1a39950d384954c91757f328a4234039d877144eda041e7ae22f13",
   "journeys_sha256": "9ee79f98d05d8ce0e91a8ed5a52c1074c9d6f22182554b6324d31cc505f0800d",
-  "review_id": "164553e7c3b35edc041f6b3d7b80af6fe238b7d161b1f58e71f584160e1f8ff1"
+  "review_id": "de96e195c1e6bf2532a169949b4434c3051d784330d292cc633b49e9af5fe9e8"
 }

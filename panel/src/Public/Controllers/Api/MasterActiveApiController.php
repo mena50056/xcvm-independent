@@ -5,7 +5,7 @@ namespace XcVm\Public\Controllers\Api;
 use XcVm\Core\Auth\BruteforceGuard;
 use XcVm\Core\Config\DomainResolver;
 use XcVm\Core\Config\Maintenance;
-use XcVm\Domain\Migration\{MasterActivationRuntime,MasterLegacyEndpoint,MasterLegacySelector};
+use XcVm\Domain\Migration\{MasterActivationRuntime,MasterLegacyEndpoint,MasterLegacySelector,LegacyMasterRequest};
 
 /** Legacy wire endpoint, disabled until its server-owned source context is configured. */
 final class MasterActiveApiController extends BaseApiController {
@@ -16,8 +16,9 @@ final class MasterActiveApiController extends BaseApiController {
         if($config===null||$service===null){$this->deny=false;http_response_code(404);return;}
         if(!in_array($_SERVER['REQUEST_METHOD']??'GET',['GET','POST'],true)){http_response_code(405);return;}
         if(Maintenance::active(is_array($rSettings)?$rSettings:[])){http_response_code(503);return;}
-        $payload=$_POST['json']??$_GET['json']??null;
-        if(!is_string($payload)||strlen($payload)>21848||isset($_POST['json'],$_GET['json'])&&$_POST['json']!==$_GET['json']){http_response_code(400);return;}
+        if((int)($_SERVER['CONTENT_LENGTH']??0)>32768){http_response_code(400);return;}
+        $input=fopen('php://input','rb');$body=is_resource($input)?stream_get_contents($input,32769):'';if(is_resource($input))fclose($input);
+        try{$payload=LegacyMasterRequest::payload($_GET,$_POST,(string)($_SERVER['CONTENT_TYPE']??''),is_string($body)?$body:'');}catch(\Throwable){http_response_code(400);return;}
         try {
             $base=DomainResolver::resolve(defined('SERVER_ID')?(int)SERVER_ID:1);
             $selector=new MasterLegacySelector($db->dbh);

@@ -125,6 +125,12 @@
       "review_note": "Reviewed opt-in source-scoped Master V1 activation at /api/active, server-selected namespaces and legacy request framing, single-device stock countdown and independent runtime companions. Documented unchanged source codes/dates/bindings, held canonical subscribers and existing native activation aliases, fail-closed native cache admission, catalog filtering and URI construction, disabled-by-default private configuration, bearer playback limits and required receiver/node revocation checks before production.",
       "basis_revision": "fadd56fd3f0dfb6a8459dc5bb12fa393a7da3cc6",
       "review_id": "164553e7c3b35edc041f6b3d7b80af6fe238b7d161b1f58e71f584160e1f8ff1"
+    },
+    {
+      "reviewed_on": "2026-12-29",
+      "review_note": "Reviewed Master V1 activation HTTP envelopes against original Laravel input handling. GET, form POST, application/text JSON and escaped JSON keys retain the same encoded payload. Conflicting or duplicate envelopes and oversized requests are rejected before activation; default-off source scoping and all activation data contracts remain unchanged. Updated compatibility documentation; 95 pure framing and envelope checks pass.",
+      "basis_revision": "a1a27be72adeb62d3d97df8508926d69efa6547f",
+      "review_id": "de96e195c1e6bf2532a169949b4434c3051d784330d292cc633b49e9af5fe9e8"
     }
   ]
 }

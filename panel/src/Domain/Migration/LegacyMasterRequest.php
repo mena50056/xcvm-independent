@@ -14,6 +14,26 @@ final class LegacyMasterRequest {
     private static function xorBytes(string $data,string $key): string {
         $length=strlen($data);return $length===0?'':$data^substr(str_repeat($key,intdiv($length+strlen($key)-1,strlen($key))),0,$length);
     }
+    /** Laravel's legacy input('json') accepted query, form and JSON envelopes. */
+    public static function payload(array $query,array $form,string $contentType,string $body): string {
+        if(strlen($body)>32768)throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');
+        $values=[];
+        foreach([$query,$form] as $input)if(array_key_exists('json',$input)){
+            if(!is_string($input['json']))throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');
+            $values[]=$input['json'];
+        }
+        $type=strtolower(trim(explode(';',$contentType,2)[0]));
+        if((str_contains($type,'/json')||str_contains($type,'+json'))&&trim($body)!==''){
+            // One string key/value permits JSON escapes without ambiguous duplicates.
+            if(!preg_match('~^\s*\{\s*"(?:\\\\.|[^"\\\\])*"\s*:\s*"(?:\\\\.|[^"\\\\])*"\s*\}\s*$~sD',$body))throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');
+            try{$outer=json_decode($body,true,4,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');}
+            if(!is_array($outer)||count($outer)!==1||!is_string($outer['json']??null))throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');
+            $values[]=$outer['json'];
+        }
+        if(!$values||$values[0]===''||strlen($values[0])>4*intdiv(self::MAX_JSON+2,3))throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');
+        foreach($values as $value)if($value!==$values[0])throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');
+        return $values[0];
+    }
     public static function parseEncoded(string $encoded,string $configuredKey): array {
         self::key($configuredKey);
         if($encoded===''||strlen($encoded)>4*intdiv(self::MAX_JSON+2,3)||strlen($encoded)%4!==0||!preg_match('~^[A-Za-z0-9!)]*\({0,2}$~D',$encoded))throw new \RuntimeException('LEGACY_MASTER_BASE64');
