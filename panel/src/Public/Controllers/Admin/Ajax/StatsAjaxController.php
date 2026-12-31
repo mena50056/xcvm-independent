@@ -43,6 +43,9 @@ class StatsAjaxController extends BaseAjaxController {
 		$this->requireXhr();
 		// The dashboard's graph, and a server's: the load of every server went to any group.
 		$this->gateAny([['adv', 'index'], ['adv', 'servers']]);
+		// Bootstrap has renewed the authenticated session; release its file lock
+		// before this read-only endpoint waits on MAIN or telemetry queries.
+		if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
 		global $db, $rServers;
 		$rLimit = 3600;
@@ -135,6 +138,9 @@ class StatsAjaxController extends BaseAjaxController {
 	public function stats(): never {
 		$this->requireXhr();
 		$this->gate('adv', 'index');
+		// Bootstrap has renewed the authenticated session; release its file lock
+		// before this read-only endpoint waits on MAIN or telemetry queries.
+		if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
 		global $db;
 		$rServers = ServerRepository::getAll(true);
@@ -352,6 +358,9 @@ class StatsAjaxController extends BaseAjaxController {
 	public function streamEvents(): never {
 		$this->requireXhr();
 		$this->gate('adv', 'streams');
+		// Bootstrap has renewed the authenticated session; release its file lock
+		// before this read-only endpoint waits on MAIN or telemetry queries.
+		if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 		if ((string) RequestManager::get('latest') === '1') {
 			$this->json(self::latestAlertsPayload());
 		}
@@ -376,6 +385,9 @@ class StatsAjaxController extends BaseAjaxController {
 	public function headerStats(): never {
 		$this->requireXhr();
 		$this->gate('adv', 'index');
+		// Bootstrap has renewed the authenticated session; release its file lock
+		// before this read-only endpoint waits on MAIN or telemetry queries.
+		if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
 		global $db, $rServers;
 		$rServers = ServerRepository::getAll(true);

@@ -927,6 +927,35 @@ class TableController extends BaseAdminController {
 		exit;
 	}
 
+	/** Resolve only this page's EPG files, without a remote stat for every absent file. */
+	private static function streamEpgFiles(array $rRows): array {
+		$rIDs = $rAvailable = [];
+		foreach ($rRows as $rRow) {
+			$rID = (string) ($rRow["id"] ?? "");
+			if (preg_match('/^[1-9][0-9]{0,9}$/D', $rID) && (int) $rID <= 2147483647) {
+				$rIDs[(int) $rID] = true;
+			}
+		}
+		$rPrefix = EPG_PATH . "stream_";
+		foreach (array_chunk(array_keys($rIDs), 500) as $rChunk) {
+			$rNames = array_map(static fn($rID) => "stream_" . $rID, $rChunk);
+			$rPattern = EPG_PATH . (count($rNames) === 1 ? $rNames[0] : "{" . implode(",", $rNames) . "}");
+			$rRequested = array_fill_keys($rChunk, true);
+			foreach (\XcVm\Core\Filesystem\MainData::glob($rPattern, count($rNames) === 1 ? 0 : GLOB_BRACE) ?: [] as $rFile) {
+				if (!is_string($rFile) || !str_starts_with($rFile, $rPrefix)) {
+					continue;
+				}
+				$rID = substr($rFile, strlen($rPrefix));
+				// Glob also returns broken links. Keep file_exists and MAIN's path
+				// policy for matches, while missing files cost one bounded lookup.
+				if (preg_match('/^[1-9][0-9]{0,9}$/D', $rID) && isset($rRequested[(int) $rID]) && file_exists($rFile)) {
+					$rAvailable[(int) $rID] = true;
+				}
+			}
+		}
+		return $rAvailable;
+	}
+
 	private function handleStreams($rReturn, $rStart, $rLimit, $rIsAPI) {
 		global $db, $rSettings, $rServers;
 		if (!Authorization::check("adv", "streams") && !Authorization::check("adv", "mass_edit_streams")) {
@@ -1080,6 +1109,7 @@ class TableController extends BaseAdminController {
 			$db->query($rQuery, ...$rWhereV);
 			if (0 < $db->num_rows()) {
 				$rRows = $db->get_rows();
+				$rEPGFiles = defined('HORUS_FULL_UI') && !$rIsAPI ? self::streamEpgFiles($rRows) : null;
 				$rEPGIDs = $rFails = $rFailsPS = $rServerCount = $rStreamIDs = [];
 				foreach ($rRows as $rRow) {
 					$rStreamIDs[] = $rRow["id"];
@@ -1334,7 +1364,8 @@ class TableController extends BaseAdminController {
 						}
 
 						// EPG availability + player codec compatibility.
-						$rEPG = file_exists(EPG_PATH . "stream_" . $rRow["id"]) ? "available" : ($rRow["channel_id"] ? "pending" : "none");
+						$rHasEPG = $rEPGFiles !== null ? isset($rEPGFiles[(int) $rRow["id"]]) : file_exists(EPG_PATH . "stream_" . $rRow["id"]);
+						$rEPG = $rHasEPG ? "available" : ($rRow["channel_id"] ? "pending" : "none");
 						$rPlayerOk = false;
 						if (((int) $rActualStatus == 1 || $rActualStatus == 4) && !$rRow["direct_proxy"]) {
 							$rPlayerOk = ($rPlayerVideo === "" || in_array($rPlayerVideo, ["H264", "N/A", "HEVC", "H265"], true));

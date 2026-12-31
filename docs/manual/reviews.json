@@ -185,6 +185,12 @@
       "review_note": "Reviewed customer handover fixes: hosted GUI defers and shares full bouquet payloads without changing data or permissions; encrypted recovery now includes the known private imported Master configuration with strict size, mode and symlink checks. Arabic backup guidance explains SQL versus imported context recovery and explicit MAIN environment rebinding while preserving saved enabled state. No new operator action for UI loading.",
       "basis_revision": "4d2d110b204f2c43ef2b2e1edff55f95d2abc70f",
       "review_id": "c67eb9fd052f30ae36f8395442a66146c6b43c7a142b4a5b4f9ec6b05cbdf013"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed hosted EPG lookup batching with exact native and symlink policy preserved, read-only statistics session release after authorization, and serialized visible dashboard/table polling. Updated Arabic refresh timing, manual priority and retained last-success values; no permission or action changes.",
+      "basis_revision": "c6ba4ca63147aef1d0cd7b386e077c19f4ac3816",
+      "review_id": "f24eca8e950db6773395651edc7f09db7d4d5c52d74285596825dc68f3fde6b0"
     }
   ]
 }

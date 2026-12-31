@@ -342,31 +342,42 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
                 });
         });
 
-        // Soft live-update: refetch the current page and update each existing row
-        // in place (by its id) instead of DataTables' ajax.reload, which clears the
-        // tbody and shows the processing overlay. Rows keep their position (no jump)
-        // and only changed cells re-render; if the row SET changed (added/removed),
-        // fall back to a full reload so paging/counts stay correct.
+        // BEGIN serial live tables
+        // Keep the current page and its open controls. Background refresh never
+        // overlaps another background request or DataTables' own search/draw.
+        var liveRequest = null, liveTimer = null, liveStopped = false;
+        var LIVE_PAGES = ['streams', 'lines', 'radios', 'movies', 'ondemand'];
+        var xcPage = <?= json_encode(AdminHelpers::getPageName()); ?>;
+        var liveEnabled = LIVE_PAGES.indexOf(xcPage) !== -1;
+
+        function tableBusy(dt) {
+            var settings = dt.settings()[0];
+            return !settings || settings.bDrawing || (settings.jqXHR && settings.jqXHR.readyState !== 4);
+        }
+        function scheduleLive(wait) {
+            clearTimeout(liveTimer);
+            liveTimer = null;
+            if (liveEnabled && !liveStopped && !document.hidden) liveTimer = setTimeout(pollLive, wait);
+        }
         function softLive(dt) {
-            var url, params;
+            var url, params, signature;
             try {
+                if (tableBusy(dt)) return false;
                 url = dt.ajax.url();
                 params = dt.ajax.params();
+                if (!url || !params) return false;
+                signature = JSON.stringify(params);
             } catch (e) {
-                return;
+                return false;
             }
-            $.getJSON(url, params).done(function(res) {
-                if (!res || !Array.isArray(res.data)) {
-                    return;
-                }
-                var idxById = {},
-                    count = 0;
+            liveRequest = $.ajax({url: url, data: params, dataType: 'json', timeout: 30000});
+            liveRequest.done(function(res) {
+                // A manual search/page/filter change owns its newer response.
+                if (liveStopped || tableBusy(dt) || document.querySelector('.modal.show') || document.querySelector('.dropdown-menu.show') || JSON.stringify(dt.ajax.params()) !== signature || !res || !Array.isArray(res.data)) return;
+                var idxById = {}, count = 0;
                 dt.rows().every(function() {
                     var d = this.data();
-                    if (d && d.id != null) {
-                        idxById[d.id] = this.index();
-                        count++;
-                    }
+                    if (d && d.id != null) { idxById[d.id] = this.index(); count++; }
                 });
                 var allMatch = res.data.length === count && res.data.every(function(r) {
                     return idxById[r.id] !== undefined;
@@ -375,35 +386,44 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
                     dt.ajax.reload(null, false);
                     return;
                 }
-                // Only re-render rows whose data actually changed — re-rendering an
-                // unchanged row needlessly flickers the table and closes any open
-                // row-action dropdown inside it.
                 res.data.forEach(function(row) {
                     var idx = idxById[row.id];
-                    if (JSON.stringify(dt.row(idx).data()) !== JSON.stringify(row)) {
-                        dt.row(idx).data(row);
-                    }
+                    if (JSON.stringify(dt.row(idx).data()) !== JSON.stringify(row)) dt.row(idx).data(row);
                 });
+            }).always(function() {
+                liveRequest = null;
+                scheduleLive(5000);
             });
+            return true;
         }
-
-        // Live tables auto-refresh every 5s (paused while a modal is open), so
-        // status / connections / uptime stay current like the legacy panel.
-        var LIVE_PAGES = ['streams', 'lines', 'radios', 'movies', 'ondemand'];
-        var xcPage = <?= json_encode(AdminHelpers::getPageName()); ?>;
-        if (LIVE_PAGES.indexOf(xcPage) !== -1) {
-            setInterval(function() {
-                // Pause while a modal is open, or while a row-action dropdown is open
-                // (a refresh would re-render its row and close the menu mid-click).
-                if (document.querySelector('.modal.show') || document.querySelector('.dropdown-menu.show')) {
-                    return;
-                }
-                var t = pickTable();
-                if (t) {
-                    softLive(t);
-                }
-            }, 5000);
+        function pollLive() {
+            liveTimer = null;
+            if (liveStopped || document.hidden || liveRequest) return;
+            if (!document.querySelector('.modal.show') && !document.querySelector('.dropdown-menu.show')) {
+                var table = pickTable();
+                if (table && softLive(table)) return;
+            }
+            scheduleLive(5000);
         }
+        // Cancel only our background request when a manual draw begins. Never
+        // abort settings.jqXHR: it belongs to DataTables and the user's action.
+        $(document).on('preXhr.dt', function() {
+            if (liveRequest) liveRequest.abort();
+        });
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) { clearTimeout(liveTimer); liveTimer = null; }
+            else if (!liveRequest) scheduleLive(0);
+        });
+        window.addEventListener('pagehide', function() {
+            liveStopped = true;
+            clearTimeout(liveTimer); liveTimer = null;
+            if (liveRequest) liveRequest.abort();
+        });
+        window.addEventListener('pageshow', function(event) {
+            if (event.persisted) { liveStopped = false; if (!liveRequest) scheduleLive(0); }
+        });
+        scheduleLive(5000);
+        // END serial live tables
 
         // Shared confirmation modal (SweetAlert2) — views use it for destructive
         // row/bulk actions instead of the native window.confirm. Returns a

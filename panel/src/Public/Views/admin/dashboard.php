@@ -3,7 +3,7 @@
 /**
  * Admin Dashboard (Bootstrap 5). Rebuilt clean on the current backend:
  *  - Service-Status probes are prepared by DashboardController ($rStatusItems).
- *  - Live data keeps the legacy contract: ./api?action=stats (1s) and
+ *  - Live data keeps the endpoint contract: ./api?action=stats (5s) and
  *    ./api?action=graph_stats (60s); DOM ids/classes are unchanged so the
  *    endpoints need no edits.
  *  - No jVectorMap / jQuery Knob / Peity / Switchery: locations and per-server
@@ -67,6 +67,48 @@ if ($rSettings['save_closed_connection'] && $rSettings['dashboard_map']) {
     }
 }
 ?>
+
+<script>
+// BEGIN dashboard serial poll: each interval starts after the previous request settles.
+window.xcDashboardPoll = function(request, delay, timeoutMs) {
+    var timer = null, controller = null, stopped = false;
+    function schedule(wait) {
+        clearTimeout(timer);
+        timer = null;
+        if (!stopped && !document.hidden) timer = setTimeout(run, wait);
+    }
+    function run() {
+        timer = null;
+        if (stopped || document.hidden || controller) return;
+        var own = new AbortController();
+        controller = own;
+        var timeout = setTimeout(function() { own.abort(); }, timeoutMs || 30000);
+        Promise.resolve().then(function() {
+            if (!own.signal.aborted) return request(own.signal);
+        }).catch(function() {
+            // Keep the last successful values during a transient failure.
+        }).finally(function() {
+            clearTimeout(timeout);
+            if (controller === own) controller = null;
+            schedule(delay);
+        });
+    }
+    document.addEventListener('visibilitychange', function() {
+        if (document.hidden) { clearTimeout(timer); timer = null; }
+        else if (!controller) schedule(0);
+    });
+    window.addEventListener('pagehide', function() {
+        stopped = true;
+        clearTimeout(timer); timer = null;
+        if (controller) controller.abort();
+    });
+    window.addEventListener('pageshow', function(event) {
+        if (event.persisted) { stopped = false; if (!controller) schedule(0); }
+    });
+    run();
+};
+// END dashboard serial poll
+</script>
 
 <?php
 // Activation nudge: shown while the install is NOT licensed, as judged by the
@@ -359,30 +401,18 @@ if (!defined('XCVM_INDEPENDENT_LAB') && !LicenseGate::licensed()):
         count.textContent = events.length + ' / ' + capacity;
         if (Array.isArray(data.summary)) renderSummary(data.summary);
     }
-    function poll() {
-        if (document.hidden) {
-            setTimeout(poll, 5000);
-            return;
-        }
-        var controller = new AbortController();
-        var timeout = setTimeout(function() { controller.abort(); }, 10000);
-        fetch('./api?action=stream_events&latest=1', {
-            signal: controller.signal,
+    window.xcDashboardPoll(function(signal) {
+        return fetch('./api?action=stream_events&latest=1', {
+            signal: signal,
             cache: 'no-store',
             headers: {'X-Requested-With': 'XMLHttpRequest'}
         }).then(function(response) {
             if (!response.ok) throw new Error('Alerts unavailable');
             return response.json();
         }).then(function(data) {
-            if (Array.isArray(data.events)) render(data);
-        }).catch(function() {
-            // Keep the last successful result until the next refresh.
-        }).finally(function() {
-            clearTimeout(timeout);
-            setTimeout(poll, 5000);
+            if (!signal.aborted && Array.isArray(data.events)) render(data);
         });
-    }
-    poll();
+    }, 5000, 10000);
 })();
 </script>
 <?php endif; ?>
@@ -673,18 +703,21 @@ LayoutRenderer::renderFooter('admin');
             if (el) el.textContent = txt;
         }
 
-        function pollStats(auto) {
+        function pollStats(signal) {
             var url = './api?action=stats' + (hasServerId ? '&server_id=' + serverParam : '');
-            var start = Date.now();
-            fetch(url, {
+            return fetch(url, {
+                    signal: signal,
+                    cache: 'no-store',
                     headers: {
                         'X-Requested-With': 'XMLHttpRequest'
                     }
                 })
                 .then(function(r) {
+                    if (!r.ok) throw new Error('Dashboard unavailable');
                     return r.json();
                 })
                 .then(function(d) {
+                    if (signal.aborted) return;
                     var connectionWarning = document.getElementById('connection-counts-warning');
                     if (connectionWarning) connectionWarning.classList.toggle('d-none', d.connections_available !== false);
                     setTile('active-connections', d.open_connections, d.total_connections, pctOf(d.open_connections, d.total_connections));
@@ -716,14 +749,6 @@ LayoutRenderer::renderFooter('admin');
                 })
                 .catch(function() {
                     /* keep last values */
-                })
-                .finally(function() {
-                    if (auto) {
-                        var wait = Math.max(0, 5000 - (Date.now() - start));
-                        setTimeout(function() {
-                            pollStats(true);
-                        }, wait);
-                    }
                 });
         }
 
@@ -790,18 +815,21 @@ LayoutRenderer::renderFooter('admin');
             charts[key].render();
         }
 
-        function pollGraphs(auto) {
+        function pollGraphs(signal) {
             var url = './api?action=graph_stats' + (hasServerId ? '&server_id=' + serverParam : '');
-            var start = Date.now();
-            fetch(url, {
+            return fetch(url, {
+                    signal: signal,
+                    cache: 'no-store',
                     headers: {
                         'X-Requested-With': 'XMLHttpRequest'
                     }
                 })
                 .then(function(r) {
+                    if (!r.ok) throw new Error('Dashboard unavailable');
                     return r.json();
                 })
                 .then(function(d) {
+                    if (signal.aborted) return;
                     drawChart('cpu', '#cpu_chart', areaOptions('#cpu_chart',
                         [{
                             name: 'CPU Usage',
@@ -840,13 +868,6 @@ LayoutRenderer::renderFooter('admin');
                 })
                 .catch(function() {
                     /* keep last chart */
-                })
-                .finally(function() {
-                    if (auto) {
-                        setTimeout(function() {
-                            pollGraphs(true);
-                        }, Math.max(0, 60000 - (Date.now() - start)));
-                    }
                 });
         }
 
@@ -943,9 +964,9 @@ LayoutRenderer::renderFooter('admin');
             document.querySelectorAll('.dashboard-loc-progress .progress-bar').forEach(function(b) {
                 b.style.width = (b.getAttribute('data-width') || 0) + '%';
             });
-            pollStats(true);
+            window.xcDashboardPoll(pollStats, 5000);
             if (doGraphs) {
-                pollGraphs(true);
+                window.xcDashboardPoll(pollGraphs, 60000);
             }
             if (typeof ApexCharts !== 'undefined') {
                 renderSparklines();
