@@ -150,25 +150,11 @@ if role == 'main':
          restart='always')
     unit('xcvm-independent-fanout-sync', f'{php} {SRC}/console.php fanout_sync',
          after='mariadb.service redis-server.service xcvm-independent-fanout.service', restart='always')
-    write(ROOT / 'deployment/maintenance.sh', f'''#!/bin/sh
-set -eu
-export XCVM_LAB_STATE={ROOT}/.runtime-state/main PHPRC={ROOT}/php.ini PHP_INI_SCAN_DIR=
-{php} {ROOT}/deployment/maintenance.php
-{php} {SRC}/console.php cron:cache_engine
-date +%s > {SRC}/config/signals.last
-''', 0o755)
-    unit('xcvm-independent-maintenance', f'/bin/sh {ROOT}/deployment/maintenance.sh', extra='Type=oneshot')
-    # A oneshot timer must not use automatic restart.
-    path = pathlib.Path('/etc/systemd/system/xcvm-independent-maintenance.service')
-    path.write_text(path.read_text().replace('Restart=on-failure', 'Restart=no'))
-    write('/etc/systemd/system/xcvm-independent-maintenance.timer', '''[Unit]
-Description=Independent cache maintenance
-[Timer]
-OnBootSec=15
-OnUnitActiveSec=60
-[Install]
-WantedBy=timers.target
-''')
+    # Settings/server caches stay frequent; library scans have their own bounded
+    # oneshot and wait fifteen minutes AFTER completion rather than looping when
+    # one large scan takes longer than the former one-minute interval.
+    from setup_cache_schedule import write_units as write_cache_units
+    write_cache_units(ROOT, '/etc/systemd/system')
     from cache_profile import nginx_static_location
     write('/etc/nginx/sites-available/xcvm-independent', f'''server {{
 listen 80;

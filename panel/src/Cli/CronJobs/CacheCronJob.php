@@ -35,6 +35,10 @@ use XcVm\Infrastructure\Database\DatabaseAware;
 class CacheCronJob implements CommandInterface {
 	use DatabaseAware;
 	use CronTrait;
+	private int $rCatalogWrites = 0;
+	private int $rCatalogDeletes = 0;
+
+	public function catalogWriteCounts(): array { return ['written'=>$this->rCatalogWrites,'deleted'=>$this->rCatalogDeletes]; }
 
 	public function getName(): string {
 		return 'cron:cache';
@@ -51,20 +55,18 @@ class CacheCronJob implements CommandInterface {
 
 		ini_set('memory_limit', -1);
 
-		$rStartup = false;
-		if (!empty($rArgs[0])) {
-			$rStartup = true;
-		}
+		$rStartup = in_array($rArgs[0] ?? '', ['force', 'startup'], true);
+		$rLight = ($rArgs[0] ?? '') === 'light';
 
 		$this->setProcessTitle('XC_VM[Cache Builder]');
 		$this->acquireCronLock();
 
-		$this->loadCron($rStartup);
+		$this->loadCron($rStartup, $rLight);
 
 		return 0;
 	}
 
-	private function loadCron(bool $rStartup): void {
+	private function loadCron(bool $rStartup, bool $rLight = false): void {
 		$db = self::db();
 		if (!defined('CACHE_TMP_PATH')) {
 			exit();
@@ -176,32 +178,41 @@ class CacheCronJob implements CommandInterface {
 			return;
 		}
 
-		// Skip expensive heavy cache rebuild for 5 minutes; lightweight caches above still refresh every run.
+		if ($rLight) return;
+		$this->refreshCatalog(!$rStartup);
+	}
+
+	/** Called by the incremental engine only when catalogue dependencies changed. */
+	public function refreshCatalog(bool $rRespectInterval = false): bool {
+		$db = self::db();
+		$rCache = new FileCache(CACHE_TMP_PATH);
+		// Explicit legacy cron:cache retains its five-minute minimum; incremental
+		// reconciliation has already compared durable dependency fingerprints.
 		$rHeavyMarker = CACHE_TMP_PATH . 'heavy_cache_built';
-		if (!$rStartup && file_exists($rHeavyMarker) && (time() - filemtime($rHeavyMarker)) < 300) {
-			return;
+		if ($rRespectInterval && file_exists($rHeavyMarker) && (time() - filemtime($rHeavyMarker)) < 300) {
+			return true;
 		}
 
 		$rOutputFormats = [];
-		$db->query('SELECT `access_output_id`, `output_key` FROM `output_formats`;');
+		if (!$db->query('SELECT `access_output_id`, `output_key` FROM `output_formats`;')) return false;
 		foreach ($db->get_rows() as $rRow) {
 			$rOutputFormats[] = $rRow;
 		}
-		$rCache->set('output_formats', $rOutputFormats);
+		if (!$this->catalogPut($rCache,'output_formats',$rOutputFormats)) return false;
 
 		$rHMACKeys = [];
-		$db->query('SELECT `id`, `key` FROM `hmac_keys` WHERE `enabled` = 1;');
+		if (!$db->query('SELECT `id`, `key` FROM `hmac_keys` WHERE `enabled` = 1;')) return false;
 		foreach ($db->get_rows() as $rRow) {
 			$rHMACKeys[] = $rRow;
 		}
-		$rCache->set('hmac_keys', $rHMACKeys);
+		if (!$this->catalogPut($rCache,'hmac_keys',$rHMACKeys)) return false;
 
 		$rRTMPIPs = [];
-		$db->query('SELECT `ip`, `password`, `push`, `pull` FROM `rtmp_ips`');
+		if (!$db->query('SELECT `ip`, `password`, `push`, `pull` FROM `rtmp_ips`')) return false;
 		foreach ($db->get_rows() as $rRow) {
 			$rRTMPIPs[gethostbyname($rRow['ip'])] = ['password' => $rRow['password'], 'push' => boolval($rRow['push']), 'pull' => boolval($rRow['pull'])];
 		}
-		$rCache->set('rtmp_ips', $rRTMPIPs);
+		if (!$this->catalogPut($rCache,'rtmp_ips',$rRTMPIPs)) return false;
 
 		if (file_exists(BIN_PATH . 'maxmind/cidr.db')) {
 			exec('ls ' . CIDR_TMP_PATH . ' | wc -l', $rOutput);
@@ -217,24 +228,52 @@ class CacheCronJob implements CommandInterface {
 		if ($rMaps === null) {
 			// The previous maps stay, and the next minute tries again.
 			FileLogger::log('cron', 'The bouquet or episode list could not be read: the catalogue maps were not rebuilt', 'cron:cache');
-			return;
+			return false;
 		}
 
 		$rResellerDomains = [];
-		$db->query('SELECT `reseller_dns` FROM `users` WHERE `status` = 1 AND `reseller_dns` IS NOT NULL;');
+		if (!$db->query('SELECT `reseller_dns` FROM `users` WHERE `status` = 1 AND `reseller_dns` IS NOT NULL;')) return false;
 		foreach ($db->get_rows() as $rRow) {
 			$rResellerDomains[] = strtolower($rRow['reseller_dns']);
 		}
 
-		$rCache->set('reseller_domains', $rResellerDomains);
-		$rCache->set('channel_order', $rMaps['channel_order']);
-		$rCache->set('bouquet_map', $rMaps['bouquet_map']);
-		BouquetService::writeMapShards($rCache, $rMaps['bouquet_map']);
-		$rCache->set('category_map', $rMaps['category_map']);
+		foreach (['reseller_domains'=>$rResellerDomains,'channel_order'=>$rMaps['channel_order'],'bouquet_map'=>$rMaps['bouquet_map'],'category_map'=>$rMaps['category_map']] as $rName=>$rValue) {
+			if (!$this->catalogPut($rCache,$rName,$rValue)) return false;
+		}
+		if (!$this->mapShards($rCache, $rMaps['bouquet_map'])) return false;
 		if ($rMaps['series_order'] !== null) {
-			$rCache->set('series_order', $rMaps['series_order']);
+			if (!$this->catalogPut($rCache,'series_order',$rMaps['series_order'])) return false;
 		}
 		@touch($rHeavyMarker);
+		return true;
+	}
+
+	private function sameCache(string $rName, mixed $rValue): bool {
+		return @file_get_contents(CACHE_TMP_PATH . $rName) === igbinary_serialize($rValue);
+	}
+
+	private function catalogPut(FileCache $rCache,string $rName,mixed $rValue): bool {
+		if ($this->sameCache($rName,$rValue)) return true;
+		if (!$rCache->set($rName,$rValue)) return false;
+		$this->rCatalogWrites++; return true;
+	}
+
+	/** Same native shard layout; unchanged shards keep their contents and mtime. */
+	private function mapShards(FileCache $rCache, array $rMap): bool {
+		$rShards=[];foreach($rMap as $rID=>$rEntry)$rShards[(int)$rID>>10][$rID]=$rEntry;
+		foreach($rShards as $rID=>$rEntries)if(!$this->catalogPut($rCache,'bouquet_map_'.$rID,$rEntries))return false;
+		foreach(glob(CACHE_TMP_PATH.'bouquet_map_*')?:[] as $rFile)if(preg_match('/^bouquet_map_(-?\d+)$/D',basename($rFile),$rM)&&!isset($rShards[(int)$rM[1]])){if(!@unlink($rFile)&&is_file($rFile))return false;$this->rCatalogDeletes++;}
+		$rMarker=CACHE_TMP_PATH.'bouquet_map_shards';
+		if(!is_file($rMarker)||(int)@filemtime($rMarker)<(int)@filemtime(CACHE_TMP_PATH.'bouquet_map'))return $this->catalogPut($rCache,'bouquet_map_shards',time());
+		return true;
+	}
+
+	/** Stream large result sets instead of retaining hundreds of thousands of PHP row arrays. */
+	private function catalogRows(bool $rKeyed = false): \Generator {
+		$db = self::db(); $rResult = $db->result ?? null;
+		if (is_object($rResult) && method_exists($rResult, 'fetch')) {
+			while ($rRow = $rResult->fetch(\PDO::FETCH_ASSOC)) { if ($rKeyed) yield $rRow['id'] => $rRow; else yield $rRow; }
+		} else { foreach (($rKeyed ? $db->get_rows(true,'id') : $db->get_rows()) ?: [] as $rKey=>$rRow) { if ($rKeyed) yield $rKey=>$rRow; else yield $rRow; } }
 	}
 
 	/**
@@ -250,8 +289,8 @@ class CacheCronJob implements CommandInterface {
 
 		$rChannelOrder = [];
 		if (SettingsManager::get('channel_number_type') == 'manual') {
-			$db->query('SELECT `id`, `order` FROM `streams` ORDER BY `order` ASC;');
-			foreach ($db->get_rows() as $rRow) {
+			if (!$db->query('SELECT `id`, `order` FROM `streams` ORDER BY `order` ASC;')) return null;
+			foreach ($this->catalogRows() as $rRow) {
 				$rChannelOrder[] = intval($rRow['id']);
 			}
 		}
@@ -267,14 +306,27 @@ class CacheCronJob implements CommandInterface {
 			return null;
 		}
 		$rEpisodes = [];
-		foreach (CatalogMirrorOrder::rows($db->get_rows()) as $rRow) {
+		foreach ($this->catalogRows() as $rRow) {
 			$rEpisodes[intval($rRow['series_id'])][] = $rRow['stream_id'];
 		}
+		// Only mirrored series need source-slot ordering. Manual series retain
+		// their original order and incur no per-series lookup.
+		$rOwnedSeries = [];
+		if (!$db->query("SELECT COUNT(*) AS c FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='catalog_mirror_items'")) return null;
+		$rHasMirror = $db->get_row();
+		if ((int)($rHasMirror['c']??0)>0) {
+			if (!$db->query("SELECT DISTINCT s.series_no FROM catalog_mirror_items m INNER JOIN streams s ON s.id=m.target_id WHERE m.target_table='streams' AND m.kind='episode'")) return null;
+			foreach ($this->catalogRows() as $rRow) $rOwnedSeries[(int)$rRow['series_no']]=true;
+		}
+		foreach ($rEpisodes as $rSeriesID=>&$rIDs) if (isset($rOwnedSeries[$rSeriesID])) {
+			$rOrdered=CatalogMirrorOrder::rows(array_map(static fn($rID)=>['stream_id'=>$rID],$rIDs));
+			$rIDs=array_column($rOrdered,'stream_id');
+		} unset($rIDs);
 
 		if (!$db->query('SELECT *, IF(`bouquet_order` > 0, `bouquet_order`, 999) AS `order` FROM `bouquets` ORDER BY `order` ASC;')) {
 			return null;
 		}
-		foreach ($db->get_rows(true, 'id') as $rID => $rChannels) {
+		foreach ($this->catalogRows(true) as $rID => $rChannels) {
 			$rAllowedCategories = [];
 
 			foreach ((json_decode((string) $rChannels['bouquet_channels'], true) ?: []) as $rStreamID) {
@@ -326,15 +378,15 @@ class CacheCronJob implements CommandInterface {
 			$rAllSeries = array_map('intval', array_unique((json_decode((string) $rChannels['bouquet_series'], true) ?: [])));
 
 			if (count($rAllChannels) > 0) {
-				$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams` WHERE `id` IN (' . implode(',', $rAllChannels) . ');');
-				foreach ($db->get_rows() as $rRow) {
+				if (!$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams` WHERE `id` IN (' . implode(',', $rAllChannels) . ');')) return null;
+				foreach ($this->catalogRows() as $rRow) {
 					$rAllowedCategories = array_merge($rAllowedCategories, (json_decode((string) $rRow['category_id'], true) ?: []));
 				}
 			}
 
 			if (count($rAllSeries) > 0) {
-				$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams_series` WHERE `id` IN (' . implode(',', $rAllSeries) . ');');
-				foreach ($db->get_rows() as $rRow) {
+				if (!$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams_series` WHERE `id` IN (' . implode(',', $rAllSeries) . ');')) return null;
+				foreach ($this->catalogRows() as $rRow) {
 					$rAllowedCategories = array_merge($rAllowedCategories, (json_decode((string) $rRow['category_id'], true) ?: []));
 				}
 			}
@@ -364,8 +416,8 @@ class CacheCronJob implements CommandInterface {
 						break;
 				}
 				if (count($rType) > 0) {
-					$db->query('SELECT `id` FROM `streams` WHERE `type` IN (' . implode(',', $rType) . ') ' . $rWhere . ' ORDER BY `order` ASC;');
-					foreach ($db->get_rows() as $rRow) {
+					if (!$db->query('SELECT `id` FROM `streams` WHERE `type` IN (' . implode(',', $rType) . ') ' . $rWhere . ' ORDER BY `order` ASC;')) return null;
+					foreach ($this->catalogRows() as $rRow) {
 						$rStreamIDs[$rKey][] = $rRow['id'];
 					}
 				}
@@ -374,13 +426,13 @@ class CacheCronJob implements CommandInterface {
 			if (SettingsManager::get('vod_sort_newest')) {
 				$rStreamIDs['movies'] = [];
 				$rStreamIDs['episodes'] = [];
-				$db->query('SELECT `type`, `id` FROM `streams` WHERE `type` IN (2,5) ORDER BY `added` DESC, `id` DESC;');
-				foreach ($db->get_rows() as $rRow) {
+				if (!$db->query('SELECT `type`, `id` FROM `streams` WHERE `type` IN (2,5) ORDER BY `added` DESC, `id` DESC;')) return null;
+				foreach ($this->catalogRows() as $rRow) {
 					$rStreamIDs[[2 => 'movies', 5 => 'episodes'][$rRow['type']]][] = $rRow['id'];
 				}
 				$rSeriesOrder = [];
-				$db->query('SELECT `id`, (SELECT MAX(`streams`.`added`) FROM `streams_episodes` LEFT JOIN `streams` ON `streams`.`id` = `streams_episodes`.`stream_id` WHERE `streams_episodes`.`series_id` = `streams_series`.`id`) AS `last_modified_stream` FROM `streams_series` ORDER BY `last_modified_stream` DESC, `last_modified` DESC, `id` DESC;');
-				foreach ($db->get_rows() as $rRow) {
+				if (!$db->query('SELECT `id`, (SELECT MAX(`streams`.`added`) FROM `streams_episodes` LEFT JOIN `streams` ON `streams`.`id` = `streams_episodes`.`stream_id` WHERE `streams_episodes`.`series_id` = `streams_series`.`id`) AS `last_modified_stream` FROM `streams_series` ORDER BY `last_modified_stream` DESC, `last_modified` DESC, `id` DESC;')) return null;
+				foreach ($this->catalogRows() as $rRow) {
 					$rSeriesOrder[] = intval($rRow['id']);
 				}
 			}

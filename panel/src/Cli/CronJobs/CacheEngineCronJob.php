@@ -7,12 +7,14 @@ use XcVm\Domain\External\CatalogMirrorOrder;
 use XcVm\Cli\CommandInterface;
 use XcVm\Cli\CronTrait;
 use XcVm\Core\Cache\FileCache;
+use XcVm\Core\Cache\IncrementalCatalogCache;
 use XcVm\Core\Config\SettingsManager;
 use XcVm\Core\Config\SettingsRepository;
 use XcVm\Core\Logging\FileLogger;
 use XcVm\Core\Process\Multithread;
 use XcVm\Core\Process\ProcessManager;
 use XcVm\Domain\Stream\StreamCacheBuilder;
+use XcVm\Domain\Bouquet\BouquetService;
 use XcVm\Domain\User\UserRepository;
 use XcVm\Infrastructure\Cache\CacheRunState;
 
@@ -37,6 +39,11 @@ class CacheEngineCronJob implements CommandInterface {
 
 	private ?bool $rEpisodeOrderIndexed = null;
 
+	private bool $rIncremental = false;
+	private bool $rForceFull = false;
+	private int $rWrites = 0;
+	private int $rDeletes = 0;
+
 	public function getName(): string {
 		return 'cron:cache_engine';
 	}
@@ -52,11 +59,17 @@ class CacheEngineCronJob implements CommandInterface {
 
 		register_shutdown_function([$this, 'shutdown']);
 
-		ini_set('memory_limit', -1);
+		ini_set('memory_limit', '512M');
 		ini_set('max_execution_time', 0);
 
 		SettingsManager::set(SettingsRepository::getAll(true));
-		$this->rThreadCount = (SettingsManager::get('cache_thread_count') ?: 10);
+		$rWorkerLimit = getenv('HORUS_CACHE_WORKERS');
+		$this->rThreadCount = $rWorkerLimit !== false && $rWorkerLimit !== ''
+			? max(1, min(2, (int) $rWorkerLimit)) : max(1, min(2, (int) (SettingsManager::get('cache_thread_count') ?: 1)));
+
+		if (empty($rArgs[0]) || $rArgs[0] === 'incremental') {
+			return $this->incremental();
+		}
 
 		$rType = null;
 		$rGroupStart = $rGroupMax = null;
@@ -73,22 +86,65 @@ class CacheEngineCronJob implements CommandInterface {
 			}
 			if ($rType == 'force') {
 				echo 'Forcing cache regen...' . "\n";
-				SettingsManager::update('cache_changes', false);
-			}
-		} else {
-			// Stop older runs and their workers, so two rebuilds never race.
-			// Read from /proc (own PID excluded), not a ps|grep shell pipeline;
-			// the parent is the cron shell that launched this run.
-			foreach (ProcessManager::findProcessPIDs(['cache_engine']) as $rPID) {
-				if ($rPID !== posix_getppid()) {
-					ProcessManager::kill($rPID);
-				}
+				$this->rForceFull = true;
 			}
 		}
 
-		$this->loadCron($rType, $rGroupStart, $rGroupMax);
+		$rLock = null;
+		if ($rType === 'force') {
+			$rLock = @fopen(CACHE_TMP_PATH . 'cache_engine.lock', 'c');
+			if (!$rLock || !flock($rLock, LOCK_EX | LOCK_NB)) {
+				if (is_resource($rLock)) fclose($rLock);
+				echo 'A cache reconciliation is already running.' . "\n";
+				return 75;
+			}
+		}
+		try {
+			$this->loadCron($rType, $rGroupStart, $rGroupMax);
+			if ($rType === 'force' && !is_file(CACHE_TMP_PATH . CacheRunState::FAILED)) IncrementalCatalogCache::resetAfterFullRebuild(CACHE_TMP_PATH);
+		}
+		finally { if (is_resource($rLock)) { flock($rLock, LOCK_UN); fclose($rLock); } }
 
 		return 0;
+	}
+
+	/** Scheduled work never changes cache_changes or starts a whole-library worker fan-out. */
+	private function incremental(): int {
+		global $db;
+		if (!SettingsManager::get('enable_cache')) {
+			echo json_encode(['mode'=>'incremental','complete'=>true,'skipped'=>'cache_disabled','written'=>0,'deleted'=>0]) . "\n";
+			return 0;
+		}
+		if (!isset($db->dbh) || !$db->dbh instanceof \PDO || !ProcessManager::isNginxRunning()) return 1;
+		$this->rIncremental = true;
+		$rStarted = time();
+		$rCallback = function (callable $rWriter): array {
+			$rBefore = [$this->rWrites, $this->rDeletes];
+			$rWriter();
+			if (is_file(CACHE_TMP_PATH . CacheRunState::FAILED)) throw new \RuntimeException('CACHE_INCREMENTAL_NATIVE_WRITER_FAILED');
+			return ['written'=>$this->rWrites-$rBefore[0], 'deleted'=>$this->rDeletes-$rBefore[1]];
+		};
+		try {
+			$rJob = new IncrementalCatalogCache($db->dbh,
+				['cache'=>CACHE_TMP_PATH,'streams'=>STREAMS_TMP_PATH,'lines'=>LINES_TMP_PATH,'series'=>SERIES_TMP_PATH], [
+					'started'=>static function(): void { CacheRunState::started(CACHE_TMP_PATH); },
+					'completed'=>fn()=>$this->finishRun(false,$rStarted),
+					'slice_finished'=>static function(bool $rHealthy,bool $rComplete): void { if($rHealthy&&!$rComplete) @unlink(CACHE_TMP_PATH . CacheRunState::UNFINISHED); },
+					'lines'=>fn(array $rIDs): array=>$rCallback(fn()=>$this->generateLines(null,null,$rIDs)),
+					'streams'=>fn(array $rIDs): array=>$rCallback(fn()=>$this->generateStreams(null,null,$rIDs)),
+					'groups'=>fn(): array=>$rCallback(fn()=>$this->generateGroups()),
+					'maps'=>static function(): array|bool { $rMaps=new CacheCronJob();return $rMaps->refreshCatalog() ? $rMaps->catalogWriteCounts() : false; },
+					'dynamic'=>fn(): array=>$rCallback(function(): void {$this->generateLinesPerIP();$this->generateTheftDetection();}),
+				], SettingsManager::getAll());
+			$rResult = $rJob->run((int)(getenv('HORUS_CACHE_MAX_SECONDS') ?: 240), (int)(getenv('HORUS_CACHE_BATCH_SIZE') ?: 500));
+			echo json_encode($rResult, JSON_THROW_ON_ERROR) . "\n";
+			return 0;
+		} catch (\Throwable $rError) {
+			$this->markFailed();
+			FileLogger::log('cron', 'Incremental cache reconciliation failed; previous entries and retry state retained: ' . get_class($rError), 'cron:cache_engine');
+			echo json_encode(['mode'=>'incremental','complete'=>false,'error'=>'CACHE_INCREMENTAL_RETRY_REQUIRED']) . "\n";
+			return 1;
+		}
 	}
 
 	private function getChangedStreams(): array {
@@ -232,7 +288,7 @@ class CacheEngineCronJob implements CommandInterface {
 						$this->write(SERIES_TMP_PATH . 'series_categories', igbinary_serialize($rSeriesCategories));
 						$rDelete = ['streams' => [], 'lines_i' => [], 'lines_c' => [], 'lines_t' => []];
 						$cacheDataKey = [];
-						if (SettingsManager::get('cache_changes')) {
+						if (SettingsManager::get('cache_changes') && !$this->rForceFull) {
 							$rChanges = $this->getChangedLines();
 							$rDelete['lines_i'] = $rChanges['delete_i'];
 							$rDelete['lines_c'] = $rChanges['delete_c'];
@@ -276,7 +332,7 @@ class CacheEngineCronJob implements CommandInterface {
 							$cacheStoreMethod[] = 0;
 							$cacheDataKey[] = PHP_BIN . ' ' . MAIN_HOME . 'console.php cron:cache_engine "series" 0 0';
 						}
-						if (SettingsManager::get('cache_changes')) {
+						if (SettingsManager::get('cache_changes') && !$this->rForceFull) {
 							$rChanges = $this->getChangedStreams();
 							$rDelete['streams'] = $rChanges['delete'];
 							if (count($rChanges['changes']) > 0) {
@@ -345,7 +401,7 @@ class CacheEngineCronJob implements CommandInterface {
 						foreach ([STREAMS_TMP_PATH, LINES_TMP_PATH, SERIES_TMP_PATH, CACHE_TMP_PATH] as $rTmpPath) {
 							FileCache::cleanStaleTemps($rTmpPath);
 						}
-						if (SettingsManager::get('cache_changes')) {
+						if (SettingsManager::get('cache_changes') && !$this->rForceFull) {
 							// Series and episode lists are rebuilt whole every run, but
 							// only rewritten for what still exists: drop the files of
 							// deleted series and of series left with no episodes.
@@ -412,6 +468,7 @@ class CacheEngineCronJob implements CommandInterface {
 
 	private function generateLines($rStart = null, $rCount = null, $cacheLockMechanism = []): void {
 		global $db;
+		$rCacheVersions = $this->cacheVersions(LINES_TMP_PATH . 'line_i_', $cacheLockMechanism);
 		if (is_null($rCount)) {
 			$rCount = count($cacheLockMechanism);
 		}
@@ -446,21 +503,26 @@ class CacheEngineCronJob implements CommandInterface {
 					if ($db->result->rowCount() > 0) {
 						foreach ($db->result->fetchAll(\PDO::FETCH_ASSOC) as $rUserInfo) {
 							$rExists[intval($rUserInfo['id'])] = true;
+							$rUserID = intval($rUserInfo['id']);
+							if (!$this->unchangedCache(LINES_TMP_PATH . 'line_i_', $rUserID, $rCacheVersions)) continue;
 							$rOldKeys = $this->lineKeys(intval($rUserInfo['id']));
-							$this->write(LINES_TMP_PATH . 'line_i_' . $rUserInfo['id'], igbinary_serialize($rUserInfo));
 							$rKey = $this->credentialKey($rUserInfo['username'], $rUserInfo['password']);
+							// Revoke owned old lookups before publishing the replacement
+							// primary entry. A failed unlink must retain the old-key evidence
+							// for a retry, rather than forgetting it in a new line_i cache.
+							if ($rOldKeys['c'] !== null && $rOldKeys['c'] !== $rKey
+								&& !$this->unlinkLookup('line_c_' . $rOldKeys['c'], $rUserID)) continue;
+							$rOldLookupsRemoved = true;
+							foreach ($rOldKeys['variants'] as $rOldKey) if ($rOldKey !== $rKey && !$this->unlinkLookup('line_c_'.$rOldKey,$rUserID)) { $rOldLookupsRemoved=false;break; }
+							if (!$rOldLookupsRemoved) continue;
+							if ($rOldKeys['t'] !== null && $rOldKeys['t'] !== (string) $rUserInfo['access_token']
+								&& !$this->unlinkLookup('line_t_' . $rOldKeys['t'], $rUserID)) continue;
+							$this->write(LINES_TMP_PATH . 'line_i_' . $rUserInfo['id'], igbinary_serialize($rUserInfo));
 							$this->write(LINES_TMP_PATH . 'line_c_' . $rKey, (string) $rUserInfo['id'], true);
 							if (!empty($rUserInfo['access_token'])) {
 								$this->write(LINES_TMP_PATH . 'line_t_' . $rUserInfo['access_token'], (string) $rUserInfo['id'], true);
 							}
-							// Credentials or token changed: the old lookup files
-							// would keep resolving to this line.
-							if ($rOldKeys['c'] !== null && $rOldKeys['c'] !== $rKey) {
-								$this->unlinkLookup('line_c_' . $rOldKeys['c'], intval($rUserInfo['id']));
-							}
-							if ($rOldKeys['t'] !== null && $rOldKeys['t'] !== (string) $rUserInfo['access_token']) {
-								$this->unlinkLookup('line_t_' . $rOldKeys['t'], intval($rUserInfo['id']));
-							}
+							$rCacheVersions[$rUserID] = @hash_file('sha256', LINES_TMP_PATH . 'line_i_' . $rUserID);
 						}
 					}
 					$db->result = null;
@@ -494,12 +556,16 @@ class CacheEngineCronJob implements CommandInterface {
 	 * @return array{c: ?string, t: ?string}
 	 */
 	private function lineKeys(int $rUserID): array {
-		$rKeys = ['c' => null, 't' => null];
+		$rKeys = ['c' => null, 't' => null, 'variants' => []];
 		$rRaw = @file_get_contents(LINES_TMP_PATH . 'line_i_' . $rUserID);
 		$rOld = $rRaw !== false ? @igbinary_unserialize($rRaw) : null;
 		if (is_array($rOld)) {
 			if (isset($rOld['username'], $rOld['password'])) {
 				$rKeys['c'] = $this->credentialKey($rOld['username'], $rOld['password']);
+				$rKeys['variants'] = array_values(array_unique([
+					UserRepository::credentialKey(false,(string)$rOld['username'],(string)$rOld['password']),
+					UserRepository::credentialKey(true,(string)$rOld['username'],(string)$rOld['password']),
+				]));
 			}
 			if (!empty($rOld['access_token'])) {
 				$rKeys['t'] = (string) $rOld['access_token'];
@@ -513,34 +579,29 @@ class CacheEngineCronJob implements CommandInterface {
 		$rKeys = $this->lineKeys($rUserID);
 		foreach (['c' => 'line_c_', 't' => 'line_t_'] as $rType => $rPrefix) {
 			if ($rKeys[$rType] !== null) {
-				$this->unlinkLookup($rPrefix . $rKeys[$rType], $rUserID);
+				if (!$this->unlinkLookup($rPrefix . $rKeys[$rType], $rUserID)) return;
 			}
 		}
-		@unlink(LINES_TMP_PATH . 'line_i_' . $rUserID);
+		foreach($rKeys['variants'] as $rOldKey)if(!$this->unlinkLookup('line_c_'.$rOldKey,$rUserID))return;
+		$this->removeOwnedCache(LINES_TMP_PATH . 'line_i_' . $rUserID);
 	}
 
 	/** Remove a `line_c_` / `line_t_` lookup file, only while it still names $rUserID (another line may hold the key now). */
-	private function unlinkLookup(string $rFile, int $rUserID): void {
+	private function unlinkLookup(string $rFile, int $rUserID): bool {
 		$rPath = LINES_TMP_PATH . $rFile;
 		if (intval(@file_get_contents($rPath)) === $rUserID) {
-			@unlink($rPath);
+			return $this->removeOwnedCache($rPath);
 		}
+		return true;
 	}
 
 	private function generateStreams($rStart = null, $rCount = null, $cacheLockMechanism = []): void {
 		global $db;
+		$rCacheVersions = $this->cacheVersions(STREAMS_TMP_PATH . 'stream_', $cacheLockMechanism);
 		if (is_null($rCount)) {
 			$rCount = count($cacheLockMechanism);
 		}
 		if ($rCount > 0) {
-			$rBouquetMap = [];
-			$rBouquetMapPath = CACHE_TMP_PATH . 'bouquet_map';
-			if (file_exists($rBouquetMapPath) && 0 < filesize($rBouquetMapPath)) {
-				$rBouquetData = @igbinary_unserialize(file_get_contents($rBouquetMapPath));
-				if (is_array($rBouquetData)) {
-					$rBouquetMap = $rBouquetData;
-				}
-			}
 			$rSteps = [];
 			if (!is_null($rStart)) {
 				$rEnd = $rStart + $rCount - 1;
@@ -569,23 +630,37 @@ class CacheEngineCronJob implements CommandInterface {
 				}
 				if ($rRows !== []) {
 					$rStreamMap = StreamCacheBuilder::serverMap($db, array_map(static fn($rRow) => intval($rRow['id']), $rRows));
+					$rBouquetEntries = $this->bouquetEntries(array_map(static fn($rRow) => intval($rRow['id']), $rRows));
 					foreach ($rRows as $rStreamInfo) {
 						$rID = intval($rStreamInfo['id']);
 						$rExists[$rID] = true;
-						if (!StreamCacheBuilder::write($rID, StreamCacheBuilder::entry($rStreamInfo, $rBouquetMap[$rID] ?? [], $rStreamMap[$rID] ?? []))) {
-							echo 'Cache write failed: stream_' . $rID . "\n";
-							$this->markFailed();
-						}
+						if (!$this->unchangedCache(STREAMS_TMP_PATH . 'stream_', $rID, $rCacheVersions)) continue;
+						$this->write(StreamCacheBuilder::path($rID), igbinary_serialize(StreamCacheBuilder::entry($rStreamInfo, $rBouquetEntries[$rID] ?? [], $rStreamMap[$rID] ?? [])));
 					}
-					unset($rRows, $rStreamMap);
+					unset($rRows, $rStreamMap, $rBouquetEntries);
 				}
 			}
 			foreach ($cacheLockMechanism as $rForceID) {
 				if (!isset($rExists[intval($rForceID)])) {
-					StreamCacheBuilder::remove(intval($rForceID));
+					$this->removeOwnedCache(StreamCacheBuilder::path(intval($rForceID)));
 				}
 			}
 		}
+	}
+
+	/** Read only this batch's shards; getMapEntry's per-process memo grows with the entire cold catalogue. */
+	private function bouquetEntries(array $rIDs): array {
+		$rMapPath=CACHE_TMP_PATH.'bouquet_map';$rMarker=CACHE_TMP_PATH.'bouquet_map_shards';
+		clearstatcache(true,$rMapPath);clearstatcache(true,$rMarker);
+		$rMtime=(int)@filemtime($rMapPath);$rOut=[];
+		if($rMtime>0&&$rMtime<=(int)@filemtime($rMarker)){
+			$rBuckets=[];foreach($rIDs as $rID)$rBuckets[(int)$rID>>10][]=(int)$rID;
+			foreach($rBuckets as $rBucket=>$rSelected){$rRaw=@file_get_contents(CACHE_TMP_PATH.'bouquet_map_'.$rBucket);$rMap=$rRaw!==false?@igbinary_unserialize($rRaw):[];if(!is_array($rMap))$rMap=[];foreach($rSelected as $rID)$rOut[$rID]=$rMap[$rID]??[];unset($rRaw,$rMap);}
+		}else{
+			$rRaw=@file_get_contents($rMapPath);$rMap=$rRaw!==false?@igbinary_unserialize($rRaw):[];if(!is_array($rMap))$rMap=[];
+			foreach($rIDs as $rID)$rOut[(int)$rID]=$rMap[(int)$rID]??[];
+		}
+		return $rOut;
 	}
 
 	/** A known covering index makes the order deterministic across DB planners. */
@@ -667,16 +742,16 @@ class CacheEngineCronJob implements CommandInterface {
 			return;
 		}
 		$rEpisodes = [];
-		foreach ($db->get_rows() as $rRow) {
+		foreach ($this->cacheRows() as $rRow) {
 			$rEpisodes[intval($rRow['series_id'])][] = $rRow['stream_id'];
 		}
 		// A bouquet column that is not a JSON list counts as empty.
 		$rList = static fn(mixed $rJSON): array => is_array($rDecoded = json_decode((string) $rJSON, true)) ? $rDecoded : [];
 
-		$db->query('SELECT `group_id` FROM `users_groups`;');
+		if (!$db->query('SELECT `group_id` FROM `users_groups`;')) { $this->markFailed(); return; }
 		foreach ($db->get_rows() as $rGroup) {
 			$rBouquets = $rReturn = [];
-			$db->query("SELECT * FROM `users_packages` WHERE JSON_CONTAINS(`groups`, ?, '\$');", $rGroup['group_id']);
+			if (!$db->query("SELECT * FROM `users_packages` WHERE JSON_CONTAINS(`groups`, ?, '\$');", $rGroup['group_id'])) { $this->markFailed(); return; }
 			foreach ($db->get_rows() as $rRow) {
 				foreach (json_decode($rRow['bouquets'], true) as $rID) {
 					if (!in_array($rID, $rBouquets)) {
@@ -694,7 +769,7 @@ class CacheEngineCronJob implements CommandInterface {
 				}
 			}
 			if (count($rBouquets) > 0) {
-				$db->query('SELECT * FROM `bouquets` WHERE `id` IN (' . implode(',', array_map('intval', $rBouquets)) . ');');
+				if (!$db->query('SELECT * FROM `bouquets` WHERE `id` IN (' . implode(',', array_map('intval', $rBouquets)) . ');')) { $this->markFailed(); return; }
 				$rSeriesIDs = [];
 				$rStreamIDs = [];
 				foreach ($db->get_rows() as $rRow) {
@@ -710,7 +785,7 @@ class CacheEngineCronJob implements CommandInterface {
 				$rReturn['series_ids'] = array_unique($rSeriesIDs);
 				$rCategories = [];
 				if (count($rReturn['stream_ids']) > 0) {
-					$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams` WHERE `id` IN (' . implode(',', array_map('intval', $rReturn['stream_ids'])) . ');');
+					if (!$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams` WHERE `id` IN (' . implode(',', array_map('intval', $rReturn['stream_ids'])) . ');')) { $this->markFailed(); return; }
 					foreach ($db->get_rows() as $rRow) {
 						if ($rRow['category_id']) {
 							$rCategories = array_merge($rCategories, json_decode($rRow['category_id'], true));
@@ -718,7 +793,7 @@ class CacheEngineCronJob implements CommandInterface {
 					}
 				}
 				if (count($rReturn['series_ids']) > 0) {
-					$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams_series` WHERE `id` IN (' . implode(',', array_map('intval', $rReturn['series_ids'])) . ');');
+					if (!$db->query('SELECT DISTINCT(`category_id`) AS `category_id` FROM `streams_series` WHERE `id` IN (' . implode(',', array_map('intval', $rReturn['series_ids'])) . ');')) { $this->markFailed(); return; }
 					foreach ($db->get_rows() as $rRow) {
 						if ($rRow['category_id']) {
 							$rCategories = array_merge($rCategories, json_decode($rRow['category_id'], true));
@@ -729,6 +804,28 @@ class CacheEngineCronJob implements CommandInterface {
 			}
 			$this->write(CACHE_TMP_PATH . 'permissions_' . intval($rGroup['group_id']), igbinary_serialize($rReturn));
 		}
+	}
+
+	private function cacheRows(): \Generator {
+		global $db; $rResult = $db->result ?? null;
+		if (is_object($rResult) && method_exists($rResult,'fetch')) { while ($rRow=$rResult->fetch(\PDO::FETCH_ASSOC)) yield $rRow; }
+		else foreach ($db->get_rows() ?: [] as $rRow) yield $rRow;
+	}
+
+	private function removeOwnedCache(string $rPath): bool {
+		if (!file_exists($rPath)) return true;
+		if (!@unlink($rPath) && file_exists($rPath)) { $this->markFailed(); return false; }
+		$this->rDeletes++;
+		return true;
+	}
+
+	private function cacheVersions(string $rPrefix,array $rIDs): array {
+		$rOut=[];if($this->rIncremental)foreach($rIDs as $rID)$rOut[(int)$rID]=@hash_file('sha256',$rPrefix.(int)$rID);return $rOut;
+	}
+
+	private function unchangedCache(string $rPrefix,int $rID,array $rBefore): bool {
+		if(!$this->rIncremental||!array_key_exists($rID,$rBefore)||@hash_file('sha256',$rPrefix.$rID)===$rBefore[$rID])return true;
+		$this->markFailed();return false;
 	}
 
 	private function generateLinesPerIP(): void {
@@ -821,13 +918,14 @@ class CacheEngineCronJob implements CommandInterface {
 	 * a lookup never exists (the line signs in from the database), and does not count.
 	 */
 	private function write(string $rPath, string $rData, bool $rLookup = false): void {
+		if ($this->rIncremental && @file_get_contents($rPath) === $rData) return;
 		if (!FileCache::writeAtomic($rPath, $rData)) {
 			echo 'Cache write failed: ' . $rPath . "\n";
 			$rName = substr($rPath, strlen(LINES_TMP_PATH));
 			if (!$rLookup || (!str_contains($rName, '/') && strlen('.' . $rName . '.' . getmypid() . '.tmp') <= 255)) {
 				$this->markFailed();
 			}
-		}
+		} else { $this->rWrites++; }
 	}
 
 	/**

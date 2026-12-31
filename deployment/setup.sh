@@ -80,7 +80,7 @@ if [[ "$ROLE" == main ]]; then
   nginx -t
   systemctl enable --now nginx
   systemctl reload nginx
-  systemctl enable --now xcvm-independent-lab xcvm-independent-fanout xcvm-independent-monitor xcvm-independent-fanout-sync xcvm-independent-signals xcvm-independent-maintenance.timer xcvm-independent-backups.timer xcvm-independent-connections.timer xcvm-independent-proxy-monitor.timer xcvm-independent-geoip.timer xcvm-assistant-install.timer xcvm-independent-updates.timer
+  systemctl enable --now xcvm-independent-lab xcvm-independent-fanout xcvm-independent-monitor xcvm-independent-fanout-sync xcvm-independent-signals xcvm-independent-maintenance.timer xcvm-independent-cache-engine.timer xcvm-independent-backups.timer xcvm-independent-connections.timer xcvm-independent-proxy-monitor.timer xcvm-independent-geoip.timer xcvm-assistant-install.timer xcvm-independent-updates.timer
   env XCVM_LAB_STATE="$ROOT/.runtime-state/main" PHP_INI_SCAN_DIR= "$SRC/bin/php/bin/php" -c "$ROOT/php.ini" "$SRC/console.php" ytdlp
   python3 "$ROOT/deployment/finish_main.py"
   systemctl enable --now xcvm-catalog-mirror.timer

@@ -30,7 +30,7 @@ def check(root):
         if digest(root / name) != expected:
             raise ValueError('Runtime differs from the verified release: ' + name)
     role = installed['role']
-    units = ['xcvm-independent-fanout', 'xcvm-independent-agent'] if role == 'node' else ['nginx', 'mariadb', 'redis-server', 'xcvm-independent-lab', 'xcvm-independent-fanout', 'xcvm-independent-monitor', 'xcvm-independent-fanout-sync', 'xcvm-independent-signals', 'xcvm-independent-maintenance.timer', 'xcvm-independent-updates.timer', 'xcvm-independent-backups.timer', 'xcvm-independent-connections.timer', 'xcvm-independent-proxy-monitor.timer', 'xcvm-independent-geoip.timer', 'xcvm-assistant-install.timer']
+    units = ['xcvm-independent-fanout', 'xcvm-independent-agent'] if role == 'node' else ['nginx', 'mariadb', 'redis-server', 'xcvm-independent-lab', 'xcvm-independent-fanout', 'xcvm-independent-monitor', 'xcvm-independent-fanout-sync', 'xcvm-independent-signals', 'xcvm-independent-maintenance.timer', 'xcvm-independent-cache-engine.timer', 'xcvm-independent-updates.timer', 'xcvm-independent-backups.timer', 'xcvm-independent-connections.timer', 'xcvm-independent-proxy-monitor.timer', 'xcvm-independent-geoip.timer', 'xcvm-assistant-install.timer']
     subprocess.run(['systemctl', 'is-active', '--quiet', *units], check=True)
     context = ssl.create_default_context()
     context.load_verify_locations(cafile=str(root / ('tls/node-ca.crt' if role == 'node' and (root / 'tls/node-ca.crt').exists() else 'tls/server.crt')))

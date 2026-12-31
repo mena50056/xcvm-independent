@@ -161,6 +161,12 @@
       "review_note": "Restored permission-first rejection in native admin and reseller code generation and batch actions before the CSRF helper. Revoked roles are denied without dependent UI/session work; authorized actions still require POST, XHR and a valid CSRF token before any database action. Existing Arabic operating instructions and permissions remain accurate.",
       "basis_revision": "b36888a4258360c86062c7ea3ac6e2c9ac9f43fd",
       "review_id": "7d5b154e2b83095d8694c918f57bfed3107e34010894e396987ab4e413d1d25d"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed durable separate cache schedules, guarded incremental runners, exact resumable fingerprints, targeted cache repair and credential retirement, explicit full recovery, worker and CPU budgets, and the corresponding Arabic cache/settings guidance.",
+      "basis_revision": "6748bb9e78abd66a0228618e9d0ea7ef00fb321e",
+      "review_id": "49f6d1eee075f82234cdc3fa0c643b277cce0362c5c950754b00dd3ab93ae540"
     }
   ]
 }
