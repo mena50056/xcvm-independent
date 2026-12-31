@@ -380,6 +380,8 @@ class ServerAjaxController extends BaseAjaxController {
 	public function serverView(): never {
 		$this->requireXhr();
 		$this->gateAny([['adv', 'add_server'], ['adv', 'edit_server']]);
+		// Read-only telemetry must not hold the authenticated session while waiting on MAIN.
+		if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
 		global $db, $rServers, $rProxyServers;
 
@@ -412,6 +414,8 @@ class ServerAjaxController extends BaseAjaxController {
 	public function serverStats(): never {
 		$this->requireXhr();
 		$this->gateAny([['adv', 'add_server'], ['adv', 'edit_server']]);
+		// Read-only telemetry must not hold the authenticated session while waiting on MAIN.
+		if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
 		global $rServers;
 		$rID = intval(RequestManager::get('id'));

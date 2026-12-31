@@ -203,6 +203,18 @@
       "review_note": "Reviewed early cross-document Navigation API pausing without interception, cancellation ownership, same-document/download behavior and unsupported-browser fallback; read-only header polling now serialized and visibility aware. Reviewed real source fake-clock tests and updated Arabic refresh instructions and header_stats behavior; no permission, session or business action changes.",
       "basis_revision": "aed35db5da108b5728708a6677083be81f27a78f",
       "review_id": "883b0c1bcb3f3e064e56f5b04ce035bcf1fc2013ea632e9b5b45179585c61e48"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed actual server-view polling: metrics five seconds after completion, bounded table rounds, hidden/navigation cancellation ownership and no manual table aborts. Read-only telemetry releases the session only after XHR and permission gates. Updated Arabic guide including legacy telemetry availability. Source fake-clock lifecycle and real session/permission tests passed; business controls unchanged.",
+      "basis_revision": "c3632eeb1287224df2c7b49a0ad2c03935c95303",
+      "review_id": "f8090026f5532d0a57ad3db6f33c6cd85e86ada31b8333ca3d61a794ed7eb1d4"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed actual server-view polling: metrics five seconds after completion, bounded table rounds, hidden/navigation cancellation ownership and no manual table aborts. Read-only telemetry releases the session only after XHR and permission gates. Updated Arabic guide including legacy telemetry availability. Reviewed HTTP/parse error retry when DataTables retains bDrawing on an already completed transport. Source fake-clock lifecycle and real session/permission tests passed; business controls unchanged.",
+      "basis_revision": "c3632eeb1287224df2c7b49a0ad2c03935c95303",
+      "review_id": "b98918b265facaa453fa7adcb5b326e296f1c7c9621a48a1438234d19f29c839"
     }
   ]
 }

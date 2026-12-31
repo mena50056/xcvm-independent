@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-31",
-  "review_note": "Reviewed early cross-document Navigation API pausing without interception, cancellation ownership, same-document/download behavior and unsupported-browser fallback; read-only header polling now serialized and visibility aware. Reviewed real source fake-clock tests and updated Arabic refresh instructions and header_stats behavior; no permission, session or business action changes.",
-  "basis_revision": "aed35db5da108b5728708a6677083be81f27a78f",
+  "review_note": "Reviewed actual server-view polling: metrics five seconds after completion, bounded table rounds, hidden/navigation cancellation ownership and no manual table aborts. Read-only telemetry releases the session only after XHR and permission gates. Updated Arabic guide including legacy telemetry availability. Reviewed HTTP/parse error retry when DataTables retains bDrawing on an already completed transport. Source fake-clock lifecycle and real session/permission tests passed; business controls unchanged.",
+  "basis_revision": "c3632eeb1287224df2c7b49a0ad2c03935c95303",
   "sources": {
     "deployment/apply-lb-button.py": "fb456b434de216918898ca77d1f8abd3588b8a5a1c42545ac7f598f3f1e2ac42",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -2072,7 +2072,7 @@
     "panel/src/Public/Controllers/Admin/Ajax/ProviderAjaxController.php": "39589ede99376b1e3b6603b3bf57408b8ed329f51261b27bce9999417004173b",
     "panel/src/Public/Controllers/Admin/Ajax/ProxyProfileAjaxController.php": "b84c073987083f26f526a9e442455742d87ee3f30814a932dc5e6de78d634080",
     "panel/src/Public/Controllers/Admin/Ajax/SearchAjaxController.php": "27809ce14efdd18dc7ee4b3f0cd8673a62488f83add3e5defdc605ebeb9937a5",
-    "panel/src/Public/Controllers/Admin/Ajax/ServerAjaxController.php": "5a7cb4bf2a423fbf071422a28be781b4b368093301573c13bf4930a289bf288c",
+    "panel/src/Public/Controllers/Admin/Ajax/ServerAjaxController.php": "2f03718b63541ffd7fd35e4f34b0fc4eb63ae854b4e492e3ae2738829b483287",
     "panel/src/Public/Controllers/Admin/Ajax/StatsAjaxController.php": "abda0640240042d0e0a1fda23b6436fbcbd78101170092e8d44194c4a484f015",
     "panel/src/Public/Controllers/Admin/Ajax/StreamAjaxController.php": "15fac2c15fffd57848cd7e7eb5a24295208a30ca20c0277a21b9a945863339a5",
     "panel/src/Public/Controllers/Admin/Ajax/StreamToolsAjaxController.php": "737928601ff8ff9ad91f7167789b936c669cc64d3ec1eb4a1c3ff3b1a0e70239",
@@ -2409,7 +2409,7 @@
     "panel/src/Public/Views/admin/server.php": "1b4e8063db9d569c55e25903ce617f8b56b9a22173e9ae10bac57fe722e2bce5",
     "panel/src/Public/Views/admin/server_install.php": "92d2c1bb689db06ffd8fffaab1061820544bb827c057a8f6f873f852cade31bd",
     "panel/src/Public/Views/admin/server_order.php": "ffab625e231bbef650477acacad1ff0597f67ad482ec40056a6529395121c1fc",
-    "panel/src/Public/Views/admin/server_view.php": "2ba9293819f1edae49f9514716509c2047c56d76446aaef81b187144df2546a4",
+    "panel/src/Public/Views/admin/server_view.php": "ec73930db9ebc3e92a235c13da9ecf97a0f62188a38b89952e4d52c9002c13c2",
     "panel/src/Public/Views/admin/servers.php": "1ae18ee633834899ca775ff75cd1e39291277233a4d9dee61e2bd397a46f435b",
     "panel/src/Public/Views/admin/settings.php": "d7e9df5c95b148c7e0494209a507cfb9ce36d75582562176c13bb72c0bcedd18",
     "panel/src/Public/Views/admin/settings_genres.php": "e18b02bc490551a1abe0602df0410ca7dba6e66dbc4e2ca8595f5ea41cf96f33",
@@ -3018,7 +3018,7 @@
     "admin:servers": "0debfa558ca3e2c71698dffc2cf05ceb9353baa87a2c7c7efe25a644e3e4e941",
     "admin:cluster_nodes": "89045424c3c61eb894935f87771444d61c85c40694dfff7677efcb8d2b7adc73",
     "admin:server": "7489168c71e5a2ff419f356cfb90a45c36a254cf842b03d32d80d178f7a86103",
-    "admin:server_view": "cd3e0820c11d99912d1e02a9be57e5acad9edd2df7d050c3ee5a3254ea882776",
+    "admin:server_view": "d4e9daee70463ea272cadfd61bc62fbd3721fec646694c4454c56db5cc727e40",
     "admin:server_install": "8b71f23f58fd7d0ce82bdde3d760e2eb0712250e304fb118011fb50f942e8570",
     "admin:server_order": "fc442b75519e64108f4bc51456066169467e7dce0a127227d3ba632602dc8186",
     "admin:proxies": "af6cc999a6b048d40def895c7e8107a13733f55d00a92e4fa0f1799f22b2805e",
@@ -3160,5 +3160,5 @@
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
   "journeys_sha256": "38d5422fd8761f06d61014c17cd87332e3e6e7fcb28d26bf89de013327938f8c",
-  "review_id": "883b0c1bcb3f3e064e56f5b04ce035bcf1fc2013ea632e9b5b45179585c61e48"
+  "review_id": "b98918b265facaa453fa7adcb5b326e296f1c7c9621a48a1438234d19f29c839"
 }

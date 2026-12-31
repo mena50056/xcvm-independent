@@ -17,7 +17,7 @@
  * use columns:[{data,render}] (never positional columnDefs). Row action buttons
  * are rendered client-side (the handlers no longer emit button HTML).
  *
- * Live metrics poll ./api?action=server_view every 1s; install progress polls
+ * Live metrics poll ./api?action=server_view 5s after completion; install progress polls
  * ./api?action=install_status every 1s while installing. ApexCharts requires the
  * controller to push $GLOBALS['xmNewuiVendors'][] = 'apexcharts'.
  */
@@ -445,7 +445,7 @@ LayoutRenderer::renderFooter('admin');
             return v >= 75 ? 'bg-danger' : (v >= 50 ? 'bg-warning' : 'bg-success');
         };
 
-        // ----- live metric polling (CPU/Mem/Disk/IO/Network + tiles), 1s cadence -----
+        // ----- live metric polling (CPU/Mem/Disk/IO/Network + tiles), 5s after completion -----
         function setBar(id, pct, label) {
             var wrap = document.getElementById(id);
             if (!wrap) {
@@ -470,17 +470,81 @@ LayoutRenderer::renderFooter('admin');
             }
         }
 
+        // BEGIN server read lifecycle
+        var statsTimer = null, statsRequest = null, serverTablesTimer = null;
+        var serverTablePending = 0, serverTableRequests = new Set();
+        var readsStopped = false, readsLeaving = false, readsNavigationEpoch = 0;
+        function serverReadsActive() { return !readsStopped && !readsLeaving && !document.hidden; }
+        function scheduleServerStats(wait) {
+            clearTimeout(statsTimer); statsTimer = null;
+            if (serverReadsActive()) statsTimer = setTimeout(function() { getStats(true); }, wait);
+        }
+        function scheduleServerTables(wait) {
+            clearTimeout(serverTablesTimer); serverTablesTimer = null;
+            if (serverReadsActive() && serverTablePending === 0) serverTablesTimer = setTimeout(pollServerTables, wait);
+        }
+        function pauseServerReads() {
+            clearTimeout(statsTimer); statsTimer = null;
+            clearTimeout(serverTablesTimer); serverTablesTimer = null;
+            if (statsRequest) statsRequest.abort();
+            // DataTables requests may be manual. Let them finish without queuing more.
+        }
+        function resumeServerReads() {
+            if (!statsRequest) scheduleServerStats(0);
+            scheduleServerTables(0);
+        }
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) {
+                clearTimeout(statsTimer); statsTimer = null;
+                clearTimeout(serverTablesTimer); serverTablesTimer = null;
+            } else resumeServerReads();
+        });
+        if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+            window.navigation.addEventListener('navigate', function(event) {
+                if (!event.destination || event.destination.sameDocument || event.downloadRequest != null || !event.signal) return;
+                var epoch = ++readsNavigationEpoch;
+                readsLeaving = true;
+                pauseServerReads();
+                event.signal.addEventListener('abort', function() {
+                    Promise.resolve().then(function() {
+                        if (epoch !== readsNavigationEpoch || readsStopped) return;
+                        readsLeaving = false;
+                        resumeServerReads();
+                    });
+                }, {once: true});
+            });
+        }
+        window.addEventListener('pagehide', function() {
+            readsStopped = true; readsNavigationEpoch++;
+            pauseServerReads();
+        });
+        window.addEventListener('pageshow', function(event) {
+            if (event.persisted) {
+                readsStopped = false; readsLeaving = false; readsNavigationEpoch++;
+                resumeServerReads();
+            }
+        });
+        // END server read lifecycle
+
+        // BEGIN server metric request
         function getStats(auto) {
-            var start = Date.now();
-            fetch('./api?action=server_view&server_id=' + serverId, xhr)
-                .then(function(r) {
-                    return r.json();
-                })
-                .then(function(res) {
-                    if (!res || res.result !== true || !res.data) {
-                        if (window.ServerDiagnostics) window.ServerDiagnostics.render(undefined, {error: true});
-                        return;
-                    }
+            statsTimer = null;
+            if (!serverReadsActive() || statsRequest) return;
+            var own = new AbortController();
+            statsRequest = own;
+            var timedOut = false;
+            var timeout = setTimeout(function() { timedOut = true; own.abort(); }, 30000);
+            fetch('./api?action=server_view&server_id=' + serverId, {
+                headers: xhr.headers, signal: own.signal, cache: 'no-store'
+            }).then(function(r) {
+                if (!r.ok) throw new Error('Server statistics unavailable');
+                return r.json();
+            }).then(function(res) {
+                if (own.signal.aborted || readsStopped || readsLeaving) return;
+                if (!res || res.result !== true || !res.data) {
+                    if (window.ServerDiagnostics) window.ServerDiagnostics.render(undefined, {error: true});
+                    return;
+                }
                     var d = res.data || {};
                     setText('open_connections', num(d.open_connections));
                     setText('total_running_streams', num(d.total_running_streams));
@@ -504,18 +568,57 @@ LayoutRenderer::renderFooter('admin');
                         setBar('watchdog_input', (inMbps / spd) * 100, Math.round(inMbps) + ' Mbps');
                         setBar('watchdog_output', (outMbps / spd) * 100, Math.round(outMbps) + ' Mbps');
                     }
-                })
-                .catch(function() {
-                    if (window.ServerDiagnostics) window.ServerDiagnostics.render(undefined, {error: true});
-                })
-                .finally(function() {
-                    if (auto) {
-                        setTimeout(function() {
-                            getStats(true);
-                        }, Math.max(0, 1000 - (Date.now() - start)));
-                    }
-                });
+            }).catch(function() {
+                if ((!own.signal.aborted || timedOut) && !readsStopped && !readsLeaving && window.ServerDiagnostics) window.ServerDiagnostics.render(undefined, {error: true});
+            }).finally(function() {
+                clearTimeout(timeout);
+                if (statsRequest === own) statsRequest = null;
+                if (auto) scheduleServerStats(5000);
+            });
         }
+        // END server metric request
+
+        // BEGIN server table polling
+        function serverPageTables() {
+            return ['#datatable_connections', '#datatable_streams'].filter(function(selector) {
+                return $.fn.dataTable.isDataTable(selector);
+            }).map(function(selector) { return $(selector).DataTable(); });
+        }
+        function observeServerTable(request) {
+            if (!request || request.readyState === 4 || typeof request.always !== 'function' || serverTableRequests.has(request)) return;
+            serverTableRequests.add(request); serverTablePending++;
+            request.always(function() {
+                serverTableRequests.delete(request); serverTablePending--;
+                if (serverTablePending === 0) scheduleServerTables(5000);
+            });
+        }
+        function pollServerTables() {
+            serverTablesTimer = null;
+            if (!serverReadsActive() || serverTablePending > 0) return;
+            var tables = serverPageTables();
+            var busy = tables.some(function(table) {
+                var settings = table.settings()[0];
+                if (!settings) return true;
+                // Failed draws can leave bDrawing set after the request settles.
+                // An existing transport is authoritative; never reset DataTables' flag.
+                return settings.jqXHR ? settings.jqXHR.readyState !== 4 : settings.bDrawing;
+            });
+            if (busy) {
+                tables.forEach(function(table) { var settings = table.settings()[0]; if (settings) observeServerTable(settings.jqXHR); });
+                if (serverTablePending === 0) scheduleServerTables(5000);
+                return;
+            }
+            if (document.querySelector('.modal.show') || document.querySelector('.dropdown-menu.show')) {
+                scheduleServerTables(5000);
+                return;
+            }
+            tables.forEach(function(table) {
+                table.ajax.reload(null, false);
+                observeServerTable(table.settings()[0].jqXHR);
+            });
+            if (serverTablePending === 0) scheduleServerTables(5000);
+        }
+        // END server table polling
 
         // ----- install progress polling (only while the textarea is present) -----
         function getInstallStatus() {
@@ -900,18 +1003,7 @@ LayoutRenderer::renderFooter('admin');
                 killConnection(this.getAttribute('data-uuid'), '#datatable_connections');
             });
 
-            // Soft-reload the connections table every 5s (paused while a modal/dropdown is open).
-            setInterval(function() {
-                if (document.querySelector('.modal.show') || document.querySelector('.dropdown-menu.show')) {
-                    return;
-                }
-                if ($.fn.dataTable.isDataTable('#datatable_connections')) {
-                    $('#datatable_connections').DataTable().ajax.reload(null, false);
-                }
-                if ($.fn.dataTable.isDataTable('#datatable_streams')) {
-                    $('#datatable_streams').DataTable().ajax.reload(null, false);
-                }
-            }, 5000);
+            scheduleServerTables(5000);
 
             // ----- ApexCharts (Resources + Network Traffic) -----
             if (typeof ApexCharts !== 'undefined') {
