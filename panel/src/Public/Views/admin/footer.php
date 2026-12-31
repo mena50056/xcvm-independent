@@ -345,7 +345,7 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
         // BEGIN serial live tables
         // Keep the current page and its open controls. Background refresh never
         // overlaps another background request or DataTables' own search/draw.
-        var liveRequest = null, liveTimer = null, liveStopped = false;
+        var liveRequest = null, liveTimer = null, liveStopped = false, liveLeaving = false, liveNavigationEpoch = 0;
         var LIVE_PAGES = ['streams', 'lines', 'radios', 'movies', 'ondemand'];
         var xcPage = <?= json_encode(AdminHelpers::getPageName()); ?>;
         var liveEnabled = LIVE_PAGES.indexOf(xcPage) !== -1;
@@ -357,7 +357,7 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
         function scheduleLive(wait) {
             clearTimeout(liveTimer);
             liveTimer = null;
-            if (liveEnabled && !liveStopped && !document.hidden) liveTimer = setTimeout(pollLive, wait);
+            if (liveEnabled && !liveStopped && !liveLeaving && !document.hidden) liveTimer = setTimeout(pollLive, wait);
         }
         function softLive(dt) {
             var url, params, signature;
@@ -373,7 +373,7 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
             liveRequest = $.ajax({url: url, data: params, dataType: 'json', timeout: 30000});
             liveRequest.done(function(res) {
                 // A manual search/page/filter change owns its newer response.
-                if (liveStopped || tableBusy(dt) || document.querySelector('.modal.show') || document.querySelector('.dropdown-menu.show') || JSON.stringify(dt.ajax.params()) !== signature || !res || !Array.isArray(res.data)) return;
+                if (liveStopped || liveLeaving || tableBusy(dt) || document.querySelector('.modal.show') || document.querySelector('.dropdown-menu.show') || JSON.stringify(dt.ajax.params()) !== signature || !res || !Array.isArray(res.data)) return;
                 var idxById = {}, count = 0;
                 dt.rows().every(function() {
                     var d = this.data();
@@ -398,7 +398,7 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
         }
         function pollLive() {
             liveTimer = null;
-            if (liveStopped || document.hidden || liveRequest) return;
+            if (liveStopped || liveLeaving || document.hidden || liveRequest) return;
             if (!document.querySelector('.modal.show') && !document.querySelector('.dropdown-menu.show')) {
                 var table = pickTable();
                 if (table && softLive(table)) return;
@@ -414,13 +414,30 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
             if (document.hidden) { clearTimeout(liveTimer); liveTimer = null; }
             else if (!liveRequest) scheduleLive(0);
         });
+        if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+            window.navigation.addEventListener('navigate', function(event) {
+                if (!event.destination || event.destination.sameDocument || event.downloadRequest != null || !event.signal) return;
+                var epoch = ++liveNavigationEpoch;
+                liveLeaving = true;
+                clearTimeout(liveTimer); liveTimer = null;
+                if (liveRequest) liveRequest.abort();
+                event.signal.addEventListener('abort', function() {
+                    Promise.resolve().then(function() {
+                        if (epoch !== liveNavigationEpoch || liveStopped) return;
+                        liveLeaving = false;
+                        if (!liveRequest) scheduleLive(0);
+                    });
+                }, {once: true});
+            });
+        }
         window.addEventListener('pagehide', function() {
             liveStopped = true;
+            liveNavigationEpoch++;
             clearTimeout(liveTimer); liveTimer = null;
             if (liveRequest) liveRequest.abort();
         });
         window.addEventListener('pageshow', function(event) {
-            if (event.persisted) { liveStopped = false; if (!liveRequest) scheduleLive(0); }
+            if (event.persisted) { liveStopped = false; liveLeaving = false; liveNavigationEpoch++; if (!liveRequest) scheduleLive(0); }
         });
         scheduleLive(5000);
         // END serial live tables
@@ -773,41 +790,80 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
 <?php if (!empty($rSettings['header_stats']) && !$xmSetup): ?>
     <!-- Self-contained header-stats poller -->
     <script>
+        // BEGIN header serial poll
         (function() {
             var box = document.getElementById('header_stats');
             if (!box) return;
             var nf = new Intl.NumberFormat('en-US');
+            var timer = null, controller = null, stopped = false, leaving = false, navigationEpoch = 0;
             var set = function(id, v) {
                 var el = document.getElementById(id);
                 if (el) el.textContent = nf.format(v);
             };
-
-            function poll() {
-                fetch('./api?action=header_stats', {
-                        headers: {
-                            'X-Requested-With': 'XMLHttpRequest'
-                        }
-                    })
-                    .then(function(r) {
-                        return r.json();
-                    })
-                    .then(function(d) {
-                        set('header_connections', d.total_connections || 0);
-                        set('header_users', d.total_users || 0);
-                        set('header_streams_up', d.total_running_streams || 0);
-                        set('header_streams_down', d.offline_streams || 0);
-                        set('header_network_up', Math.floor((d.bytes_sent || 0) / 125000));
-                        set('header_network_down', Math.floor((d.bytes_received || 0) / 125000));
-                    })
-                    .catch(function() {
-                        /* keep last values */
-                    })
-                    .finally(function() {
-                        setTimeout(poll, 5000);
-                    });
+            function schedule(wait) {
+                clearTimeout(timer); timer = null;
+                if (!stopped && !leaving && !document.hidden) timer = setTimeout(poll, wait);
             }
+            function poll() {
+                timer = null;
+                if (stopped || leaving || document.hidden || controller) return;
+                var own = new AbortController();
+                controller = own;
+                var timeout = setTimeout(function() { own.abort(); }, 30000);
+                fetch('./api?action=header_stats', {
+                    signal: own.signal,
+                    cache: 'no-store',
+                    headers: {'X-Requested-With': 'XMLHttpRequest'}
+                }).then(function(r) {
+                    if (!r.ok) throw new Error('Header statistics unavailable');
+                    return r.json();
+                }).then(function(d) {
+                    if (own.signal.aborted || stopped || leaving) return;
+                    set('header_connections', d.total_connections || 0);
+                    set('header_users', d.total_users || 0);
+                    set('header_streams_up', d.total_running_streams || 0);
+                    set('header_streams_down', d.offline_streams || 0);
+                    set('header_network_up', Math.floor((d.bytes_sent || 0) / 125000));
+                    set('header_network_down', Math.floor((d.bytes_received || 0) / 125000));
+                }).catch(function() {
+                    /* keep last values */
+                }).finally(function() {
+                    clearTimeout(timeout);
+                    if (controller === own) controller = null;
+                    schedule(5000);
+                });
+            }
+            document.addEventListener('visibilitychange', function() {
+                if (document.hidden) { clearTimeout(timer); timer = null; }
+                else if (!controller) schedule(0);
+            });
+            if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+                window.navigation.addEventListener('navigate', function(event) {
+                    if (!event.destination || event.destination.sameDocument || event.downloadRequest != null || !event.signal) return;
+                    var epoch = ++navigationEpoch;
+                    leaving = true;
+                    clearTimeout(timer); timer = null;
+                    if (controller) controller.abort();
+                    event.signal.addEventListener('abort', function() {
+                        Promise.resolve().then(function() {
+                            if (epoch !== navigationEpoch || stopped) return;
+                            leaving = false;
+                            if (!controller) schedule(0);
+                        });
+                    }, {once: true});
+                });
+            }
+            window.addEventListener('pagehide', function() {
+                stopped = true; navigationEpoch++;
+                clearTimeout(timer); timer = null;
+                if (controller) controller.abort();
+            });
+            window.addEventListener('pageshow', function(event) {
+                if (event.persisted) { stopped = false; leaving = false; navigationEpoch++; if (!controller) schedule(0); }
+            });
             poll();
         })();
+        // END header serial poll
     </script>
 <?php endif; ?>
 

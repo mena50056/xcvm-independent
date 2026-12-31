@@ -197,6 +197,12 @@
       "review_note": "Reviewed hosted host-cache reads with identical host decisions and native behavior, and isolated tenant asset workers with original subscription and path checks. Reviewed real nginx concurrent routing and bootstrap rollback; updated Arabic login troubleshooting, without new fields or permissions.",
       "basis_revision": "0a7f07a6882dcb059ee654d04e9fe579251696a0",
       "review_id": "fe0ebf52c6add07ab1e137e2d711e1dfa9bbefa3552bf82d745ce8bc6999ca34"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed early cross-document Navigation API pausing without interception, cancellation ownership, same-document/download behavior and unsupported-browser fallback; read-only header polling now serialized and visibility aware. Reviewed real source fake-clock tests and updated Arabic refresh instructions and header_stats behavior; no permission, session or business action changes.",
+      "basis_revision": "aed35db5da108b5728708a6677083be81f27a78f",
+      "review_id": "883b0c1bcb3f3e064e56f5b04ce035bcf1fc2013ea632e9b5b45179585c61e48"
     }
   ]
 }

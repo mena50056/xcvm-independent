@@ -71,15 +71,15 @@ if ($rSettings['save_closed_connection'] && $rSettings['dashboard_map']) {
 <script>
 // BEGIN dashboard serial poll: each interval starts after the previous request settles.
 window.xcDashboardPoll = function(request, delay, timeoutMs) {
-    var timer = null, controller = null, stopped = false;
+    var timer = null, controller = null, stopped = false, leaving = false, navigationEpoch = 0;
     function schedule(wait) {
         clearTimeout(timer);
         timer = null;
-        if (!stopped && !document.hidden) timer = setTimeout(run, wait);
+        if (!stopped && !leaving && !document.hidden) timer = setTimeout(run, wait);
     }
     function run() {
         timer = null;
-        if (stopped || document.hidden || controller) return;
+        if (stopped || leaving || document.hidden || controller) return;
         var own = new AbortController();
         controller = own;
         var timeout = setTimeout(function() { own.abort(); }, timeoutMs || 30000);
@@ -97,13 +97,33 @@ window.xcDashboardPoll = function(request, delay, timeoutMs) {
         if (document.hidden) { clearTimeout(timer); timer = null; }
         else if (!controller) schedule(0);
     });
+    // A slow cross-document navigation has not fired pagehide yet. Pause now
+    // without intercepting the navigation or altering the browser's history.
+    if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+        window.navigation.addEventListener('navigate', function(event) {
+            if (!event.destination || event.destination.sameDocument || event.downloadRequest != null || !event.signal) return;
+            var epoch = ++navigationEpoch;
+            leaving = true;
+            clearTimeout(timer); timer = null;
+            if (controller) controller.abort();
+            event.signal.addEventListener('abort', function() {
+                // A superseding navigation may be dispatched in this same task.
+                Promise.resolve().then(function() {
+                    if (epoch !== navigationEpoch || stopped) return;
+                    leaving = false;
+                    if (!controller) schedule(0);
+                });
+            }, {once: true});
+        });
+    }
     window.addEventListener('pagehide', function() {
         stopped = true;
+        navigationEpoch++;
         clearTimeout(timer); timer = null;
         if (controller) controller.abort();
     });
     window.addEventListener('pageshow', function(event) {
-        if (event.persisted) { stopped = false; if (!controller) schedule(0); }
+        if (event.persisted) { stopped = false; leaving = false; navigationEpoch++; if (!controller) schedule(0); }
     });
     run();
 };
