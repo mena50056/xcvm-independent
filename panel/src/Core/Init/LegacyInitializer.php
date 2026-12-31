@@ -241,7 +241,13 @@ class LegacyInitializer {
 		$rContainer->set("core.config", ConfigReader::getAll());
 		$rContainer->set("core.settings", SettingsManager::getAll());
 		$rContainer->set("core.servers", ServerRepository::getAll());
-		$rContainer->set("core.bouquets", $rReplica ? ReplicaBoot::cached("bouquets") : BouquetService::getAll());
+		if (defined('HORUS_FULL_UI')) {
+			// The hosted GUI's full bouquet lists cross MAIN's data link. A page
+			// that does not use them must not transfer the library during boot.
+			$rContainer->set('core.bouquets', static fn() => $rReplica ? ReplicaBoot::cached('bouquets') : BouquetService::getAll());
+		} else {
+			$rContainer->set("core.bouquets", $rReplica ? ReplicaBoot::cached("bouquets") : BouquetService::getAll());
+		}
 		$rContainer->set("core.categories", $rReplica ? ReplicaBoot::cached("categories") : CategoryService::getFromDatabase());
 	}
 

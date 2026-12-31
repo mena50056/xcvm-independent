@@ -20,6 +20,17 @@ final class IndependentRecovery {
         foreach (['master.key', 'identity.json', 'config.enc', 'root.enc', 'panel.enc'] as $name) $add($state . '/' . $name, 'independent/state/' . $name, in_array($name, ['master.key','identity.json','config.enc'], true));
         if (strlen($files['independent/state/master.key']) !== 32) throw new \RuntimeException('INVALID_RECOVERY_MASTER_KEY');
         foreach (['management.json','ui-runtime/grants.json'] as $name) $add($state . '/' . $name, 'independent/state/' . $name);
+        // Imported Master compatibility is selected by a MAIN-only file; its
+        // application key is deliberately absent from the SQL context tables.
+        // Preserve only this known configuration, never sessions or debug files.
+        $master = $state . '/master-activation';
+        $masterConfig = $master . '/config.json';
+        if (is_link($master) || is_link($masterConfig) || (file_exists($master) && !is_dir($master))) throw new \RuntimeException('INVALID_RECOVERY_DIRECTORY');
+        if (file_exists($masterConfig)) {
+            if (filesize($masterConfig) > 32768) throw new \RuntimeException('RECOVERY_MASTER_CONFIGURATION_LIMIT');
+            if (DIRECTORY_SEPARATOR === '/' && (fileperms($masterConfig) & 0077) !== 0) throw new \RuntimeException('RECOVERY_MASTER_CONFIGURATION_PERMISSIONS');
+            $add($masterConfig, 'independent/state/master-activation/config.json');
+        }
         $mirror = $state . '/catalog-mirror';
         if (is_link($mirror)) throw new \RuntimeException('INVALID_RECOVERY_DIRECTORY');
         if (file_exists($mirror . '/source.key') || file_exists($mirror . '/sources.recovery.json')) {
@@ -38,6 +49,7 @@ final class IndependentRecovery {
         }
         $manifest = ['version'=>1, 'kind'=>'horus-independent-main', 'files'=>array_map(static fn($bytes)=>hash('sha256',$bytes), $files),
             'restore'=>['state'=>'XCVM_LAB_STATE', 'config'=>'MAIN_HOME/config', 'database'=>'Restore the paired SQL export into an isolated database first.', 'tls'=>'Provision TLS and services separately; verify proxy origin trust before switching traffic.']];
+        if (isset($files['independent/state/master-activation/config.json'])) $manifest['restore']['master_activation'] = 'Restore master-activation/config.json under XCVM_LAB_STATE with owner-only permissions, then set HORUS_MASTER_ACTIVATION_CONFIG to its absolute path on MAIN services. Preserve the saved context and enabled state; SQL alone does not select or configure this imported backend.';
         $files['independent/manifest.json'] = json_encode($manifest, JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES);
         return $files;
     }

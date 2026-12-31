@@ -173,6 +173,18 @@
       "review_note": "Reviewed cache installer dependency closure and integrity manifest, rollback-safe fixed runners without implicit enrollment, and preserved legacy unsupported-type rows. Existing incremental scheduling and recovery instructions remain accurate; these fixes do not add operator steps or change customer data.",
       "basis_revision": "b869e9c4d63eadaf9ec3531e80bbb7b1f970ced4",
       "review_id": "7781a77687e9283564398ff66a74fc9828af0a9a167abb23309e38890570cec4"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed hosted-UI request boot: full bouquet payloads are loaded lazily and shared by the two existing container keys. Full data, MAIN behavior, replica behavior, permissions and operator settings remain unchanged. Existing manual steps remain accurate; this is a loading optimization with no new operator action.",
+      "basis_revision": "4d2d110b204f2c43ef2b2e1edff55f95d2abc70f",
+      "review_id": "06018cea6bc77f80b1f3f9da0ded15ac2652a3a7cdbe5ab1d80840eb1f67422b"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed customer handover fixes: hosted GUI defers and shares full bouquet payloads without changing data or permissions; encrypted recovery now includes the known private imported Master configuration with strict size, mode and symlink checks. Arabic backup guidance explains SQL versus imported context recovery and explicit MAIN environment rebinding while preserving saved enabled state. No new operator action for UI loading.",
+      "basis_revision": "4d2d110b204f2c43ef2b2e1edff55f95d2abc70f",
+      "review_id": "c67eb9fd052f30ae36f8395442a66146c6b43c7a142b4a5b4f9ec6b05cbdf013"
     }
   ]
 }

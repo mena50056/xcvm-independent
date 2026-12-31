@@ -43,7 +43,17 @@ class ContainerPopulateStage implements BootStageInterface {
 			$container->set('settings', SettingsManager::getAll());
 			$container->set('servers', ServerRepository::getAll());
 			// Booted from the node replica: the caches as they are, never MAIN's database.
-			$container->set('bouquets', $state->replica ? ReplicaBoot::cached('bouquets') : BouquetService::getAll());
+			if (defined('HORUS_FULL_UI')) {
+				// Share the legacy binding's lazy result; resolving both names must
+				// not send the same full bouquet payload over the data link twice.
+				if (!$container->has('core.bouquets')) {
+					$rReplica = $state->replica;
+					$container->set('core.bouquets', static fn() => $rReplica ? ReplicaBoot::cached('bouquets') : BouquetService::getAll());
+				}
+				$container->set('bouquets', static fn($container) => $container->get('core.bouquets'));
+			} else {
+				$container->set('bouquets', $state->replica ? ReplicaBoot::cached('bouquets') : BouquetService::getAll());
+			}
 			$container->set('categories', $state->replica ? ReplicaBoot::cached('categories') : CategoryService::getFromDatabase());
 
 			if ($state->redisReady && RedisManager::isConnected()) {

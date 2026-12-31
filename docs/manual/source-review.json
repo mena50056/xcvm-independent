@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-31",
-  "review_note": "Reviewed cache installer dependency closure and integrity manifest, rollback-safe fixed runners without implicit enrollment, and preserved legacy unsupported-type rows. Existing incremental scheduling and recovery instructions remain accurate; these fixes do not add operator steps or change customer data.",
-  "basis_revision": "b869e9c4d63eadaf9ec3531e80bbb7b1f970ced4",
+  "review_note": "Reviewed customer handover fixes: hosted GUI defers and shares full bouquet payloads without changing data or permissions; encrypted recovery now includes the known private imported Master configuration with strict size, mode and symlink checks. Arabic backup guidance explains SQL versus imported context recovery and explicit MAIN environment rebinding while preserving saved enabled state. No new operator action for UI loading.",
+  "basis_revision": "4d2d110b204f2c43ef2b2e1edff55f95d2abc70f",
   "sources": {
     "deployment/apply-lb-button.py": "fb456b434de216918898ca77d1f8abd3588b8a5a1c42545ac7f598f3f1e2ac42",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -508,7 +508,7 @@
     "panel/src/Core/Bootstrap/Stage/AttributionVerificationStage.php": "b44a6f47cd7dcf5b0c727885f290de4917b92272d35b9766ce7284b19db46ca2",
     "panel/src/Core/Bootstrap/Stage/ConfigStage.php": "e38147f510a1767eee6179d0065621ca58b45bf9df6d1a642d896142a55e46ed",
     "panel/src/Core/Bootstrap/Stage/ConstantsStage.php": "16f29e3d805e17038be43a1041a8d38c4ff1baf83301d1251f457e17fb25d8cd",
-    "panel/src/Core/Bootstrap/Stage/ContainerPopulateStage.php": "224614a55df60684e0d25b4f7f3a20c05a5712bac7d0b7ca300937ff5eb0049e",
+    "panel/src/Core/Bootstrap/Stage/ContainerPopulateStage.php": "3776fd4dafceb392873575a6c52bce1d5d8c23b85badf425f4c862bf47641d3d",
     "panel/src/Core/Bootstrap/Stage/DatabaseStage.php": "6b5b245ff2791b2f5da6be36a03ccf3c734f0b4d0e6bb4a3922178a352ec3348",
     "panel/src/Core/Bootstrap/Stage/FloodProtectionStage.php": "6ffd443e7b10c6bcd3a4f9fa0cb977f1beabcd7a4cdba3a2fe24b54e708f5107",
     "panel/src/Core/Bootstrap/Stage/HealthCheckStage.php": "c3c0c81ff3446a6e69cf8aca05734dadcc2b254c6a82017f2b4f17500c90296e",
@@ -692,7 +692,7 @@
     "panel/src/Core/Http/RequestManager.php": "eaece2e3d46b990bc4cc9cda556220909275dec1d63f5b80f2e8ebe6820048ec",
     "panel/src/Core/Http/Response.php": "70ef83719c2bf5f7cd3b38c7f48ed3b037821749d88744c1e1bb5dc025e1ffd8",
     "panel/src/Core/Http/Router.php": "a7f6f5d70cee050952b04c74ae6a20ab885678d9862224bcf796a869d6638e07",
-    "panel/src/Core/Init/LegacyInitializer.php": "a15e59d5c58ad30230ee1e7c6575e6732f1822bffbe6e081431103fb491da5f9",
+    "panel/src/Core/Init/LegacyInitializer.php": "bcfe5f603aea0d988c73498126a2ca96bc6c82085cb8f9d119bf19cc0ede9a08",
     "panel/src/Core/Integrity/AttributionGuard.php": "ca70003ad2abb8ae40a83e27c51522ae46d300d54f453560423398dce82b5976",
     "panel/src/Core/License/LicenseGate.php": "54c25e3715dcefc723a9d0978d2f20b260bd49f60e7e363c92a5834f8c4148d0",
     "panel/src/Core/Localization/TranslationStore.php": "945bb26b66103fc000bbaa951f5187fd51cd467fe2c7eb2608d6b4a8a6ef14db",
@@ -821,7 +821,7 @@
     "panel/src/Domain/Backup/BackupArchive.php": "309346926a94f1d0b95f8ad87f1392567d2524938fe3367b5df54a406074256c",
     "panel/src/Domain/Backup/BackupTargets.php": "d1c989f475e09b0522475398ec6d9f19a4280730c853883fffd41800f5498a01",
     "panel/src/Domain/Backup/BackupVerifier.php": "4d7d502df859668bee77710a3c7f0f243b24ae724729c60154b248a72005fa04",
-    "panel/src/Domain/Backup/IndependentRecovery.php": "413b11b28414d73e5306bf519f4aaa10ea771074ed76457f13a8e7fd6484fac2",
+    "panel/src/Domain/Backup/IndependentRecovery.php": "824c5bb85e4bd0fca0f5ba06506d323a6530b6a600683f36bb23cb9df3cf27fb",
     "panel/src/Domain/Backup/OffsiteBackup.php": "e0902aaf9435db36b9e6fd6fe6a228562d8ea84ea38de2917fe11460084cce99",
     "panel/src/Domain/Backup/RecoveryBundle.php": "dd6810a17ac50439d207ab24913b395b9eed5ec4fe5764cf579f9550916c449c",
     "panel/src/Domain/Bouquet/BouquetService.php": "a3238a8aeba06093e8f023b454485e99502774d4d8438a2d082c4f042284c3c0",
@@ -3024,7 +3024,7 @@
     "admin:proxies": "af6cc999a6b048d40def895c7e8107a13733f55d00a92e4fa0f1799f22b2805e",
     "admin:proxy": "29f2b2714b456618a50c95eb2f42cca80d11d84dfaab956c125254bb97b800b3",
     "admin:dashboard": "c8134f57dd7cfa8e34ac3d93b30767a548df0c9a40a8890cd9752833dc665b49",
-    "admin:backups": "bc88bffbeef893de6b7143b85938893e576854e08a991e801674848f3feda8cf",
+    "admin:backups": "1f14e3072abf5938c56dcdb01ea74fcac55354c6c275c1dba608ac80328fbf19",
     "admin:cache": "5f4748899cf833dfb867bd2d50ea5a407a3cd3eafe13c21457f5d1b5c7c15036",
     "admin:process_monitor": "8a2942d9382c9c89128d3d9cde2a1a1f6b237b06ec2949e7b5c097010497493b",
     "admin:quick_tools": "5847d6ee72786a5a61861c00e36943124ea05f37ca5f3d26fec25b2493d35108",
@@ -3160,5 +3160,5 @@
   },
   "settings_reference_sha256": "a01688caab431e3de69f1f7495564088a9eff7224d65501bcfce52fbf378c0c4",
   "journeys_sha256": "38d5422fd8761f06d61014c17cd87332e3e6e7fcb28d26bf89de013327938f8c",
-  "review_id": "7781a77687e9283564398ff66a74fc9828af0a9a167abb23309e38890570cec4"
+  "review_id": "c67eb9fd052f30ae36f8395442a66146c6b43c7a142b4a5b4f9ec6b05cbdf013"
 }
