@@ -74,6 +74,64 @@ def _one(text, name):
     return values[0]
 
 
+def isolate_assets(panel, pool, fragment):
+    """Keep public-file reads out of the tenant's slow MAIN-bound queue.
+
+    This uses the same authenticated router, user, private state and PHP sandbox,
+    rather than publishing an alias to the application. It is also usable for an
+    existing isolated tenant: both changes remain in the already-backed-up pool
+    and nginx fragment, with no extra deployment artifact or service.
+    """
+    if not isinstance(panel, str) or not PANEL.fullmatch(panel):
+        raise ValueError('TENANT_BOOTSTRAP_PANEL')
+    user = 'horusui_' + panel.lower()
+    sections = list(re.finditer(r'^\s*\[([^]\n]+)\]\s*$', pool, re.M))
+    if [m[1] for m in sections] not in [[user], [user, user + '_assets']]:
+        raise ValueError('TENANT_ASSET_POOL_CONFIGURATION')
+    original_pool = (pool[:sections[1].start()] if len(sections) == 2 else pool).rstrip() + '\n'
+    if _one(original_pool, 'user') != user or _one(original_pool, 'group') != user or _one(original_pool, 'env[HORUS_UI_BASE_PATH]') != '/' + panel or _one(original_pool, 'pm') != 'ondemand':
+        raise ValueError('TENANT_ASSET_POOL_CONFIGURATION')
+    if path(_one(original_pool, 'env[HORUS_UI_STATE]')).name != panel:
+        raise ValueError('TENANT_ASSET_POOL_CONFIGURATION')
+    socket = path(_one(original_pool, 'listen'))
+    asset_socket = socket.with_name(socket.stem + '-assets' + socket.suffix)
+    if len(str(asset_socket).encode()) > 100 or asset_socket == socket:
+        raise ValueError('TENANT_ASSET_SOCKET')
+    asset_pool = original_pool.replace('[' + user + ']', '[' + user + '_assets]', 1)
+    for name, value in [('listen', str(asset_socket)), ('pm.max_children', '2'), ('pm.process_idle_timeout', '10s')]:
+        asset_pool, count = re.subn(r'^(\s*' + re.escape(name) + r'\s*=\s*).+$', lambda m: m[1] + value, asset_pool, flags=re.M)
+        if count != 1:
+            raise ValueError('TENANT_ASSET_POOL_CONFIGURATION')
+    expected_pool = original_pool + '\n' + asset_pool
+    if len(sections) == 2 and pool != expected_pool:
+        raise ValueError('TENANT_ASSET_POOL_CHANGED')
+    start, end = '# BEGIN tenant isolated assets\n', '# END tenant isolated assets\n'
+    if start in fragment or end in fragment:
+        if not fragment.startswith(start) or fragment.count(start) != 1 or fragment.count(end) != 1:
+            raise ValueError('TENANT_ASSET_NGINX_CONFIGURATION')
+        original_fragment = fragment.split(end, 1)[1]
+    else:
+        original_fragment = fragment
+    blocks = []
+    for suffix in ['', '/control']:
+        prefix = '/' + panel + suffix + '/'
+        bodies = re.findall(r'location\s+\^~\s+' + re.escape(prefix) + r'\s*\{([^{}]*)\}', original_fragment)
+        if len(bodies) != 1 or re.findall(r'fastcgi_pass\s+unix:([^;]+);', bodies[0]) != [str(socket)]:
+            raise ValueError('TENANT_ASSET_NGINX_CONFIGURATION')
+        if len(re.findall(r'fastcgi_param\s+SCRIPT_FILENAME\s+[^;]+/hosted-ui/full/router\.php\s*;', bodies[0])) != 1:
+            raise ValueError('TENANT_ASSET_NGINX_CONFIGURATION')
+        body, changed = re.subn(r'(fastcgi_pass\s+unix:)' + re.escape(str(socket)) + r'(\s*;)', lambda m: m[1] + str(asset_socket) + m[2], bodies[0])
+        if changed != 1:
+            raise ValueError('TENANT_ASSET_NGINX_CONFIGURATION')
+        # Root and operator-control assets intentionally retain their different
+        # SCRIPT_FILENAME roots across future native GUI release switches.
+        blocks.append('location ^~ ' + prefix + 'assets/ {' + body + '}\n')
+    expected_fragment = start + ''.join(blocks) + end + original_fragment
+    if start in fragment and fragment != expected_fragment:
+        raise ValueError('TENANT_ASSET_NGINX_CHANGED')
+    return {'pool': expected_pool, 'fragment': expected_fragment, 'asset_socket': str(asset_socket)}
+
+
 def _source(source):
     source = signed.protected_path(path(source), directory=True)
     manifest = signed.protected_path(source / 'full-ui-source.json')
@@ -129,6 +187,8 @@ def render(panel, source, pool, fragment, fpm_binary, php_ini, *, shared_service
     # release switches. Both routes retain this tenant's exact pool/state.
     new_fragment=('location = /'+panel+'/control { return 308 /'+panel+'/control/; }\n'
                   'location ^~ /'+panel+'/control/ {'+control_body+'}\n'+new_fragment)
+    assets = isolate_assets(panel, new_pool, new_fragment)
+    new_pool, new_fragment = assets['pool'], assets['fragment']
     service = 'horus-ui-tenant-' + panel.lower()
     etc = ETC / panel
     master = '[global]\npid = /run/' + service + '/fpm.pid\nerror_log = /var/log/' + service + '.log\ndaemonize = no\ninclude = ' + str(etc / 'pool.conf') + '\n'

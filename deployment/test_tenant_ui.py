@@ -3,8 +3,16 @@ import hashlib
 import json
 import os
 import pathlib
+import re
+import shutil
+import socket
+import struct
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
+import http.client
 from unittest.mock import patch
 
 import setup_full_ui
@@ -48,6 +56,113 @@ class RenderTests(unittest.TestCase):
         for pool,fragment in cases:
             with self.assertRaises(ValueError):tenant_ui.render('MNT1','/opt/horus-ui/full-app',pool,fragment,'/opt/php/fpm','/etc/php.ini')
         with self.assertRaises(ValueError):tenant_ui.render('MNT1','/old;root',config['pool'],config['nginx_location'],'/opt/php/fpm','/etc/php.ini')
+
+    def test_asset_queue_is_bounded_idempotent_and_has_the_same_private_sandbox(self):
+        current=self.configuration();rendered=tenant_ui.render('MNT1','/opt/horus-ui/full-app',current['pool'],current['nginx_location'],'/opt/php/sbin/php-fpm','/etc/horus-ui/php.ini',control_root='/opt/horus-ui/operator-kernel')
+        isolated=tenant_ui.isolate_assets('MNT1',rendered['pool'],rendered['fragment'])
+        self.assertEqual(isolated['pool'],rendered['pool']);self.assertEqual(isolated['fragment'],rendered['fragment'])
+        sections=re.split(r'^\[horusui_mnt1_assets\]\n',rendered['pool'],flags=re.M);self.assertEqual(len(sections),2)
+        main,assets=sections
+        for setting in ['user','group','env[HORUS_UI_STATE]','env[HORUS_UI_BASE_PATH]','php_admin_value[open_basedir]','php_admin_value[disable_functions]','request_terminate_timeout']:
+            self.assertEqual(tenant_ui._one(main,setting),tenant_ui._one(assets,setting))
+        self.assertEqual(tenant_ui._one(main,'pm.max_children'),'3');self.assertEqual(tenant_ui._one(assets,'pm.max_children'),'2')
+        self.assertEqual(tenant_ui._one(assets,'pm.process_idle_timeout'),'10s');self.assertNotEqual(tenant_ui._one(main,'listen'),tenant_ui._one(assets,'listen'))
+        self.assertEqual(rendered['fragment'].count('fastcgi_pass unix:/run/horus-ui/MNT1.sock;'),2)
+        self.assertEqual(rendered['fragment'].count('fastcgi_pass unix:/run/horus-ui/MNT1-assets.sock;'),2)
+        self.assertNotIn('alias ',rendered['fragment']);self.assertNotIn('try_files ',rendered['fragment'])
+        self.assertIn('location ^~ /MNT1/assets/',rendered['fragment']);self.assertIn('location ^~ /MNT1/control/assets/',rendered['fragment'])
+        assets_header,original=rendered['fragment'].split('# END tenant isolated assets\n',1)
+        self.assertIn('SCRIPT_FILENAME /opt/horus-ui/tenants/MNT1/app/hosted-ui/full/router.php;',assets_header)
+        self.assertIn('SCRIPT_FILENAME /opt/horus-ui/operator-kernel/hosted-ui/full/router.php;',assets_header)
+        self.assertNotIn('/MNT2',rendered['fragment']);self.assertNotIn('/MNT2',rendered['pool'])
+        for pool,fragment in [(rendered['pool'].replace('[horusui_mnt1_assets]','[other]'),rendered['fragment']),
+                              (rendered['pool'].replace('pm.max_children = 2','pm.max_children = 8'),rendered['fragment']),
+                              (rendered['pool'],rendered['fragment'].replace('MNT1-assets.sock','OTHER.sock'))]:
+            with self.assertRaises(ValueError):tenant_ui.isolate_assets('MNT1',pool,fragment)
+
+
+@unittest.skipUnless(os.name=='posix' and shutil.which('nginx') and pathlib.Path('/etc/nginx/fastcgi_params').is_file(),'Isolated real nginx routing')
+class AssetRoutingTests(unittest.TestCase):
+    """Exercise real nginx selection and queue isolation using owned FastCGI stubs.
+
+    Application authorization remains in the unchanged SCRIPT_FILENAME routers;
+    these stubs test transport selection, not PHP or subscription authorization.
+    """
+    def test_real_nginx_keeps_dynamic_and_asset_requests_on_distinct_owned_sockets(self):
+        with tempfile.TemporaryDirectory(prefix='horus-asset-') as directory:
+            base=pathlib.Path(directory);release=threading.Event();entered=threading.Event();stop=threading.Event();servers=[];workers=[]
+            def record(kind,request,payload):return struct.pack('!BBHHBB',1,kind,request,len(payload),0,0)+payload
+            def exact(stream,n):
+                data=b''
+                while len(data)<n:
+                    part=stream.recv(n-len(data))
+                    if not part:raise EOFError()
+                    data+=part
+                return data
+            def fields(raw):
+                result={};pos=0
+                def length():
+                    nonlocal pos
+                    value=raw[pos];pos+=1
+                    if value&128:value=struct.unpack('!I',bytes([value])+raw[pos:pos+3])[0]&0x7fffffff;pos+=3
+                    return value
+                while pos<len(raw):
+                    n,v=length(),length();name=raw[pos:pos+n];pos+=n;value=raw[pos:pos+v];pos+=v;result[name.decode()]=value.decode()
+                return result
+            def serve(listener,role):
+                listener.settimeout(.2)
+                while not stop.is_set():
+                    try:connection,_=listener.accept()
+                    except socket.timeout:continue
+                    except OSError:break
+                    try:
+                        with connection:
+                            connection.settimeout(5);params=b'';request=1
+                            while True:
+                                version,kind,request,size,pad,_=struct.unpack('!BBHHBB',exact(connection,8));payload=exact(connection,size);exact(connection,pad)
+                                if kind==4:params+=payload
+                                if kind==5 and not size:break
+                            value=fields(params)
+                            if value.get('REQUEST_URI')=='/MNT1/slow':entered.set();release.wait(5)
+                            body=json.dumps({'pool':role,'script':value.get('SCRIPT_FILENAME'),'uri':value.get('REQUEST_URI')}).encode()
+                            content=b'Status: 200 OK\r\nContent-Type: application/json\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body
+                            connection.sendall(record(6,request,content)+record(6,request,b'')+record(3,request,b'\0'*8))
+                    except (OSError,EOFError):pass
+            config=setup_full_ui.configuration('MNT1','/opt/horus-ui/full-app','/var/lib/horus-ui/panels')
+            dynamic=base/'main.sock';asset=base/'main-assets.sock'
+            config['pool']=config['pool'].replace('/run/horus-ui/MNT1.sock',str(dynamic));config['nginx_location']=config['nginx_location'].replace('/run/horus-ui/MNT1.sock',str(dynamic))
+            rendered=tenant_ui.render('MNT1','/opt/horus-ui/full-app',config['pool'],config['nginx_location'],'/usr/sbin/php-fpm','/etc/php.ini',control_root='/opt/horus-ui/operator-kernel')
+            for endpoint,role in [(dynamic,'dynamic'),(asset,'assets')]:
+                listener=socket.socket(socket.AF_UNIX);listener.bind(str(endpoint));listener.listen(4);servers.append(listener);thread=threading.Thread(target=serve,args=(listener,role),daemon=True);thread.start();workers.append(thread)
+            with socket.socket() as probe:probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
+            shutil.copyfile('/etc/nginx/fastcgi_params',base/'fastcgi_params')
+            (base/'nginx.conf').write_text(('user root;\n' if os.geteuid()==0 else '')+'pid '+str(base/'nginx.pid')+';\nerror_log '+str(base/'error.log')+';\nevents {}\nhttp { access_log off; server { listen 127.0.0.1:'+str(port)+';\n'+rendered['fragment']+'\n} }\n')
+            proc=None
+            def get(uri):
+                c=http.client.HTTPConnection('127.0.0.1',port,timeout=3)
+                try:c.request('GET',uri);r=c.getresponse();self.assertEqual(r.status,200);return json.loads(r.read())
+                finally:c.close()
+            try:
+                checked=subprocess.run(['nginx','-t','-p',str(base)+'/' ,'-c',str(base/'nginx.conf')],capture_output=True,text=True);self.assertEqual(checked.returncode,0,checked.stderr)
+                proc=subprocess.Popen(['nginx','-p',str(base)+'/' ,'-c',str(base/'nginx.conf'),'-g','daemon off;'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                for _ in range(50):
+                    try:
+                        with socket.create_connection(('127.0.0.1',port),timeout=.1):break
+                    except OSError:time.sleep(.02)
+                pending=[];thread=threading.Thread(target=lambda:pending.append(get('/MNT1/slow')),daemon=True);thread.start();self.assertTrue(entered.wait(2))
+                started=time.monotonic();self.assertEqual(get('/MNT1/assets/xcvm/console-native.css')['pool'],'assets');self.assertLess(time.monotonic()-started,2)
+                self.assertTrue(thread.is_alive(),'Slow dynamic request must still be pending')
+                release.set();thread.join(3);self.assertEqual(pending[0]['pool'],'dynamic')
+                for uri,role,script in [('/MNT1/control/assets/panel-mark.svg','assets','/opt/horus-ui/operator-kernel/hosted-ui/full/router.php'),('/MNT1/api?action=stats','dynamic','/opt/horus-ui/tenants/MNT1/app/hosted-ui/full/router.php'),('/MNT1/assets/../api','dynamic','/opt/horus-ui/tenants/MNT1/app/hosted-ui/full/router.php'),('/MNT1/control/assets/%2e%2e/api/session','dynamic','/opt/horus-ui/operator-kernel/hosted-ui/full/router.php')]:
+                    result=get(uri);self.assertEqual(result['pool'],role);self.assertEqual(result['script'],script)
+            finally:
+                release.set();stop.set()
+                if proc:
+                    proc.terminate()
+                    try:proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+                for listener in servers:listener.close()
+                for worker in workers:worker.join(1)
 
 
 class FakeBackend:

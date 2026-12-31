@@ -8,9 +8,9 @@
       "fields": [{"name":"Username / Password","description":"بيانات حساب الإدارة في المين؛ لا تستخدم حساب مشاهدة أو كلمة مرور root بدلها."},{"name":"اللغة","description":"لغة العرض المتاحة للحساب لا تغيّر بيانات المحتوى أو لغة TMDB وحدها."}],
       "actions": ["تسجيل الدخول ينشئ جلسة إدارة، ولا ينشئ مشترك IPTV ولا يعيد تشغيل بث."],
       "verification": ["تظهر هوية الحساب والقائمة والصفحة المطلوبة بدل نموذج الدخول."],
-      "troubleshooting": ["إذا عاد نموذج الدخول، تحقق من الحساب والاشتراك والربط والوقت وملفات الارتباط قبل تغيير أي حماية.", "لا تشارك رابطًا يحتوي بيانات مشاهدة أو توكن جلسة عند طلب الدعم؛ يكفي اسم الصفحة ورسالة الخطأ."],
+      "troubleshooting": ["إذا عاد نموذج الدخول، تحقق من الحساب والاشتراك والربط والوقت وملفات الارتباط قبل تغيير أي حماية.", "لا تشارك رابطًا يحتوي بيانات مشاهدة أو توكن جلسة عند طلب الدعم؛ يكفي اسم الصفحة ورسالة الخطأ.", "إذا ظهرت الصفحة دون تنسيق، راجع تحميل CSS والخطوط من رابط اللوحة وصلاحية اشتراكها؛ لا تعالج مشكلة العرض بإعادة استيراد المكتبة أو تغيير بيانات المين."],
       "related": ["admin:dashboard","admin:edit_profile","client:login"],
-      "sources": [{"file":"panel/src/Public/Controllers/Admin/LoginController.php","line":22},{"file":"panel/src/Public/Views/admin/login.php","line":1},{"file":"hosted-ui/full/router.php","line":17}]
+      "sources": [{"file":"panel/src/Public/Controllers/Admin/LoginController.php","line":22},{"file":"panel/src/Public/Views/admin/login.php","line":1},{"file":"hosted-ui/full/router.php","line":17},{"file":"deployment/tenant_ui.py","line":1}]
     },
     {
       "id":"admin:index","scope":"admin","route":"index","title_ar":"عنوان البداية البديل للوحة","category":"الدخول والمسارات المساعدة","kind":"alias",

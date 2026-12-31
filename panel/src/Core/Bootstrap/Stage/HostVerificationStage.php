@@ -4,6 +4,7 @@ namespace XcVm\Core\Bootstrap\Stage;
 
 use XcVm\Core\Bootstrap\BootState;
 use XcVm\Core\Bootstrap\BootStageInterface;
+use XcVm\Core\Cache\FileCache;
 
 /**
  * Ensure the request arrives on an allowed domain (when verify_host is set in
@@ -24,6 +25,22 @@ class HostVerificationStage implements BootStageInterface {
 		if (!defined('HOST')) {
 			$host = trim(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0]);
 			define('HOST', $host);
+		}
+
+		if (defined('HORUS_FULL_UI')) {
+			// Read and decode each MAIN cache in one existing service call. Opening
+			// its remote PHP stream otherwise adds several WAN round trips.
+			$rSettings = FileCache::getCache('settings');
+			if (is_array($rSettings) && !empty($rSettings['verify_host'])) {
+				$rDomains = FileCache::getCache('allowed_domains');
+				if (is_array($rDomains) && count($rDomains) > 0
+					&& !in_array(HOST, $rDomains) && HOST !== 'xc_vm'
+					&& !filter_var(HOST, FILTER_VALIDATE_IP)
+				) {
+					\generateError('INVALID_HOST');
+				}
+			}
+			return;
 		}
 
 		// Domain check via settings cache

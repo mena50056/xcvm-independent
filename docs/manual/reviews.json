@@ -191,6 +191,12 @@
       "review_note": "Reviewed hosted EPG lookup batching with exact native and symlink policy preserved, read-only statistics session release after authorization, and serialized visible dashboard/table polling. Updated Arabic refresh timing, manual priority and retained last-success values; no permission or action changes.",
       "basis_revision": "c6ba4ca63147aef1d0cd7b386e077c19f4ac3816",
       "review_id": "f24eca8e950db6773395651edc7f09db7d4d5c52d74285596825dc68f3fde6b0"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed hosted host-cache reads with identical host decisions and native behavior, and isolated tenant asset workers with original subscription and path checks. Reviewed real nginx concurrent routing and bootstrap rollback; updated Arabic login troubleshooting, without new fields or permissions.",
+      "basis_revision": "0a7f07a6882dcb059ee654d04e9fe579251696a0",
+      "review_id": "fe0ebf52c6add07ab1e137e2d711e1dfa9bbefa3552bf82d745ce8bc6999ca34"
     }
   ]
 }

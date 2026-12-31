@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-31",
-  "review_note": "Reviewed hosted EPG lookup batching with exact native and symlink policy preserved, read-only statistics session release after authorization, and serialized visible dashboard/table polling. Updated Arabic refresh timing, manual priority and retained last-success values; no permission or action changes.",
-  "basis_revision": "c6ba4ca63147aef1d0cd7b386e077c19f4ac3816",
+  "review_note": "Reviewed hosted host-cache reads with identical host decisions and native behavior, and isolated tenant asset workers with original subscription and path checks. Reviewed real nginx concurrent routing and bootstrap rollback; updated Arabic login troubleshooting, without new fields or permissions.",
+  "basis_revision": "0a7f07a6882dcb059ee654d04e9fe579251696a0",
   "sources": {
     "deployment/apply-lb-button.py": "fb456b434de216918898ca77d1f8abd3588b8a5a1c42545ac7f598f3f1e2ac42",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -84,7 +84,7 @@
     "deployment/signed_release.py": "bec6f3b89ab10f53022d7a7ece3d71f4d833bbea76e0e917ad2458f13887c727",
     "deployment/source_protection.py": "f425be8e99dd78fb09f2eec4091b85cd088b8a92008bd61d7b88cf66f1e0bf61",
     "deployment/source_protection_audit.php": "fc8b5b3fddfe53a484c1ca87c547fd871822fc437cb33334ae744a50dfac9e72",
-    "deployment/tenant_ui.py": "85757a8bbdb0d3754a17e89952ff523ebbb4a479a197134b062a5892fbb175bd",
+    "deployment/tenant_ui.py": "29ff00feff222080186c788ee5b28f56657c4b4ad0edb1749fe6df3005576f49",
     "deployment/trusted-node.py": "334bd1eee518007fd8fbfa2f2b0e64ef0d0d41c97fcd8f505e327937f15b3a40",
     "deployment/ui_ip_tls.py": "f6e8536022992872c4ffa2ee6514e5902d31a11b146f51360a0d64beef981ed1",
     "deployment/ui_mode.py": "557e8bbf48b878706a2e938ce25507ad570b6073fad8ea3aa607bdb1ff60fa65",
@@ -512,7 +512,7 @@
     "panel/src/Core/Bootstrap/Stage/DatabaseStage.php": "6b5b245ff2791b2f5da6be36a03ccf3c734f0b4d0e6bb4a3922178a352ec3348",
     "panel/src/Core/Bootstrap/Stage/FloodProtectionStage.php": "6ffd443e7b10c6bcd3a4f9fa0cb977f1beabcd7a4cdba3a2fe24b54e708f5107",
     "panel/src/Core/Bootstrap/Stage/HealthCheckStage.php": "c3c0c81ff3446a6e69cf8aca05734dadcc2b254c6a82017f2b4f17500c90296e",
-    "panel/src/Core/Bootstrap/Stage/HostVerificationStage.php": "c8cd5e69b31e0586bedd6ffe5ca8ea6a377f7926e05d06b35a9116ac49c03691",
+    "panel/src/Core/Bootstrap/Stage/HostVerificationStage.php": "af56742be4f473f518c598b5e3f053cb2d86878fa1ab35ac10fde5ff50772a92",
     "panel/src/Core/Bootstrap/Stage/LegacyCoreStage.php": "333ee390a412c09da647f2216d11ecba79882b623975d9bbb6d399bda48b27be",
     "panel/src/Core/Bootstrap/Stage/ProcessTitleStage.php": "409fc3841a4bad06052ab04484222c31a90317fcbf2b94c55e4a8ca89d59c243",
     "panel/src/Core/Bootstrap/Stage/RedisStage.php": "cc8a3f026210d8d550e07d6be7f43e28867b63a86763e3d613fcb200a98a6060",
@@ -2971,7 +2971,7 @@
     "admin:archive": "ff029f58af5703c5062b80ff91a391c16a0c45a079d7be3a7f97cbc771d6e1df",
     "admin:fingerprint": "4d79bf711e0492691aa8e22e08742c608f6742501cbb7204f3246bcf6068c2e4",
     "admin:review": "33adf9629784cbeba687b960e390ea7467a13ebfbb3ceb62eb3b898f865d585e",
-    "admin:login": "c3a7eeedc22469c6a6b6ec93bf30ff98d030b5f0b79e9b91fa86b7aa10638216",
+    "admin:login": "8db21e504dfded73e8151e09a2fbf597ba1f11b74cbb954ab2a1b95b99622cb9",
     "admin:index": "1a0fb70d516c145fdaa1ec2c454189f79b7c2f006908723e56c32d6fd375da32",
     "admin:logout": "08341430ccec1550adea2cf88c5072ff94f51ce6decce433f019d084bde3a0c7",
     "admin:session": "07712ab3ef30144730a2e27c9f7efd4c050804935217f0c0dda7af69d05c2de1",
@@ -3160,5 +3160,5 @@
   },
   "settings_reference_sha256": "a01688caab431e3de69f1f7495564088a9eff7224d65501bcfce52fbf378c0c4",
   "journeys_sha256": "38d5422fd8761f06d61014c17cd87332e3e6e7fcb28d26bf89de013327938f8c",
-  "review_id": "f24eca8e950db6773395651edc7f09db7d4d5c52d74285596825dc68f3fde6b0"
+  "review_id": "fe0ebf52c6add07ab1e137e2d711e1dfa9bbefa3552bf82d745ce8bc6999ca34"
 }
