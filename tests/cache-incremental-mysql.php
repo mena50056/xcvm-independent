@@ -66,6 +66,7 @@ $admin->exec("INSERT INTO streams_series(id,title,category_id,last_modified,year
 $admin->exec("INSERT INTO streams(id,type,stream_display_name,stream_source,category_id,added,`order`,series_no,updated,direct_source,direct_proxy) SELECT seq,5,CONCAT('Episode ',seq),'[\"http://fixture.invalid/media\"]','[1]',1000,seq,1+MOD(seq-1,{$seriesCount}),NULL,0,0 FROM seq_1_to_{$count}");
 $admin->exec("INSERT INTO streams_episodes(id,series_id,season_num,episode_num,stream_id) SELECT seq,1+MOD(seq-1,{$seriesCount}),1+MOD(FLOOR((seq-1)/{$seriesCount}),3),1+FLOOR((seq-1)/{$seriesCount}),seq FROM seq_1_to_{$count}");
 $admin->exec("INSERT INTO streams(id,type,stream_display_name,stream_source,category_id,added,`order`,updated,direct_source,direct_proxy) VALUES(200001,1,'Live fixture','[\"http://fixture.invalid/live\"]','[2]',1000,1,NULL,0,0),(200002,2,'Movie fixture','[\"http://fixture.invalid/movie\"]','[3]',1000,2,NULL,1,1)");
+$admin->exec("INSERT INTO streams(id,type,stream_display_name,stream_source,category_id,added,`order`,updated) VALUES(200005,0,'Unsupported zero type','[]','[2]',1000,5,NULL),(200006,NULL,'Unsupported null type','[]','[2]',1000,6,NULL)");
 $admin->exec('INSERT INTO streams_servers(stream_id,server_id,on_demand) VALUES(200001,1,1),(200002,1,0)');
 $admin->exec("INSERT INTO `lines`(id,username,password,exp_date,bouquet,max_connections,allowed_outputs,allowed_ips,allowed_ua,access_token,updated,admin_notes,custom_data) VALUES(1,'SyntheticUser','fixture-private',2100000000,'[1]',2,'[1,2]','[]','[]','synthetic-token',NULL,'preserve note','{\"test\":true}')");
 $admin->exec("INSERT INTO bouquets(id,bouquet_name,bouquet_channels,bouquet_movies,bouquet_radios,bouquet_series,bouquet_order) VALUES(1,'Synthetic bouquet','[200001,999998]','[200002]','[]','[1,2]',1),(2,'Second bouquet','[]','[]','[]','[2]',2)");
@@ -174,6 +175,10 @@ need($afterFiles===$beforeFiles,'UNCHANGED_SECOND_RUN_REWROTE_CACHE');
 need($calls['lines']===$callsBefore['lines']&&$calls['streams']===$callsBefore['streams'],'UNCHANGED_RUN_INVOKED_ENTITY_WRITERS');
 need(databaseDigest($admin)===$baseline,'NOOP_MUTATED_DATABASE');
 $checks[]='unchanged_second_run_zero_entry_rewrites';
+need(!is_file(STREAMS_TMP_PATH.'stream_200005')&&!is_file(STREAMS_TMP_PATH.'stream_200006')
+    &&(int)$admin->query('SELECT COUNT(*) FROM streams WHERE id IN(200005,200006)')->fetchColumn()===2,
+    'UNSUPPORTED_STREAM_TYPES_WERE_PUBLISHED_OR_SOURCE_ROWS_REMOVED');
+$checks[]='unsupported_zero_and_null_types_remain_unpublished_without_repeated_changes';
 if(getenv('HORUS_INCREMENTAL_BENCHMARK_ONLY')==='1'){
     echo json_encode(['accepted'=>true,'benchmark_only'=>true,'fixture_rows'=>$count,'checks'=>$checks,
         'initial_passes'=>count($initial),'unchanged_passes'=>count($noop),'initial_seconds'=>round($initialSeconds,4),
@@ -181,6 +186,19 @@ if(getenv('HORUS_INCREMENTAL_BENCHMARK_ONLY')==='1'){
         'read_only_reader_verified'=>true,'production_contacted'=>false,'php_peak_bytes'=>memory_get_peak_usage(true)],JSON_THROW_ON_ERROR)."\n";
     exit(0);
 }
+
+$admin->exec("SET SESSION sql_mode=CONCAT(@@sql_mode,',NO_AUTO_VALUE_ON_ZERO')");
+$admin->exec("INSERT INTO streams_types(type_id,type_name,type_key,type_output,live) VALUES(0,'Now supported zero','movie','movie',0)");
+$expectedDatabase=databaseDigest($admin);drain($reader,$paths,$callbacks,$settings);
+need(is_array(cached(STREAMS_TMP_PATH.'stream_200005'))&&!file_exists(STREAMS_TMP_PATH.'stream_200006'),
+    'NEW_SUPPORTED_TYPE_DID_NOT_PUBLISH_ONLY_MATCHING_STREAM');
+need(databaseDigest($admin)===$expectedDatabase,'TYPE_ADDITION_CACHE_MUTATED_SOURCE');
+$admin->exec('DELETE FROM streams_types WHERE type_id=0');$expectedDatabase=databaseDigest($admin);drain($reader,$paths,$callbacks,$settings);
+need(!file_exists(STREAMS_TMP_PATH.'stream_200005')&&!file_exists(STREAMS_TMP_PATH.'stream_200006')
+    &&(int)$admin->query('SELECT COUNT(*) FROM streams WHERE id IN(200005,200006)')->fetchColumn()===2,
+    'REMOVED_TYPE_LEFT_CACHE_OR_REMOVED_SOURCE_ROWS');
+need(databaseDigest($admin)===$expectedDatabase,'TYPE_REMOVAL_CACHE_MUTATED_SOURCE');
+$checks[]='stream_type_definition_addition_and_removal_updates_only_eligible_cache';
 
 $stable=entryFiles($paths);
 $admin->exec("UPDATE streams SET stream_display_name='Changed live title',updated=NULL WHERE id=200001");

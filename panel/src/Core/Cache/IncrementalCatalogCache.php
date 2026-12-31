@@ -22,6 +22,7 @@ final class IncrementalCatalogCache {
     private float $deadline;
     private array $stats = ['checked'=>0,'changed'=>0,'written'=>0,'deleted'=>0];
     private array $schemas = [];
+    private ?array $streamTypes = null;
     private bool $healthySlice = false;
     private bool $completeSlice = false;
     private array $tables = [
@@ -310,6 +311,15 @@ final class IncrementalCatalogCache {
     private function hashFile(string $path): ?string {$h=@hash_file('sha256',$path);return is_string($h)?$h:null;}
     private function outputValid(string $table,int $id,?array $record): bool {
         if(!in_array($table,['lines','streams','streams_series'],true))return true;
+        // Native streamRows deliberately INNER JOINs streams_types. A legacy
+        // catalogue row with an unknown/NULL type has no cache output. Preserve
+        // that row, and accept absence only after a prior successful writer
+        // explicitly recorded it. A newly installed type invalidates the stream
+        // index earlier in this cycle and therefore still builds its new output.
+        if($table==='streams'&&is_array($record)&&array_key_exists('out',$record)&&$record['out']===null&&$this->outputHash($table,$id)===null){
+            if($this->streamTypes===null){$q=$this->pdo->query('SELECT type_id FROM streams_types');$this->streamTypes=array_map('strval',$q->fetchAll(PDO::FETCH_COLUMN));$q->closeCursor();}
+            if(!in_array((string)($record['type']??''),$this->streamTypes,true))return true;
+        }
         if($record===null||!isset($record['out'])||$record['out']!==$this->outputHash($table,$id))return false;
         if($table==='streams_series')return array_key_exists('episodes_out',$record)&&$record['episodes_out']===$this->hashFile($this->paths['series'].'episodes_'.$id);
         if($table==='lines'){

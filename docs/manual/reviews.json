@@ -167,6 +167,12 @@
       "review_note": "Reviewed durable separate cache schedules, guarded incremental runners, exact resumable fingerprints, targeted cache repair and credential retirement, explicit full recovery, worker and CPU budgets, and the corresponding Arabic cache/settings guidance.",
       "basis_revision": "6748bb9e78abd66a0228618e9d0ea7ef00fb321e",
       "review_id": "49f6d1eee075f82234cdc3fa0c643b277cce0362c5c950754b00dd3ab93ae540"
+    },
+    {
+      "reviewed_on": "2026-12-31",
+      "review_note": "Reviewed cache installer dependency closure and integrity manifest, rollback-safe fixed runners without implicit enrollment, and preserved legacy unsupported-type rows. Existing incremental scheduling and recovery instructions remain accurate; these fixes do not add operator steps or change customer data.",
+      "basis_revision": "b869e9c4d63eadaf9ec3531e80bbb7b1f970ced4",
+      "review_id": "7781a77687e9283564398ff66a74fc9828af0a9a167abb23309e38890570cec4"
     }
   ]
 }

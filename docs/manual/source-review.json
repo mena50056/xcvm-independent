@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "reviewed_on": "2026-12-31",
-  "review_note": "Reviewed durable separate cache schedules, guarded incremental runners, exact resumable fingerprints, targeted cache repair and credential retirement, explicit full recovery, worker and CPU budgets, and the corresponding Arabic cache/settings guidance.",
-  "basis_revision": "6748bb9e78abd66a0228618e9d0ea7ef00fb321e",
+  "review_note": "Reviewed cache installer dependency closure and integrity manifest, rollback-safe fixed runners without implicit enrollment, and preserved legacy unsupported-type rows. Existing incremental scheduling and recovery instructions remain accurate; these fixes do not add operator steps or change customer data.",
+  "basis_revision": "b869e9c4d63eadaf9ec3531e80bbb7b1f970ced4",
   "sources": {
-    "deployment/apply-lb-button.py": "1322871e295ef4e15e7689eb520adb99d376b5e4dd3a4efd537847fca186ee8f",
+    "deployment/apply-lb-button.py": "fb456b434de216918898ca77d1f8abd3588b8a5a1c42545ac7f598f3f1e2ac42",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
     "deployment/bootstrap-main-ip.sh": "bb372182140d1028833e32c894cf5fe1016f372bdbe291428b102ac3b588cb0b",
     "deployment/bootstrap-updates.py": "bb411f1464cf90bcda92affa58949cc7498984df014473a7c682b8dae6fec11b",
@@ -34,7 +34,7 @@
     "deployment/horus-ui-manifest.json": "ac71a284e08051038dd97d7a7687bbbe54732b3d6a429c8b483e8f873cde5033",
     "deployment/install.py": "fa39116f6b616d62f6dd2a67a6ca4ab816f226d94c0c39b5e979088a949a5255",
     "deployment/install_proxy.py": "fed8412111b720fa606618e497ece75ad442199fef3b8c035d44311340ce2355",
-    "deployment/lb-button-manifest.json": "d89335d9a3ec9c4c4f928735dd12297f30fe508cde196b07bd749d50960b463c",
+    "deployment/lb-button-manifest.json": "1d89cd88a418cb909235153b9b6be3bec36b38b02d1d0fb0b95c67f073ac6d83",
     "deployment/lifecycle_remote.py": "ac50b3f82074a10ad703cc6551ea50b62e6361a1ee47c4d46f7e7a3e0591be77",
     "deployment/main_ip_tls.py": "f81f881d636e75f99368e13720430a993858509d7777376923d09ff156ac5288",
     "deployment/maintenance.php": "08458c5b432505796d352e5454ca10305cb89dae04558ff0685a025ee8efa80f",
@@ -524,7 +524,7 @@
     "panel/src/Core/Bootstrap/StageProfiles.php": "0a1889e0ef1e22f7016cb7bbafeab27b663b82edee8de10f1c4e6f35dfe9e2ea",
     "panel/src/Core/Cache/CacheInterface.php": "ba8442a72a01b36a400c0acd6641a9c9f2c5e83985a623b81cf3e0a5ada7f438",
     "panel/src/Core/Cache/FileCache.php": "4fff725183a58a7fd72dc627a968c290cf90f5d2ea05108ff8bd4b2c13a63785",
-    "panel/src/Core/Cache/IncrementalCatalogCache.php": "1c774e6d3b37565aea08fa79974d13540c1314c9fba94edecbf8a340eae56626",
+    "panel/src/Core/Cache/IncrementalCatalogCache.php": "29f1ea176014bdd67eb24c1de74a15f8e2edb547cb0a3751dd8c0df3b131dc20",
     "panel/src/Core/Cache/PhpCacheStatus.php": "713879c0497acc0b9b4fbd1d49521ac8431531edb964b69e899ce45b18d0ee41",
     "panel/src/Core/Cache/RedisCache.php": "7328d5ca2f110d336a1a2e0fbbad7bba4050685349be014a1c8cc910f85212fa",
     "panel/src/Core/Cluster/AgentClient.php": "68e5347359b81479b3fea3967cdf42265c0577c2db2c45fa58a5f8156266b705",
@@ -3160,5 +3160,5 @@
   },
   "settings_reference_sha256": "a01688caab431e3de69f1f7495564088a9eff7224d65501bcfce52fbf378c0c4",
   "journeys_sha256": "38d5422fd8761f06d61014c17cd87332e3e6e7fcb28d26bf89de013327938f8c",
-  "review_id": "49f6d1eee075f82234cdc3fa0c643b277cce0362c5c950754b00dd3ab93ae540"
+  "review_id": "7781a77687e9283564398ff66a74fc9828af0a9a167abb23309e38890570cec4"
 }

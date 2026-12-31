@@ -11,11 +11,15 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class InstallerManifest(unittest.TestCase):
-    def test_patch_manifest_matches_its_allowlist_and_every_source_file(self):
+    @staticmethod
+    def patch_files():
         tree = ast.parse((ROOT / 'deployment/apply-lb-button.py').read_text())
-        files = next(ast.literal_eval(node.value) for node in tree.body
-                     if isinstance(node, ast.Assign)
-                     and any(isinstance(target, ast.Name) and target.id == 'FILES' for target in node.targets))
+        return next(ast.literal_eval(node.value) for node in tree.body
+                    if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == 'FILES' for target in node.targets))
+
+    def test_patch_manifest_matches_its_allowlist_and_every_source_file(self):
+        files = self.patch_files()
         manifest = json.loads((ROOT / 'deployment/lb-button-manifest.json').read_text())
         self.assertEqual(set(manifest), set(files))
         helper = 'panel/src/Streaming/Codec/SourceProtection.php'
@@ -26,6 +30,43 @@ class InstallerManifest(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertEqual(hashlib.sha256((ROOT / name).read_bytes()).hexdigest(), expected,
                                  'Regenerate lb-button-manifest.json after changing installer files')
+
+    def test_cache_generator_and_rollback_safe_runners_ship_their_complete_dependency_set(self):
+        files = self.patch_files()
+        edges = {
+            'deployment/configure.py': ['deployment/setup_cache_schedule.py'],
+            'deployment/setup.sh': ['deployment/configure.py', 'deployment/setup_cache_schedule.py',
+                                    'deployment/maintenance.php', 'deployment/cache_incremental.php'],
+            'deployment/maintenance.php': ['panel/src/Cli/CronJobs/CacheCronJob.php'],
+            'deployment/cache_incremental.php': ['panel/src/Cli/CronJobs/CacheEngineCronJob.php',
+                                                  'panel/src/Core/Cache/IncrementalCatalogCache.php'],
+            'panel/src/Core/Cache/IncrementalCatalogCache.php': [
+                'panel/src/Domain/External/CatalogMirrorOrder.php'],
+            'panel/src/Cli/CronJobs/CacheCronJob.php': ['panel/src/Domain/External/CatalogMirrorOrder.php'],
+            'panel/src/Cli/CronJobs/CacheEngineCronJob.php': [
+                'panel/src/Cli/CronJobs/CacheCronJob.php', 'panel/src/Core/Cache/IncrementalCatalogCache.php',
+                'panel/src/Domain/External/CatalogMirrorOrder.php'],
+        }
+        for consumer, dependencies in edges.items():
+            for helper in dependencies:
+                with self.subTest(consumer=consumer, dependency=helper):
+                    self.assertIn(helper, files, 'A staged installer must include its cache dependency')
+                    self.assertLess(files.index(helper), files.index(consumer),
+                                    'Activate cache dependencies before their entry points')
+
+    def test_lb_button_patch_does_not_implicitly_enroll_cache_timers(self):
+        tree = ast.parse((ROOT / 'deployment/apply-lb-button.py').read_text())
+        systemctl = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'run' and node.args:
+                command = node.args[0]
+                if isinstance(command, ast.List) and command.elts and isinstance(command.elts[0], ast.Constant) and command.elts[0].value == 'systemctl':
+                    systemctl.append([item.value for item in command.elts if isinstance(item, ast.Constant)])
+        self.assertTrue(systemctl)
+        for command in systemctl:
+            self.assertNotIn('xcvm-independent-maintenance.timer', command)
+            self.assertNotIn('xcvm-independent-cache-engine.timer', command)
+            self.assertNotIn('xcvm-independent-cache-engine.service', command)
 
     def test_bootstrap_and_native_asset_share_the_fresh_release_configuration(self):
         repository = json.loads((ROOT / 'deployment/repository.json').read_text())

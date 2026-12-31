@@ -15,6 +15,14 @@ import urllib.request
 
 ROOT=(pathlib.Path('/opt/horus_xc') if pathlib.Path('/opt/horus_xc').is_dir() else pathlib.Path('/opt/xcvm-independent-lab'))
 FILES=[
+    # The service generator can be reused by a later fresh install. Ship its
+    # complete cache dependency set first, but do not enroll new cache jobs on
+    # this existing MAIN as part of an unrelated LB-button patch.
+    'deployment/setup_cache_schedule.py',
+    'panel/src/Domain/External/CatalogMirrorOrder.php',
+    'panel/src/Core/Cache/IncrementalCatalogCache.php',
+    'panel/src/Cli/CronJobs/CacheCronJob.php','panel/src/Cli/CronJobs/CacheEngineCronJob.php',
+    'deployment/maintenance.php','deployment/cache_incremental.php',
     'deployment/trusted-node.py','deployment/configure.py','deployment/setup_catalog_mirror.py','deployment/fetch_release.py','deployment/install.py','deployment/migration_runtime.py','deployment/platforms.py','deployment/runtime_compat.py',
     'panel/src/Cli/Commands/IndependentLbInstall.php','panel/src/Domain/Server/ServerService.php',
     'deployment/setup.sh','deployment/repository.json','deployment/bootstrap-main-ip.sh',
