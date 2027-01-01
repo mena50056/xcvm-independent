@@ -12,7 +12,7 @@ use XcVm\Core\Database\DatabaseHandler;
 use XcVm\Domain\Line\ActiveCodeService;
 
 /**
- * ActiveCodeApiController — Unified REST API for Smart Activation Codes
+ * ActiveCodeApiController â€” Unified REST API for Smart Activation Codes
  *
  * Provides:
  * 1. Admin API & Reseller API Management (when api_key is provided)
@@ -131,9 +131,9 @@ class ActiveCodeApiController extends BaseApiController {
 		$showColumns = !empty($allData['show_columns']) ? explode(',', (string) $allData['show_columns']) : null;
 		$hideColumns = !empty($allData['hide_columns']) ? explode(',', (string) $allData['hide_columns']) : null;
 
-		// ═════════════════════════════════════════════════════════════════════════
+		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
 		// MODE A: Management API (Admin API or Reseller API via api_key)
-		// ═════════════════════════════════════════════════════════════════════════
+		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
 		if (!empty($apiKey)) {
 			$this->deny = false;
 
@@ -163,9 +163,9 @@ class ActiveCodeApiController extends BaseApiController {
 			exit();
 		}
 
-		// ═════════════════════════════════════════════════════════════════════════
+		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
 		// MODE B: Client Device & Subscriber Operations (via activation code)
-		// ═════════════════════════════════════════════════════════════════════════
+		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
 		$code = trim(
 			$allData['code']
 			?? $allData['activation_code']
@@ -195,6 +195,18 @@ class ActiveCodeApiController extends BaseApiController {
 				'message' => 'Missing activation code or API key. Please provide "code" or "api_key".'
 			], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 			exit();
+		}
+
+		// Public JSON clients redeem managed native groups only. Historical
+		// ungrouped aliases remain on their original admission path.
+		if ($clientOnly) {
+			$native = $db->fetchOne('SELECT a.id FROM activation_codes a JOIN activation_code_groups g ON g.id=a.group_id JOIN `lines` l ON l.id=a.subscriber_id WHERE BINARY a.activation_code=BINARY ? AND a.created_by=g.owner_id AND l.member_id=g.owner_id AND l.is_activecode=1 AND l.is_mag=0 AND l.is_e2=0 LIMIT 1', strtoupper($code));
+			if (!$native) {
+				$this->deny = true;
+				http_response_code(200);
+				echo json_encode(['status'=>'ERROR','error_code'=>'INVALID_CODE','user_info'=>['auth'=>0],'message'=>'Invalid or unknown native group code.']);
+				return;
+			}
 		}
 
 		// Sub-action: Non-destructive status check

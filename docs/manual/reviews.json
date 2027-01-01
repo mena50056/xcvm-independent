@@ -257,6 +257,12 @@
       "review_note": "Reviewed native code JSON client entry separate from imported Trend V1; POST-only check/auth, maintenance, no management credentials, bounded strict input, ambiguous JSON rejection, no-store, and admitted successful checks. Documented local whitelisted activation simulator, explicit real activation consent, device binding and private config; fixture tests preserve existing code records.",
       "basis_revision": "5394cfb3b499f60bda9d19c968058977909b592d",
       "review_id": "5bc71a7e072538483502f4f162ee85bf5e4340f0fba33bf78e7d4b034bbda2d6"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed public native JSON admission restricted to managed native groups with matching group/code/line ownership before check or activation. Historical ungrouped/imported aliases retain their original source admission and cannot redeem through the new client path. Documented the boundary and added actual isolated HTTP no-mutation regression coverage.",
+      "basis_revision": "1fe4ee3106777863a99418461993d8293644b651",
+      "review_id": "ec94c4abe38bfa8e0b6fa95aa450b1a649bf4062907646a692dd5cc62bcfabb5"
     }
   ]
 }

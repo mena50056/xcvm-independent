@@ -175,6 +175,20 @@ status,body,_=rest(paths[0],dict(action='auth',code=restCode,mac='02:71:72:73:74
 check(status==200 and denied.get('status')=='ERROR' and denied.get('error_code')=='DEVICE_MISMATCH' and restSnapshot()==bound,'Native REST refuses a different device without changing the first binding')
 remaining=sql('SELECT COUNT(*)'+restJoin+' AND a.id<>'+str(restIds[0])+" AND a.status=1 AND a.activated_at IS NULL AND a.mac IS NULL AND a.device_id IS NULL AND l.exp_date IS NULL AND l.enabled=0").strip()
 check(remaining==b'2' and restOthers()==beforeRest,'Two other REST trial codes remain stock and all previous codes and companions stay identical')
+# Newly public JSON routes must never redeem historical ungrouped aliases.
+oldMax=int(sql('SELECT COALESCE(MAX(id),0) FROM activation_codes').strip())
+def priorRows():return hashlib.sha256(sql('SELECT a.*,l.* FROM activation_codes a LEFT JOIN `lines` l ON l.id=a.subscriber_id WHERE a.id<='+str(oldMax)+' ORDER BY a.id')).digest()
+oldRows=priorRows()
+status,body,_=request(admin,au+'api',dict(action='generate_active_codes',csrf=ac['csrf'],created_by=1,package_id=fixture['package_id'],num_codes=1,batch_name='REST-UNGROUPED-REVIEW',is_trial=1),{'X-Requested-With':'XMLHttpRequest'});alias=json.loads(body)
+check(status==200 and alias.get('result') is True and len(alias.get('codes',[]))==1,'Isolated legacy wizard creates a separate ungrouped stock fixture')
+aliasEntry=alias['codes'][0];aliasId=int(aliasEntry['id']);aliasCode=str(aliasEntry['code'])
+def aliasRows():return hashlib.sha256(sql('SELECT a.*,l.* FROM activation_codes a JOIN `lines` l ON l.id=a.subscriber_id WHERE a.id='+str(aliasId))).digest()
+aliasBefore=aliasRows()
+for action in ['check','auth']:
+ status,body,_=rest(paths[0],dict(action=action,code=aliasCode,mac='02:71:72:73:74:95',device_id='MUST-NOT-BIND'))
+ answer=json.loads(body)
+ check(status==200 and answer.get('status')=='ERROR' and answer.get('error_code')=='INVALID_CODE' and aliasRows()==aliasBefore and priorRows()==oldRows,'Public JSON '+action+' cannot inspect or activate an ungrouped historical alias or change existing subscribers')
+
 # Exercise the real controller exit and inherited shutdown path: successful
 # inspection is admitted, not a failed request charged to the flood guard.
 shutdownProbe=r'''
@@ -183,7 +197,7 @@ namespace XcVm\Domain\Line {final class ActiveCodeService {public static functio
 namespace {
 require $argv[1];
 $_SERVER=['REQUEST_METHOD'=>'POST','HORUS_ACTIVE_CODE_CLIENT_ONLY'=>'1'];$_GET=[];$_POST=['action'=>'check','code'=>'NATIVE-QA-READ'];
-$rSettings=[];$db=new class {public bool $closed=false;public function close_mysql():void{$this->closed=true;}};
+$rSettings=[];$db=new class {public bool $closed=false;public function close_mysql():void{$this->closed=true;}public function fetchOne(string $sql,mixed ...$args):array{return ['id'=>1];}};
 $controller=new \XcVm\Public\Controllers\Api\ActiveCodeApiController();
 register_shutdown_function(static function()use($controller):void{$controller->shutdown();fwrite(STDERR,json_encode(['flood_calls'=>\XcVm\Core\Auth\BruteforceGuard::$calls,'closed'=>$GLOBALS['db']->closed])."\n");});
 $controller->index();
