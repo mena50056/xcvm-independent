@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2027-01-01",
-  "review_note": "Reviewed public native JSON admission restricted to managed native groups with matching group/code/line ownership before check or activation. Historical ungrouped/imported aliases retain their original source admission and cannot redeem through the new client path. Documented the boundary and added actual isolated HTTP no-mutation regression coverage.",
-  "basis_revision": "1fe4ee3106777863a99418461993d8293644b651",
+  "review_note": "Restored original UTF-8 PHP comment text after native group admission review. This encoding-only correction has no executable or observable operating effect; the documented managed-group boundary and isolated HTTP no-mutation results remain unchanged.",
+  "basis_revision": "76539a63830de9dccd5d5e9dacb937dea6b4b0b0",
   "sources": {
     "deployment/apply-lb-button.py": "fb456b434de216918898ca77d1f8abd3588b8a5a1c42545ac7f598f3f1e2ac42",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -2203,7 +2203,7 @@
     "panel/src/Public/Controllers/Admin/UseragentController.php": "a50de90701c62bfe0d08388b02955e79168fb09572ddc94b1f71478271116e27",
     "panel/src/Public/Controllers/Admin/UseragentsController.php": "f44517847e5d7459cb7057971a201dfd3b7f78b100799cfe158645da6487c85d",
     "panel/src/Public/Controllers/Admin/UsersController.php": "43d9884f4e091bf0f63fa34d1d389cc17f47f5f9f3fc6f721e550cd441b8b81e",
-    "panel/src/Public/Controllers/Api/ActiveCodeApiController.php": "72342c10963537d17c3a44ffa23e86c4023c6d29083f103be75eaa3969555fbf",
+    "panel/src/Public/Controllers/Api/ActiveCodeApiController.php": "fc00da6d86692e32657b3290e34d815830b38a2163286cd969f295bdc8b12d41",
     "panel/src/Public/Controllers/Api/AdminAPIWrapper.php": "559dcb882f02c95c6ee78cd9a5812b0c6f44c867576c247303cbb8f9bf163c6d",
     "panel/src/Public/Controllers/Api/AdminApiController.php": "1f7fc97488889877eaabfc8e598dc8c1b2689c7197a35382e9959dd1c5c24410",
     "panel/src/Public/Controllers/Api/BaseApiController.php": "ae6287fe1e734749f7a95c4533b8793a0346833fc8e189dd4796c803dfe0fb0f",
@@ -3164,5 +3164,5 @@
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
   "journeys_sha256": "38d5422fd8761f06d61014c17cd87332e3e6e7fcb28d26bf89de013327938f8c",
-  "review_id": "ec94c4abe38bfa8e0b6fa95aa450b1a649bf4062907646a692dd5cc62bcfabb5"
+  "review_id": "41f110600b94ae7531b4f9a91bf366a0c1fb4b26cd36b44bfdfb292222d05bdc"
 }

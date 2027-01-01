@@ -263,6 +263,12 @@
       "review_note": "Reviewed public native JSON admission restricted to managed native groups with matching group/code/line ownership before check or activation. Historical ungrouped/imported aliases retain their original source admission and cannot redeem through the new client path. Documented the boundary and added actual isolated HTTP no-mutation regression coverage.",
       "basis_revision": "1fe4ee3106777863a99418461993d8293644b651",
       "review_id": "ec94c4abe38bfa8e0b6fa95aa450b1a649bf4062907646a692dd5cc62bcfabb5"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Restored original UTF-8 PHP comment text after native group admission review. This encoding-only correction has no executable or observable operating effect; the documented managed-group boundary and isolated HTTP no-mutation results remain unchanged.",
+      "basis_revision": "76539a63830de9dccd5d5e9dacb937dea6b4b0b0",
+      "review_id": "41f110600b94ae7531b4f9a91bf366a0c1fb4b26cd36b44bfdfb292222d05bdc"
     }
   ]
 }

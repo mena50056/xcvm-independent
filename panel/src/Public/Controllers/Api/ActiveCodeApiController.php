@@ -12,7 +12,7 @@ use XcVm\Core\Database\DatabaseHandler;
 use XcVm\Domain\Line\ActiveCodeService;
 
 /**
- * ActiveCodeApiController â€” Unified REST API for Smart Activation Codes
+ * ActiveCodeApiController — Unified REST API for Smart Activation Codes
  *
  * Provides:
  * 1. Admin API & Reseller API Management (when api_key is provided)
@@ -131,9 +131,9 @@ class ActiveCodeApiController extends BaseApiController {
 		$showColumns = !empty($allData['show_columns']) ? explode(',', (string) $allData['show_columns']) : null;
 		$hideColumns = !empty($allData['hide_columns']) ? explode(',', (string) $allData['hide_columns']) : null;
 
-		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
+		// ═════════════════════════════════════════════════════════════════════════
 		// MODE A: Management API (Admin API or Reseller API via api_key)
-		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
+		// ═════════════════════════════════════════════════════════════════════════
 		if (!empty($apiKey)) {
 			$this->deny = false;
 
@@ -163,9 +163,9 @@ class ActiveCodeApiController extends BaseApiController {
 			exit();
 		}
 
-		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
+		// ═════════════════════════════════════════════════════════════════════════
 		// MODE B: Client Device & Subscriber Operations (via activation code)
-		// â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
+		// ═════════════════════════════════════════════════════════════════════════
 		$code = trim(
 			$allData['code']
 			?? $allData['activation_code']
