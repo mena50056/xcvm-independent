@@ -287,6 +287,12 @@
       "review_note": "Reviewed exact activation runtime updater paths, immutable private-file boundaries and separate root provisioning of the four installer helpers. Clarified imported code pools rather than content bouquets. Playlist isolation correction only supplies real router dependencies and does not alter production routing.",
       "basis_revision": "dfaa7c55e933ce216f522a16d97164600329d7af",
       "review_id": "ccad8219bd8e4efc1456ab7cc1fedf8c1171082680bb8121e6a46d8ee717ab7c"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed the installer patch checksum refresh: only the configure.py entry changed to match the already documented trusted public listener metadata. No additional operating behavior or default changed; the manifest now validates that exact reviewed installer source. Installer, packaging, bootstrap and signed-update regressions passed together.",
+      "basis_revision": "a46e7132eb41a98965297f50b71bd40934cd5f0d",
+      "review_id": "d7a8eb92d95f3380380a77c2c37fb259c2647a8dac67e91dfd2911c62fbcd123"
     }
   ]
 }

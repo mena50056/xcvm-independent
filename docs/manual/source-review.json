@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2027-01-01",
-  "review_note": "Reviewed exact activation runtime updater paths, immutable private-file boundaries and separate root provisioning of the four installer helpers. Clarified imported code pools rather than content bouquets. Playlist isolation correction only supplies real router dependencies and does not alter production routing.",
-  "basis_revision": "dfaa7c55e933ce216f522a16d97164600329d7af",
+  "review_note": "Reviewed the installer patch checksum refresh: only the configure.py entry changed to match the already documented trusted public listener metadata. No additional operating behavior or default changed; the manifest now validates that exact reviewed installer source. Installer, packaging, bootstrap and signed-update regressions passed together.",
+  "basis_revision": "a46e7132eb41a98965297f50b71bd40934cd5f0d",
   "sources": {
     "deployment/activation_agent.py": "29264de028aad0064b35b240b1a547618a09a06bfdd0ef45765e8589d0a2cf69",
     "deployment/activation_config.py": "588b3787d24518990c23965f61b1e1a7e798215871fb11cc80e77b5e41d46e77",
@@ -38,7 +38,7 @@
     "deployment/install.py": "fa39116f6b616d62f6dd2a67a6ca4ab816f226d94c0c39b5e979088a949a5255",
     "deployment/install_activation.py": "b26a537976073bd0f9594f3e9711790e610f7e45e5297754d40f06eb73c40b33",
     "deployment/install_proxy.py": "fed8412111b720fa606618e497ece75ad442199fef3b8c035d44311340ce2355",
-    "deployment/lb-button-manifest.json": "1d89cd88a418cb909235153b9b6be3bec36b38b02d1d0fb0b95c67f073ac6d83",
+    "deployment/lb-button-manifest.json": "e41ebbc9464a20cc971d91b0988569f106a713a18de62d8ba238bb0979b65b38",
     "deployment/lifecycle_remote.py": "e6172b0ebeadcdd2e993d00dbf830c536473644ef5b387456761f26e00edcc5e",
     "deployment/main_ip_tls.py": "f81f881d636e75f99368e13720430a993858509d7777376923d09ff156ac5288",
     "deployment/maintenance.php": "08458c5b432505796d352e5454ca10305cb89dae04558ff0685a025ee8efa80f",
@@ -3188,5 +3188,5 @@
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
   "journeys_sha256": "c303975f9e44dbd5bdee937e7de9e42fa9bbd1f8d7cb1bbd50a32bbf1afa948c",
-  "review_id": "ccad8219bd8e4efc1456ab7cc1fedf8c1171082680bb8121e6a46d8ee717ab7c"
+  "review_id": "d7a8eb92d95f3380380a77c2c37fb259c2647a8dac67e91dfd2911c62fbcd123"
 }
