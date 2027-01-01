@@ -1,5 +1,5 @@
 """Real authenticated controllers and Trend wire protocol against the disposable native fixture."""
-import base64,concurrent.futures,hashlib,http.cookiejar,json,pathlib,re,subprocess,sys,urllib.error,urllib.parse,urllib.request
+import base64,concurrent.futures,hashlib,http.cookiejar,json,pathlib,re,subprocess,sys,time,urllib.error,urllib.parse,urllib.request
 
 work=pathlib.Path(sys.argv[1]);assert re.fullmatch('/tmp/horus-native-trend-[a-f0-9]{12}',str(work)) and work.resolve()==work
 fixture=json.loads((work/'fixture.private.json').read_text());base=fixture['base'];assert re.fullmatch(r'http://127\.0\.0\.1:[0-9]+',base)
@@ -77,6 +77,121 @@ check(len(winners)==4 and len(losers)==4 and len({d for d,_ in winners})==1 and 
 winner=winners[0][0].lower();query="SELECT COUNT(*) FROM activation_codes a JOIN `lines` l ON l.id=a.subscriber_id WHERE a.id="+str(codeId)+" AND a.status=2 AND a.mac='027172737475' AND a.device_id='"+winner+"' AND a.activated_at>0 AND a.term_unit='days' AND l.exp_date=a.activated_at+a.term_duration*86400 AND l.enabled=1 AND @@skip_networking=1"
 proof=subprocess.run(['mariadb','--no-defaults','--socket='+str(work/'mysql.sock'),'-uroot','native_trend_qa','-Nse',query],capture_output=True,text=True,check=True,timeout=10)
 check(proof.stdout.strip()=='1','Concurrent claims commit exactly the frozen countdown and matching owned companion')
+# Native JSON/form client routes are distinct from the imported Trend wire
+# protocol above. Use dedicated stock only after the original binding proofs.
+restStart=checks
+beforeRest=hashlib.sha256(sql('SELECT a.*,l.* FROM activation_codes a LEFT JOIN `lines` l ON l.id=a.subscriber_id ORDER BY a.id')).digest()
+status,body,_=post(admin,au,ac,'save',dict(name='HTTP native REST trial '+work.name[-12:],owner_id=2,package_id=fixture['package_id'],lookup_type='code',code_format='numeric',code_length=10))
+restSaved=json.loads(body);check(status==200 and restSaved.get('result') is True,'Real admin session creates a separate native REST trial group');restGroup=int(restSaved['data']['group']['id'])
+status,body,_=post(admin,au,ac,'generate',dict(id=restGroup,num_codes=3,is_trial=1,batch_name='HTTP-REST-TRIAL-QA'))
+restGenerated=json.loads(body);restCodes=restGenerated.get('data',{}).get('codes',[])
+check(status==200 and restGenerated.get('result') is True and len(restCodes)==3,'Real admin generation issues exactly three dedicated native REST trial codes')
+restIds=[int(row['id']) for row in restCodes];restIdList=','.join(map(str,restIds));restCode=str(restCodes[0].get('code',restCodes[0].get('activation_code')))
+restJoin=' FROM activation_codes a JOIN `lines` l ON l.id=a.subscriber_id WHERE a.id IN ('+restIdList+')'
+def restSnapshot():return hashlib.sha256(sql('SELECT a.*,l.*'+restJoin+' ORDER BY a.id')).digest()
+def restOthers():return hashlib.sha256(sql('SELECT a.*,l.* FROM activation_codes a LEFT JOIN `lines` l ON l.id=a.subscriber_id WHERE a.group_id IS NULL OR a.group_id<>'+str(restGroup)+' ORDER BY a.id')).digest()
+stock=sql("SELECT COUNT(*)"+restJoin+" AND a.status=1 AND a.activated_at IS NULL AND a.is_trial=1 AND a.term_duration=1 AND a.term_unit='hours' AND a.max_connections=2 AND l.max_connections=2 AND l.exp_date IS NULL AND l.enabled=0 AND a.mac IS NULL AND a.device_id IS NULL").strip()
+check(stock==b'3' and restOthers()==beforeRest,'REST stock freezes one hour and two connections without touching earlier fixtures')
+restStock=restSnapshot();paths=['/api/active_codes','/api/active_code','/active_codes.php','/active_code.php']
+def rest(path,payload=None,method='POST',raw=None,headers=None):
+ data=raw if raw is not None else (None if payload is None else json.dumps(payload,separators=(',',':')).encode())
+ req=urllib.request.Request(base+path,data,dict({'Content-Type':'application/json'},**(headers or {})),method=method)
+ try:r=anon.open(req,timeout=30)
+ except urllib.error.HTTPError as e:r=e
+ return r.status,r.read(),dict(r.headers)
+def restNoCache(headers):return headers.get('Cache-Control')=='no-store' and headers.get('X-Content-Type-Options')=='nosniff'
+for index,path in enumerate(paths):
+ status,body,headers=rest(path,method='GET');check(status==405 and set(x.strip() for x in headers.get('Allow','').split(','))=={'POST','OPTIONS'},'Native REST alias '+str(index)+' rejects GET with its exact allowed methods')
+ status,body,_=rest(path,method='OPTIONS');check(status==200,'Native REST alias '+str(index)+' accepts OPTIONS without activation')
+ fields={'action':'check',['code','activation_code','pin','c'][index]:restCode,['mac','mac_address','mac','mac_address'][index]:'02:71:72:73:74:91',['device_id','device','device','device_id'][index]:'NATIVE-REST-DEVICE'}
+ status,body,headers=rest(path,fields);answer=json.loads(body)
+ check(status==200 and restNoCache(headers) and answer.get('valid') is True and answer.get('code_status')==1 and answer.get('is_activated') is False and answer.get('activated_at') is None and answer.get('exp_date') is None and not answer.get('is_device_locked') and restSnapshot()==restStock,'Native REST alias '+str(index)+' returns noncached stock inspection without starting countdown')
+# Rejection must happen before even a valid code can be redeemed. An existing
+# admin API key is used when available; no API key or actor is created here.
+adminApiKey=sql("SELECT COALESCE(api_key,'') FROM users WHERE id=1").decode().strip() or 'synthetic-invalid-admin-key'
+rejections=[dict(api_key=adminApiKey),dict(action='generate_active_codes'),dict(package_id=fixture['package_id']),dict(group_id=restGroup),dict(created_by=1),dict(max_connections=99),dict(exp_date=2147483647),dict(bouquets_selected='[]')]
+for index,extra in enumerate(rejections):
+ payload=dict(action='auth',code=restCode,mac='02:71:72:73:74:91',device_id='NATIVE-REST-DEVICE');payload.update(extra)
+ status,body,_=rest(paths[index%4],payload);answer=json.loads(body)
+ check(status==403 and answer.get('error_code')=='CLIENT_ACTION_ONLY' and restSnapshot()==restStock,'Native REST rejects management selector '+str(index)+' before authentication or writes')
+for name,value in [('Authorization','Bearer '+adminApiKey),('X-Api-Key',adminApiKey)]:
+ status,body,_=rest(paths[0],dict(action='auth',code=restCode),headers={name:value})
+ check(status==403 and json.loads(body).get('error_code')=='CLIENT_ACTION_ONLY' and restSnapshot()==restStock,'Native REST rejects '+name+' before management authentication')
+for index,(field,value) in enumerate([('action',[]),('code',123),('activation_code',{}),('pin',None),('c',False),('mac',[]),('mac_address',12),('device_id',{}),('device',False),('device_id','x'*101),('device_id','bad\x00device')]):
+ payload=dict(action='check',code=restCode);payload[field]=value
+ status,body,_=rest(paths[index%4],payload)
+ check(status==400 and json.loads(body).get('error_code')=='INVALID_CLIENT_FIELD' and restSnapshot()==restStock,'Native REST rejects invalid client field '+str(index)+' without changing stock')
+for index,raw in enumerate([b'{',b'[]',b'null',b'"scalar"']):
+ status,body,_=rest(paths[index],raw=raw)
+ check(status==400 and json.loads(body).get('error_code')=='INVALID_JSON' and restSnapshot()==restStock,'Native REST rejects malformed or non-object JSON '+str(index))
+otherRestCode=str(restCodes[1].get('code',restCodes[1].get('activation_code')))
+duplicateFrames=[
+ '{"action":"check","action":"auth","code":'+json.dumps(restCode)+',"mac":"02:71:72:73:74:91","device_id":"NATIVE-REST-DEVICE"}',
+ '{"action":"check","ac\\u0074ion":"auth","code":'+json.dumps(restCode)+',"mac":"02:71:72:73:74:91","device_id":"NATIVE-REST-DEVICE"}',
+ '{"action":"auth","code":'+json.dumps(restCode)+',"code":'+json.dumps(otherRestCode)+',"mac":"02:71:72:73:74:91","device_id":"NATIVE-REST-DEVICE"}']
+for index,raw in enumerate(duplicateFrames):
+ status,body,headers=rest(paths[index],raw=raw.encode())
+ check(status==400 and restNoCache(headers) and json.loads(body).get('error_code')=='AMBIGUOUS_CLIENT_JSON' and restSnapshot()==restStock,'Native REST rejects duplicate JSON selector '+str(index)+' before consuming either code')
+escapedCode='\\u'+format(ord(restCode[0]),'04x')+restCode[1:]
+raw=('{"ac\\u0074ion":"check","code":"'+escapedCode+'","device_id":"NATIVE-\\u0052EST-DEVICE"}').encode()
+status,body,headers=rest(paths[3],raw=raw);answer=json.loads(body)
+check(status==200 and restNoCache(headers) and answer.get('status')=='SUCCESS' and answer.get('valid') is True and answer.get('code_status')==1 and restSnapshot()==restStock,'Native REST accepts unique escaped JSON keys and field strings without false duplicate detection')
+status,body,_=rest(paths[0],raw=b'x'*16385)
+check(status==413 and json.loads(body).get('error_code')=='REQUEST_TOO_LARGE' and restSnapshot()==restStock,'Native REST enforces its 16 KiB limit before parsing or activation')
+maintenance=json.loads(sql("SELECT JSON_OBJECT('mode',maintenance_mode,'until',maintenance_until) FROM settings LIMIT 1"))
+def refreshFixtureSettings(expected):
+ # SQL fixtures bypass the real settings form's cache invalidation. Its cache
+ # has a 20-second TTL even when enable_cache=0; exercise the actual invalidator
+ # and normal reader in the already guarded, socket-only disposable bootstrap.
+ code=r'''
+require $argv[1];
+\XcVm\Core\Config\SettingsManager::clearCache();
+$effective=\XcVm\Core\Config\SettingsRepository::getAll();
+$cached=\XcVm\Core\Cache\FileCache::getCache('settings');
+echo json_encode(['maintenance_active'=>\XcVm\Core\Config\Maintenance::active($effective),'normal_cache_matches'=>is_array($cached)&&$cached===$effective]);
+'''
+ result=subprocess.run(['php','-r',code,str(pathlib.Path(__file__).resolve().parent/'native-trend-bootstrap.php')],capture_output=True,timeout=20)
+ receipt=json.loads(result.stdout) if result.returncode==0 else {}
+ check(result.returncode==0 and receipt.get('maintenance_active') is expected and receipt.get('normal_cache_matches') is True,'Disposable fixture settings invalidation exposes maintenance '+str(expected)+' to the real normal cache reader')
+try:
+ sql('UPDATE settings SET maintenance_mode=1,maintenance_until=0')
+ refreshFixtureSettings(True)
+ status,body,_=rest(paths[0],dict(action='auth',code=restCode,mac='02:71:72:73:74:91',device_id='NATIVE-REST-DEVICE'))
+ check(status==503 and restSnapshot()==restStock,'Native REST maintenance refuses activation without consuming stock (HTTP '+str(status)+')')
+finally:
+ sql('UPDATE settings SET maintenance_mode='+('NULL' if maintenance['mode'] is None else str(int(maintenance['mode'])))+',maintenance_until='+('NULL' if maintenance['until'] is None else str(int(maintenance['until']))))
+ refreshFixtureSettings(bool(int(maintenance['mode'] or 0)) and (int(maintenance['until'] or 0)<=0 or int(maintenance['until'])>time.time()))
+status,body,headers=rest(paths[0],dict(action='auth',code=restCode,mac='02:71:72:73:74:91',device_id='NATIVE-REST-DEVICE'));restActive=json.loads(body);restUser=restActive.get('user_info',{})
+check(status==200 and restNoCache(headers) and restActive.get('status')=='SUCCESS' and restUser.get('auth')==1 and restUser.get('is_trial')=='1' and restUser.get('max_connections')=='2' and bool(restUser.get('username')) and bool(restUser.get('password')),'Native REST authenticates trial stock with noncached two-connection credentials')
+bound=restSnapshot();credentials=(restUser['username'],restUser['password'],restUser['exp_date'])
+trialProof=sql('SELECT COUNT(*) FROM activation_codes a JOIN `lines` l ON l.id=a.subscriber_id WHERE a.id='+str(restIds[0])+" AND a.status=2 AND a.activated_at>0 AND a.is_trial=1 AND a.term_duration=1 AND a.term_unit='hours' AND l.exp_date=a.activated_at+3600 AND l.enabled=1 AND l.max_connections=2 AND a.mac='027172737491' AND a.device_id='native-rest-device'").strip()
+check(trialProof==b'1','Native REST first authentication commits exactly 3600 seconds and the supplied device pair')
+for index,path in enumerate(paths[1:],1):
+ payload={'action':'auth',['activation_code','pin','c'][index-1]:restCode,'mac_address':'02:71:72:73:74:91','device':'NATIVE-REST-DEVICE'}
+ raw=urllib.parse.urlencode(payload).encode() if index==1 else None
+ status,body,headers=rest(path,None if raw is not None else payload,raw=raw,headers={'Content-Type':'application/x-www-form-urlencoded'} if raw is not None else None);replay=json.loads(body);user=replay.get('user_info',{})
+ check(status==200 and restNoCache(headers) and replay.get('status')=='SUCCESS' and (user.get('username'),user.get('password'),user.get('exp_date'))==credentials and restSnapshot()==bound,'Native REST alias '+str(index)+' replays noncached credentials without extending expiry or replacing the companion')
+status,body,_=rest(paths[0],dict(action='auth',code=restCode,mac='02:71:72:73:74:92',device_id='OTHER-REST-DEVICE'));denied=json.loads(body)
+check(status==200 and denied.get('status')=='ERROR' and denied.get('error_code')=='DEVICE_MISMATCH' and restSnapshot()==bound,'Native REST refuses a different device without changing the first binding')
+remaining=sql('SELECT COUNT(*)'+restJoin+' AND a.id<>'+str(restIds[0])+" AND a.status=1 AND a.activated_at IS NULL AND a.mac IS NULL AND a.device_id IS NULL AND l.exp_date IS NULL AND l.enabled=0").strip()
+check(remaining==b'2' and restOthers()==beforeRest,'Two other REST trial codes remain stock and all previous codes and companions stay identical')
+# Exercise the real controller exit and inherited shutdown path: successful
+# inspection is admitted, not a failed request charged to the flood guard.
+shutdownProbe=r'''
+namespace XcVm\Core\Auth {final class BruteforceGuard {public static int $calls=0;public static function checkFlood():void{self::$calls++;}}}
+namespace XcVm\Domain\Line {final class ActiveCodeService {public static function checkCode(string $code):array{return ['status'=>'SUCCESS','valid'=>true];}}}
+namespace {
+require $argv[1];
+$_SERVER=['REQUEST_METHOD'=>'POST','HORUS_ACTIVE_CODE_CLIENT_ONLY'=>'1'];$_GET=[];$_POST=['action'=>'check','code'=>'NATIVE-QA-READ'];
+$rSettings=[];$db=new class {public bool $closed=false;public function close_mysql():void{$this->closed=true;}};
+$controller=new \XcVm\Public\Controllers\Api\ActiveCodeApiController();
+register_shutdown_function(static function()use($controller):void{$controller->shutdown();fwrite(STDERR,json_encode(['flood_calls'=>\XcVm\Core\Auth\BruteforceGuard::$calls,'closed'=>$GLOBALS['db']->closed])."\n");});
+$controller->index();
+}
+'''
+probe=subprocess.run(['php','-r',shutdownProbe,str(work/'xcvm-independent-lab/panel/src/vendor/autoload.php')],capture_output=True,timeout=10)
+check(probe.returncode==0 and json.loads(probe.stdout).get('valid') is True and json.loads(probe.stderr)=={'flood_calls':0,'closed':True},'Actual successful check exit and inherited shutdown close the database without counting an authentication failure')
+restChecks=checks-restStart
 out=dict(fixture,group_id=group,http_codes=codes,http_claims=claims,checks=checks)
 path=work/'http-fixture.private.json';path.write_text(json.dumps(out));path.chmod(0o600)
-print(json.dumps(dict(native_http_tests_passed=True,checks=checks,production_contacted=False,credentials_printed=False)))
+print(json.dumps(dict(native_http_tests_passed=True,checks=checks,native_rest_checks=restChecks,production_contacted=False,credentials_printed=False)))

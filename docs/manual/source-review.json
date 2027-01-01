@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2027-01-01",
-  "review_note": "Reviewed Trend series pagination after category filtering and mirror ordering; positive page limits are respected while native unlimited lists remain unchanged. Documented bounds and upstream playback dependency; tested cached and database paths, category duplicates, offsets and missing cache.",
-  "basis_revision": "d915506ce3b7bacc7b3acc1085034f5864a1823c",
+  "review_note": "Reviewed native code JSON client entry separate from imported Trend V1; POST-only check/auth, maintenance, no management credentials, bounded strict input, ambiguous JSON rejection, no-store, and admitted successful checks. Documented local whitelisted activation simulator, explicit real activation consent, device binding and private config; fixture tests preserve existing code records.",
+  "basis_revision": "5394cfb3b499f60bda9d19c968058977909b592d",
   "sources": {
     "deployment/apply-lb-button.py": "fb456b434de216918898ca77d1f8abd3588b8a5a1c42545ac7f598f3f1e2ac42",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
@@ -2203,7 +2203,7 @@
     "panel/src/Public/Controllers/Admin/UseragentController.php": "a50de90701c62bfe0d08388b02955e79168fb09572ddc94b1f71478271116e27",
     "panel/src/Public/Controllers/Admin/UseragentsController.php": "f44517847e5d7459cb7057971a201dfd3b7f78b100799cfe158645da6487c85d",
     "panel/src/Public/Controllers/Admin/UsersController.php": "43d9884f4e091bf0f63fa34d1d389cc17f47f5f9f3fc6f721e550cd441b8b81e",
-    "panel/src/Public/Controllers/Api/ActiveCodeApiController.php": "0d5f97cd7819a4780e46468e56574a9c9a3ce9a936882ccb865f42b800f7efe9",
+    "panel/src/Public/Controllers/Api/ActiveCodeApiController.php": "69c4a20950fb914233b9f5cf55c48e51580a669e405c9541e2745208b39f0ea0",
     "panel/src/Public/Controllers/Api/AdminAPIWrapper.php": "559dcb882f02c95c6ee78cd9a5812b0c6f44c867576c247303cbb8f9bf163c6d",
     "panel/src/Public/Controllers/Api/AdminApiController.php": "1f7fc97488889877eaabfc8e598dc8c1b2689c7197a35382e9959dd1c5c24410",
     "panel/src/Public/Controllers/Api/BaseApiController.php": "ae6287fe1e734749f7a95c4533b8793a0346833fc8e189dd4796c803dfe0fb0f",
@@ -2921,7 +2921,7 @@
     "runtime/proxy-origin-health.php": "375ae942bc9e9562621906bfc103fc5ced8a894483e7be0fac9ae0bad4b658ad",
     "runtime/proxy-postcheck.php": "ee8ff97cc27926e1fd11c41ce66100d57c63e9d71c38676e984808a69cf56a3d",
     "runtime/proxy-sync.php": "9c0e05bab43a840ef78a4844ce46c358298302891aebf9746350ce6aa5586da0",
-    "runtime/router.php": "5f92ceb36ab0770614bee5e28cc7c04691ca73a2c6aafb3d7cb3481c254c41fc",
+    "runtime/router.php": "7267da063f0b60407abe22fe4ee11a9d1be261b3049eba334ab9fbf0e50a8ede",
     "runtime/ui-main/Access.php": "78e62a65e0d6430e3efc4038562677d9ab7b1d0fc0993a5e42237598a4dfe8d2",
     "runtime/ui-main/Database.php": "71884574eede2c69c2f1199701e7805221a3090797724f4f5d058f6c0ee3372d",
     "runtime/ui-main/Files.php": "d788c5adb5076b611025ba12daf3366af6446f592e0a2630d5d43bb951b9fc9b",
@@ -3159,10 +3159,10 @@
     "reseller:usage_guide": "290bae77e3081006b4baf9de5451899ea26befe12cda0ca69f83692c168d2473",
     "player:usage_guide": "d8fa3e685b2bd0b770e8ad6dda684e5573da0a9e49646890cc279c97b50932e8",
     "player_v2:usage_guide": "a7943fe092e7e6cbecd05bf7a40f0de82e609fffca365298382c8960a19863a3",
-    "admin:active_code_groups": "c1e488ae3978c96be9bb341c7bf372eb459d237bbdc2450330f7dbc8ba7d5c90",
+    "admin:active_code_groups": "518900c2dad2014c05a4bf3c9e2161a8da9c5367a70e77e3b25641ecc86aac4d",
     "reseller:active_code_groups": "ec97d030187eb0dda9f586fca39944c6623c7478095d16c6ca18ed67476e25d6"
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
   "journeys_sha256": "38d5422fd8761f06d61014c17cd87332e3e6e7fcb28d26bf89de013327938f8c",
-  "review_id": "5fcb4a2b21089cd2d181551ebd92afaa6f2cca113e815bcb701f10be859e16f3"
+  "review_id": "5bc71a7e072538483502f4f162ee85bf5e4340f0fba33bf78e7d4b034bbda2d6"
 }

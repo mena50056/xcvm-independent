@@ -30,6 +30,8 @@ class ActiveCodeApiController extends BaseApiController {
 		set_time_limit(0);
 
 		header('Content-Type: application/json; charset=utf-8');
+		header('Cache-Control: no-store');
+		header('X-Content-Type-Options: nosniff');
 		header('Access-Control-Allow-Origin: *');
 		header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
 		header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Api-Key');
@@ -40,18 +42,76 @@ class ActiveCodeApiController extends BaseApiController {
 		}
 
 		global $db, $rSettings, $rServers;
+		$clientOnly = ($_SERVER['HORUS_ACTIVE_CODE_CLIENT_ONLY'] ?? '') === '1';
+		if ($clientOnly && ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+			$this->deny = false;
+			header('Allow: POST, OPTIONS');
+			http_response_code(405);
+			echo json_encode(['status'=>'ERROR','error_code'=>'METHOD_NOT_ALLOWED']);
+			return;
+		}
+		if ($clientOnly && Maintenance::active(is_array($rSettings) ? $rSettings : [])) {
+			$this->deny = false;
+			http_response_code(503);
+			echo json_encode(['status'=>'ERROR','error_code'=>'MAINTENANCE']);
+			return;
+		}
 		if (!is_object($db)) {
 			$db = new DatabaseHandler();
 		}
 
 		// Parse request payload across GET, POST, and raw JSON body
-		$rawBody = @file_get_contents('php://input');
+		$rawBody = $clientOnly ? @file_get_contents('php://input', false, null, 0, 16385) : @file_get_contents('php://input');
+		if ($clientOnly && (strlen(is_string($rawBody) ? $rawBody : '') > 16384 || (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 16384)) {
+			$this->deny = false;
+			http_response_code(413);
+			echo json_encode(['status'=>'ERROR','error_code'=>'REQUEST_TOO_LARGE']);
+			return;
+		}
 		$jsonInput = !empty($rawBody) ? json_decode($rawBody, true) : [];
+		if ($clientOnly && stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') === 0
+			&& (!is_array($jsonInput) || array_is_list($jsonInput) || json_last_error() !== JSON_ERROR_NONE)) {
+			$this->deny = false;
+			http_response_code(400);
+			echo json_encode(['status'=>'ERROR','error_code'=>'INVALID_JSON']);
+			return;
+		}
 		if (!is_array($jsonInput)) {
 			$jsonInput = [];
 		}
 
 		$allData = array_merge($_GET, $_POST, $jsonInput);
+		if ($clientOnly) {
+			$allowed = ['action','code','activation_code','pin','c','mac','mac_address','device_id','device'];
+			$management = array_diff(array_keys($allData), $allowed)
+				|| !empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) || !empty($_SERVER['HTTP_X_API_KEY']);
+			if ($management || (isset($allData['action']) && is_string($allData['action']) && !in_array($allData['action'], ['auth','check'], true))) {
+				$this->deny = false;
+				http_response_code(403);
+				echo json_encode(['status'=>'ERROR','error_code'=>'CLIENT_ACTION_ONLY']);
+				return;
+			}
+			foreach ($allData as $field=>$value) {
+				if (!is_string($value) || strlen($value) > 100 || preg_match('/[\\x00-\\x1f\\x7f]/', $value)) {
+					$this->deny = false;
+					http_response_code(400);
+					echo json_encode(['status'=>'ERROR','error_code'=>'INVALID_CLIENT_FIELD']);
+					return;
+				}
+			}
+			// Valid client JSON is a flat object of strings. Its lexical string
+			// tokens must be exactly one key and one value per decoded entry.
+			// Extra tokens expose duplicate keys, including escaped spellings.
+			if (stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') === 0) {
+				preg_match_all('~"(?:[^"\\\\]|\\\\.)*"~s', (string)$rawBody, $tokens);
+				if (count($tokens[0]) !== count($jsonInput) * 2) {
+					$this->deny = false;
+					http_response_code(400);
+					echo json_encode(['status'=>'ERROR','error_code'=>'AMBIGUOUS_CLIENT_JSON']);
+					return;
+				}
+			}
+		}
 
 		// Extract API Key from query, body, or HTTP Authorization header
 		$apiKey = trim((string) ($allData['api_key'] ?? ''));
@@ -140,6 +200,7 @@ class ActiveCodeApiController extends BaseApiController {
 		// Sub-action: Non-destructive status check
 		if ($action === 'check') {
 			$res = ActiveCodeService::checkCode($code);
+			if (!empty($res['valid'])) $this->deny = false;
 			http_response_code(200);
 			// nosemgrep: php.lang.security.injection.echoed-request.echoed-request
 			echo json_encode($res, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);

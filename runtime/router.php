@@ -47,6 +47,13 @@ if(in_array($path,['/api/active','/api/login'],true)) {
     $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='master_active';
     require MAIN_HOME.'Public/index.php';return;
 }
+// Native JSON clients have a separate entry point; this never selects or
+// changes the imported Trend backend, and never exposes management actions.
+if(in_array($path,['/api/active_codes','/api/active_code','/active_codes.php','/active_code.php'],true)) {
+    $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='active_code';
+    $_SERVER['HORUS_ACTIVE_CODE_CLIENT_ONLY']='1';
+    require MAIN_HOME.'Public/index.php';return;
+}
 // Public playlist downloads use subscriber authentication, never an admin session.
 if (in_array($path, ['/get.php', '/playlist', '/playlist.php', '/api/playlist'], true)
     || preg_match('~^/playlist/([^/]+)/([^/]+)(?:/([^/]+))?$~', $path, $playlistCredentials)
