@@ -194,7 +194,7 @@ LayoutRenderer::renderFooter('admin');
                     data: 'cover',
                     orderable: false,
                     render: function(d) {
-                        var poster = '<span class="horus-series-cover"><i class="icon-base ti tabler-device-tv" aria-hidden="true"></i>' + (d ? '<img loading="lazy" decoding="async" width="44" height="64" src="resize?maxh=96&maxw=64&url=' + encodeURIComponent(d) + '" alt="">' : '') + '</span>';
+                        var poster = '<span class="horus-series-cover"><i class="icon-base ti tabler-device-tv" aria-hidden="true"></i>' + (d ? '<img loading="lazy" decoding="async" width="44" height="64" src="assets/xcvm/thumbnail-placeholder.svg" data-panel-thumbnail-src="resize?maxh=96&maxw=64&url=' + encodeURIComponent(d) + '" alt="">' : '') + '</span>';
                         return d ? '<a href="resize?maxw=512&maxh=768&url=' + encodeURIComponent(d) + '" target="_blank" rel="noopener noreferrer">' + poster + '</a>' : poster;
                     }
                 },

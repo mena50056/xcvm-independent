@@ -87,6 +87,7 @@ jobs:
       - run: for test in tests/ui-runtime-*.php; do php "$test"; done
       - run: node tests/ui-runtime-polling.mjs
       - run: node tests/ui-runtime-server-polling.mjs
+      - run: node tests/ui-runtime-thumbnails.mjs
       - run: python3 tests/ui-runtime-deployment.py
       - run: php tests/manager.php
       - run: php tests/usage-guide-access.php

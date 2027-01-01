@@ -90,6 +90,9 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
     <!-- Main (menu init, theme switcher wiring, waves, scrollbars) -->
     <script src="assets/js/main.js"></script>
 <?php endif; ?>
+<?php if (in_array(AdminHelpers::getPageName(), ['streams', 'movies', 'series'], true)): ?>
+    <script src="assets/xcvm/thumbnail-queue.js?v=<?= (int) filemtime(MAIN_HOME . 'Public/assets/admin/xcvm/thumbnail-queue.js'); ?>"></script>
+<?php endif; ?>
 
 <script>
     window.XC_VM = window.XC_VM || {};

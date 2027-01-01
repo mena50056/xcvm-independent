@@ -374,7 +374,7 @@ LayoutRenderer::renderFooter('admin');
                     data: 'icon',
                     orderable: false,
                     render: function(d) {
-                        return d ? '<a href="resize?maxw=512&maxh=512&url=' + encodeURIComponent(d) + '" target="_blank"><img loading="lazy" src="resize?maxw=96&maxh=32&url=' + encodeURIComponent(d) + '" alt=""></a>' : '';
+                        return d ? '<a href="resize?maxw=512&maxh=512&url=' + encodeURIComponent(d) + '" target="_blank"><img loading="lazy" src="assets/xcvm/thumbnail-placeholder.svg" data-panel-thumbnail-src="resize?maxw=96&maxh=32&url=' + encodeURIComponent(d) + '" alt=""></a>' : '';
                     }
                 },
                 {
@@ -720,52 +720,60 @@ LayoutRenderer::renderFooter('admin');
             var m = FAILURE_BADGE[action];
             return m ? '<span class="badge bg-label-' + m[0] + '">' + m[1] + '</span>' : '';
         }
-        var failsTable = jQuery('#failures-table').DataTable({
-            serverSide: true,
-            paging: false,
-            searching: false,
-            info: false,
-            ordering: false,
-            ajax: {
-                url: './table',
-                data: function(d) {
-                    d.id = 'failures_modal';
-                    d.stream_id = failsStream;
-                    d.server_id = failsServer;
-                }
-            },
-            columns: [{
-                data: null,
-                render: function(d, t, row) {
-                    return '<a href="server_view?id=' + encodeURIComponent(row.server_id) + '">' + esc(row.server_name) + '</a>';
-                }
-            }, {
-                data: 'source_host',
-                render: function(d) {
-                    return esc(d);
-                }
-            }, {
-                data: 'action',
-                render: function(d) {
-                    return failureBadge(d);
-                }
-            }, {
-                data: 'date',
-                render: function(d) {
-                    return esc(d);
-                }
-            }],
-            language: {
-                emptyTable: '—'
+        // BEGIN failures modal lazy init
+        var failsTable = null;
+        function viewFailures(streamID, serverID) {
+            failsStream = streamID;
+            failsServer = serverID;
+            if (!failsTable) {
+                failsTable = jQuery('#failures-table').DataTable({
+                    serverSide: true,
+                    paging: false,
+                    searching: false,
+                    info: false,
+                    ordering: false,
+                    ajax: {
+                        url: './table',
+                        data: function(d) {
+                            d.id = 'failures_modal';
+                            d.stream_id = failsStream;
+                            d.server_id = failsServer;
+                        }
+                    },
+                    columns: [{
+                        data: null,
+                        render: function(d, t, row) {
+                            return '<a href="server_view?id=' + encodeURIComponent(row.server_id) + '">' + esc(row.server_name) + '</a>';
+                        }
+                    }, {
+                        data: 'source_host',
+                        render: function(d) {
+                            return esc(d);
+                        }
+                    }, {
+                        data: 'action',
+                        render: function(d) {
+                            return failureBadge(d);
+                        }
+                    }, {
+                        data: 'date',
+                        render: function(d) {
+                            return esc(d);
+                        }
+                    }],
+                    language: {
+                        emptyTable: '—'
+                    }
+                });
+            } else {
+                failsTable.ajax.reload();
             }
-        });
-        var failuresModal = document.getElementById('failuresModal');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('failuresModal')).show();
+        }
         jQuery('#streams-table tbody').on('click', '.js-fails', function() {
-            failsStream = this.getAttribute('data-id');
-            failsServer = this.getAttribute('data-server');
-            failsTable.ajax.reload();
-            bootstrap.Modal.getOrCreateInstance(failuresModal).show();
+            viewFailures(this.getAttribute('data-id'), this.getAttribute('data-server'));
         });
+        // END failures modal lazy init
         document.getElementById('fails-clear').addEventListener('click', function() {
             if (!failsStream) {
                 return;

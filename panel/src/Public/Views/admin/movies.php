@@ -223,7 +223,7 @@ LayoutRenderer::renderFooter('admin');
                     data: 'image',
                     orderable: false,
                     render: function(d, t, row) {
-                        var image = d ? '<img loading="lazy" decoding="async" width="44" height="64" src="resize?maxh=96&maxw=64&url=' + encodeURIComponent(d) + '" alt="' + esc(row.title || '') + '">' : '';
+                        var image = d ? '<img loading="lazy" decoding="async" width="44" height="64" src="assets/xcvm/thumbnail-placeholder.svg" data-panel-thumbnail-src="resize?maxh=96&maxw=64&url=' + encodeURIComponent(d) + '" alt="' + esc(row.title || '') + '">' : '';
                         var cover = '<span class="horus-movie-cover"><i class="icon-base ti tabler-movie" aria-hidden="true"></i>' + image + '</span>';
                         return d ? '<a class="horus-movie-cover-link" href="resize?maxw=512&maxh=768&url=' + encodeURIComponent(d) + '" target="_blank" rel="noopener noreferrer">' + cover + '</a>' : cover;
                     }

@@ -215,6 +215,12 @@
       "review_note": "Reviewed actual server-view polling: metrics five seconds after completion, bounded table rounds, hidden/navigation cancellation ownership and no manual table aborts. Read-only telemetry releases the session only after XHR and permission gates. Updated Arabic guide including legacy telemetry availability. Reviewed HTTP/parse error retry when DataTables retains bDrawing on an already completed transport. Source fake-clock lifecycle and real session/permission tests passed; business controls unchanged.",
       "basis_revision": "c3632eeb1287224df2c7b49a0ad2c03935c95303",
       "review_id": "b98918b265facaa453fa7adcb5b326e296f1c7c9621a48a1438234d19f29c839"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed bounded native thumbnail loading for the three admin content listings: identical authenticated resize URLs, one visible preview at a time, cancellation only of owned preview images on visibility/navigation, stale event guards, timeout without endless retry, redraw and BFCache fallback. Full-size links, table/manual/business requests and backend authorization unchanged. Reviewed lazy first-open channel failure log with exactly one initial request. Real-source JavaScript lifecycle and log-function tests, related polling tests and PHP syntax passed; Arabic page steps and limitations updated.",
+      "basis_revision": "a62b115c7d1cd987032cba07e47fffc693555db1",
+      "review_id": "89c542ce244a2c6a8f3bd27b9a9c1119569cd49d7fcaef8a95651f56d05fb41a"
     }
   ]
 }
