@@ -7,7 +7,7 @@ const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const source=fs.readFileSync(path.join(root,'panel/src/Public/assets/admin/xcvm/thumbnail-queue.js'),'utf8');
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 function fixture({navigation=true,observers=true}={}) {
-    const base='https://panel.invalid/TREND/streams',images=[],requests=[],events=new Map(),timers=new Map();let now=0,serial=0,mutation=null,intersection=null;
+    const base='https://panel.invalid/TREND/streams',images=[],requests=[],events=new Map(),timers=new Map(),attemptMaps=[];let now=0,serial=0,mutation=null,intersection=null;
     const on=(name,fn)=>{if(!events.has(name))events.set(name,[]);events.get(name).push(fn);};
     const selector='img[data-panel-thumbnail-src]',placeholder='assets/xcvm/thumbnail-placeholder.svg';
     const current=()=>requests.filter(request=>!request.done&&!request.canceled);
@@ -36,7 +36,7 @@ function fixture({navigation=true,observers=true}={}) {
     }
     const document={hidden:false,baseURI:base,documentElement:{clientWidth:390,clientHeight:800},addEventListener:on,
         querySelectorAll:value=>{assert.equal(value,selector);return images.filter(image=>image.isConnected&&image.matches(selector));}};
-    const context={document,URL,WeakMap,WeakSet,Promise,console,innerWidth:390,innerHeight:800,location:{href:base},
+    const context={document,URL,WeakMap,WeakSet,Promise,console,Map:class extends Map {constructor(){super();attemptMaps.push(this);}},innerWidth:390,innerHeight:800,location:{href:base},
         setTimeout:(fn,delay)=>{const id=++serial;timers.set(id,{at:now+delay,fn});return id;},clearTimeout:id=>timers.delete(id),addEventListener:on,
         jQuery:()=>({on:(name,fn)=>on(name,fn)})};
     context.window=context;
@@ -46,7 +46,7 @@ function fixture({navigation=true,observers=true}={}) {
         context.IntersectionObserver=class{constructor(fn){intersection=fn;}observe(){}unobserve(){}};
     }
     vm.createContext(context);vm.runInContext(source,context);
-    return {context,document,images,requests,Image,current,
+    return {context,document,images,requests,Image,current,attemptMaps,
         emit:async(name,event={})=>{for(const fn of events.get(name)||[])fn(event);await flush();},
         changed:(removedNodes=[])=>{if(mutation)mutation([{removedNodes}]);},
         intersect:()=>intersection?.([]),
@@ -106,6 +106,57 @@ for(const page of ['streams','movies','series']) {
     assert(template.includes('href="resize?maxw=512&maxh='),'Manual full-size link must remain intact');
 }
 {
+    // Execute the real shared footer as well as the real image asset. Each live
+    // table response changes uptime, replacing its eight image DOM nodes every
+    // 5s interval + 4s transport wait. Slow failed sources return a valid but
+    // uncached transparent PNG after 10s; later good images must still complete.
+    const f=fixture({navigation:false});f.document.querySelector=()=>null;
+    const urls=Array.from({length:8},(_,index)=>'resize?maxw=96&maxh=32&url='+encodeURIComponent('https://images.invalid/fair-'+(index+1)+'.png'));
+    const absolute=urls.map(url=>new URL(url,f.document.baseURI).href);
+    let rows=urls.map((url,index)=>({id:index+1,uptime:0})),rowImages=urls.map(url=>new f.Image(url)),cycles=0;
+    const descriptor=Object.getOwnPropertyDescriptor(f.Image.prototype,'src');
+    Object.defineProperty(f.Image.prototype,'src',{get:descriptor.get,set:function(value){
+        descriptor.set.call(this,value);
+        const request=f.requests.at(-1);
+        if(!request||request.image!==this||request.done||request.canceled||value==='assets/xcvm/thumbnail-placeholder.svg')return;
+        const number=absolute.indexOf(request.url)+1;
+        const delay=number===1?0:[2,3,4,8].includes(number)?10000:number===5?4000:100;
+        f.context.setTimeout(()=>{if(!request.canceled)f.complete(request,true);},delay);
+    }});
+    const settings={bDrawing:false,jqXHR:{readyState:4}};
+    const dt={settings:()=>[settings],ajax:{url:()=> './table',params:()=>({draw:1,start:0,length:10}),reload:()=>assert.fail('Stable row IDs must use soft updates')},
+        rows:()=>({every:fn=>rows.forEach((row,index)=>fn.call({data:()=>row,index:()=>index}))}),
+        row:index=>({data:value=>{if(value){rows[index]=value;const old=rowImages[index];old.isConnected=false;rowImages[index]=new f.Image(urls[index]);f.changed([old]);}return rows[index];}})};
+    const jq=()=>({on:()=>{}});
+    jq.ajax=()=>{
+        const request={doneFns:[],alwaysFns:[],done(fn){this.doneFns.push(fn);return this;},always(fn){this.alwaysFns.push(fn);return this;},abort:()=>assert.fail('No navigation or manual draw in this case')};
+        f.context.setTimeout(()=>{cycles++;const response={data:rows.map(row=>({...row,uptime:cycles}))};request.doneFns.forEach(fn=>fn(response));request.alwaysFns.forEach(fn=>fn());},4000);
+        return request;
+    };
+    f.context.$=jq;f.context.pickTable=()=>dt;
+    const footer=fs.readFileSync(path.join(root,'panel/src/Public/Views/admin/footer.php'),'utf8');
+    const start=footer.indexOf('// BEGIN serial live tables'),end=footer.indexOf('// END serial live tables',start);
+    assert(start>=0&&end>start);
+    const code=footer.slice(start,end).replace(/<\?= json_encode\(AdminHelpers::getPageName\(\)\); \?>/,"'streams'");
+    vm.runInContext(code,f.context);f.changed();await f.tick(55000);
+    assert.equal(cycles,6,'Exercise six actual footer refreshes rather than only a simulated image redraw');
+    const started=new Set(f.requests.map(request=>absolute.indexOf(request.url)+1));
+    assert.equal(started.size,8,'Repeated redraws must not starve later URL previews behind a slow fallback');
+    assert.equal(f.requests[0].url,absolute[0]);assert.equal(f.requests[1].url,absolute[1],'Initially unattempted ties retain DOM order');
+    for(const number of [5,6,7])assert(f.requests.some(request=>request.url===absolute[number-1]&&request.done&&!request.canceled),'Later good preview must complete despite repeated row replacement: '+number);
+    assert(f.attemptMaps.every(map=>map.size<=256),'Fairness bookkeeping must remain bounded');
+}
+{
+    const f=fixture();
+    for(let index=0;index<300;index++)new f.Image('resize?maxw=96&url='+encodeURIComponent('https://images.invalid/bounded-'+index+'.png'));
+    f.changed();await f.tick(0);
+    for(let index=0;index<300;index++){
+        f.complete(f.requests[index]);await f.tick(0);
+        assert(f.attemptMaps.every(map=>map.size<=256),'Attempt metadata must not grow with the full catalog');
+    }
+    assert.equal(f.requests.length,300);assert.equal(f.current().length,0,'All nodes still receive a serialized attempt after old attempt metadata is evicted');
+}
+{
     const template=fs.readFileSync(path.join(root,'panel/src/Public/Views/admin/streams.php'),'utf8');
     const start=template.indexOf('// BEGIN failures modal lazy init'),end=template.indexOf('// END failures modal lazy init',start);
     assert(start>=0&&end>start,'Actual lazy failures-modal section missing');
@@ -128,4 +179,4 @@ for(const page of ['streams','movies','series']) {
     assert.equal(configuration.serverSide,true);assert.equal(configuration.paging,false);assert.equal(configuration.columns.length,4);
     context.failsTable.ajax.reload();assert.equal(requests.length,3,'Existing manual clear action can still reload the initialized table');
 }
-console.log('PASS: real opt-in image queue bounds previews through redraw/navigation/fallback; real hidden failures modal performs no initial fetch and exactly one request per open');
+console.log('PASS: real opt-in image queue stays bounded/fair through six actual footer redraws and slow fallbacks; navigation/manual images and lazy failures modal remain intact');

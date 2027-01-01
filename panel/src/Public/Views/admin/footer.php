@@ -355,7 +355,10 @@ $xmBare  = $xmSetup || isset($_GET['modal']);
 
         function tableBusy(dt) {
             var settings = dt.settings()[0];
-            return !settings || settings.bDrawing || (settings.jqXHR && settings.jqXHR.readyState !== 4);
+            if (!settings) return true;
+            // A failed draw can retain bDrawing after its transport has settled.
+            // Trust the existing transport without resetting DataTables' own flag.
+            return settings.jqXHR ? settings.jqXHR.readyState !== 4 : settings.bDrawing;
         }
         function scheduleLive(wait) {
             clearTimeout(liveTimer);

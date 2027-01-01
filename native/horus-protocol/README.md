@@ -142,3 +142,13 @@ also transcodes a protected synthetic source to H.264/AAC, probes the result,
 checks duration/resolution/audio/language, and compares decoded output frames
 against the unprotected control. Run `tests/horus-protocol-build.py` to exercise
 both archive extraction paths independently of a compiler or network download.
+
+## Source download failures
+
+The build downloads the exact URL and SHA-256 from `source-lock.json`. Transient
+connection failures may be retried up to three times with a 25-second timeout
+and a short bounded backoff. Downloads use separate temporary files and are
+verified before publication; an existing archive is never overwritten. TLS
+certificate failures, a checksum mismatch and non-transient HTTP errors stop
+the build. This download policy affects building a package, and does not
+restart an installed engine or retry a panel action.

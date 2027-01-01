@@ -6,6 +6,9 @@
     var selector = 'img[data-panel-thumbnail-src]';
     var placeholder = 'assets/xcvm/thumbnail-placeholder.svg';
     var entries = new WeakMap(), observed = new WeakSet();
+    // Attempt order survives replacement DOM nodes. This stores no image bytes
+    // or HTTP result and is bounded independently of the library's size.
+    var attempts = new Map(), attemptSequence = 0;
     var active = null, timer = null, stopped = false, leaving = false, navigationEpoch = 0;
     var intersection = typeof IntersectionObserver === 'function' ? new IntersectionObserver(function () {
         schedule();
@@ -60,6 +63,7 @@
         if (active && (!active.image.isConnected || active.image.getAttribute('data-panel-thumbnail-src') !== active.entry.source)) cancelActive();
         if (active) return;
         var images = document.querySelectorAll(selector);
+        var candidate = null, oldestAttempt = Infinity;
         for (var index = 0; index < images.length; index++) {
             var image = images[index];
             var source = image.getAttribute('data-panel-thumbnail-src');
@@ -72,19 +76,27 @@
             if (entry.state !== 'pending') continue;
             if (intersection && !observed.has(image)) { intersection.observe(image); observed.add(image); }
             if (!visible(image)) continue;
-            var job = {image: image, entry: entry, timeout: null, loaded: null, failed: null};
-            job.loaded = function () {
-                // A placeholder's already queued load must not release this slot.
-                if (previewURL(image.currentSrc) === entry.url) finish(job, true);
-            };
-            job.failed = function () { finish(job, false); };
-            active = job;
-            image.addEventListener('load', job.loaded);
-            image.addEventListener('error', job.failed);
-            job.timeout = setTimeout(job.failed, 30000);
-            image.src = entry.source; // Keep the existing authenticated resize URL.
-            return;
+            var attempted = attempts.get(entry.url) || 0;
+            if (attempted < oldestAttempt) {
+                oldestAttempt = attempted;
+                candidate = {image: image, entry: entry};
+            }
         }
+        if (!candidate) return;
+        var job = {image: candidate.image, entry: candidate.entry, timeout: null, loaded: null, failed: null};
+        job.loaded = function () {
+            // A placeholder's already queued load must not release this slot.
+            if (previewURL(job.image.currentSrc) === job.entry.url) finish(job, true);
+        };
+        job.failed = function () { finish(job, false); };
+        active = job;
+        job.image.addEventListener('load', job.loaded);
+        job.image.addEventListener('error', job.failed);
+        job.timeout = setTimeout(job.failed, 30000);
+        attempts.delete(job.entry.url);
+        attempts.set(job.entry.url, ++attemptSequence);
+        if (attempts.size > 256) attempts.delete(attempts.keys().next().value);
+        job.image.src = job.entry.source; // Keep the existing authenticated resize URL.
     }
     function pause() {
         clearTimeout(timer); timer = null;

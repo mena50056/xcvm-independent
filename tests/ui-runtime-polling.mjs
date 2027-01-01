@@ -168,6 +168,7 @@ for(const kind of ['dashboard','header','table']) {
     const f=fixture(),requests=[];let manualAborts=0,reloads=0,changedRows=0;
     let params={draw:1,start:20,length:10,search:{value:'fixture'},order:[{column:1,dir:'desc'}]};
     const settings={bDrawing:false,jqXHR:{readyState:1,abort:()=>manualAborts++}};
+    const manualRequest=settings.jqXHR;
     let rows=[{id:7,name:'Original'}];
     const dt={settings:()=>[settings],ajax:{url:()=> './table?id=streams',params:()=>params,reload:(callback,reset)=>{assert.equal(reset,false,'Background reload must retain page');reloads++;}},
         rows:()=>({every:fn=>rows.forEach((row,index)=>fn.call({data:()=>row,index:()=>index}))}),
@@ -184,7 +185,13 @@ for(const kind of ['dashboard','header','table']) {
     Object.assign(f.context,{$:jq,pickTable:()=>dt});
     vm.runInContext(footerCode,f.context);
     await f.tick(10000);assert.equal(requests.length,0,'Initial or manual DataTables request must win');
-    settings.jqXHR.readyState=4;await f.tick(5000);assert.equal(requests.length,1);
+    // The shipped DataTables error handler can leave this draw flag set even
+    // after a failed manual request completes. Do not reset it to hide that case.
+    settings.bDrawing=true;settings.jqXHR.readyState=4;
+    await f.tick(4999);assert.equal(requests.length,0);
+    await f.tick(1);assert.equal(requests.length,1,'A settled failed manual draw must permit the next background retry');
+    assert.equal(settings.bDrawing,true,'Retry must not reset DataTables drawing state');
+    assert.equal(settings.jqXHR,manualRequest,'Retry must not replace the manual transport');
     await f.tick(20000);assert.equal(requests.length,1,'Soft refresh must stay single-flight');
     requests[0].finish({data:[{id:7,name:'Changed'}]});assert.equal(changedRows,1);assert.equal(reloads,0);
     await f.tick(4999);assert.equal(requests.length,1);await f.tick(1);assert.equal(requests.length,2);
@@ -192,6 +199,7 @@ for(const kind of ['dashboard','header','table']) {
     await f.emit('preXhr.dt');assert(requests[2].aborted);assert.equal(manualAborts,0,'Never abort a manual DataTables request');
     settings.jqXHR.readyState=1;await f.tick(10000);assert.equal(requests.length,3);
     settings.jqXHR.readyState=4;await f.tick(5000);assert.equal(requests.length,4);
+    assert.equal(settings.bDrawing,true);assert.equal(settings.jqXHR,manualRequest);assert.equal(manualAborts,0);
     params={...params,draw:2};requests[3].finish({data:[{id:7,name:'Stale'}]});assert.equal(changedRows,1,'Stale draw must not overwrite a newer search/page');
     f.document.hidden=true;await f.emit('visibilitychange');await f.tick(60000);assert.equal(requests.length,4);
     f.document.hidden=false;await f.emit('visibilitychange');await f.tick(0);assert.equal(requests.length,5);

@@ -39,6 +39,8 @@ jobs:
           php tests/source-protection-performance.php --count=500
           php -l deployment/source_protection_audit.php
           python3 tests/source-protection-audit-mysql.py
+      - name: Verify pinned-source download retries
+        run: python3 tests/horus-source-download.py
       - name: Build the pinned protected FFmpeg and FFprobe lab profile
         run: python3 native/horus-protocol/build.py --profile lab --work-dir "$RUNNER_TEMP/horus-engine"
       - name: Exercise playback, nested HLS, seeking, failure privacy and overhead

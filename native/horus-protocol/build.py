@@ -6,18 +6,133 @@ codecs, demuxers, muxers and filters and accepts extra configure flags for site
 GPU/external-codec dependencies. A lab build is NOT a production codec bundle.
 """
 import argparse
+import errno
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import socket
+import ssl
 import subprocess
 import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 from patch import apply
 
 HERE = Path(__file__).resolve().parent
+SOURCE_DOWNLOAD_ATTEMPTS = 3
+SOURCE_DOWNLOAD_TIMEOUT = 25.0
+SOURCE_DOWNLOAD_BACKOFF = (1.0, 2.0)
+
+
+def _source_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while block := source.read(1024 * 1024):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _cached_source(archive, expected_sha256):
+    if archive.is_symlink() or not archive.is_file():
+        raise SystemExit("FFmpeg source archive must be a regular file")
+    if _source_sha256(archive) != expected_sha256:
+        raise SystemExit("FFmpeg source archive checksum mismatch")
+    return archive
+
+
+def _transient_source_error(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in {429, 502, 503, 504}
+    if isinstance(error, urllib.error.URLError):
+        return _transient_source_error(error.reason)
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return False
+    if isinstance(error, (TimeoutError, ConnectionError, http.client.IncompleteRead,
+                          http.client.RemoteDisconnected, ssl.SSLEOFError)):
+        return True
+    if isinstance(error, socket.gaierror):
+        return error.errno == socket.EAI_AGAIN
+    return isinstance(error, OSError) and error.errno in {
+        errno.ETIMEDOUT, errno.ECONNRESET, errno.ECONNABORTED, errno.ECONNREFUSED,
+        errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETRESET, errno.EPIPE,
+    }
+
+
+def download_source(archive, url, expected_sha256):
+    """Fetch only the locked URL; publish a complete, pinned archive exclusively.
+
+    Each retry starts a fresh private file. A cached archive, including a bad
+    one requiring operator review, is never replaced or removed by this helper.
+    """
+    archive = Path(archive)
+    if archive.exists() or archive.is_symlink():
+        return _cached_source(archive, expected_sha256)
+    origin = urllib.parse.urlsplit(url)
+    if (origin.scheme != "https" or not origin.hostname or origin.username is not None
+            or origin.password is not None or origin.fragment):
+        raise ValueError("A locked HTTPS source URL is required")
+    if (not isinstance(expected_sha256, str) or len(expected_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in expected_sha256)):
+        raise ValueError("A pinned SHA-256 source checksum is required")
+    for attempt in range(SOURCE_DOWNLOAD_ATTEMPTS):
+        temporary = None
+        try:
+            deadline = time.monotonic() + SOURCE_DOWNLOAD_TIMEOUT
+            digest = hashlib.sha256()
+            received = 0
+            with tempfile.NamedTemporaryFile(mode="wb", dir=archive.parent,
+                                             prefix="." + archive.name + "-", suffix=".part",
+                                             delete=False) as output:
+                temporary = Path(output.name)
+                with urllib.request.urlopen(url, timeout=SOURCE_DOWNLOAD_TIMEOUT,
+                                            context=ssl.create_default_context()) as response:
+                    length = response.headers.get("Content-Length")
+                    expected_length = int(length) if length and length.isdecimal() else None
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise TimeoutError("FFmpeg source download timed out")
+                        # urllib's real HTTP(S) response exposes the socket here.
+                        # Keep a slow partial transfer within the attempt deadline.
+                        stream = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+                        if stream is not None:
+                            stream.settimeout(remaining)
+                        block = response.read(1024 * 1024)
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("FFmpeg source download timed out")
+                        if not block:
+                            break
+                        received += len(block)
+                        output.write(block)
+                        digest.update(block)
+                    if expected_length is not None and received != expected_length:
+                        raise http.client.IncompleteRead(b"", max(0, expected_length - received))
+                output.flush()
+                os.fsync(output.fileno())
+            if digest.hexdigest() != expected_sha256:
+                raise SystemExit("FFmpeg source archive checksum mismatch")
+            try:
+                os.link(temporary, archive)
+            except FileExistsError:
+                return _cached_source(archive, expected_sha256)
+            return archive
+        except (OSError, http.client.HTTPException) as error:
+            transient = _transient_source_error(error)
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
+            if not transient or attempt + 1 == SOURCE_DOWNLOAD_ATTEMPTS:
+                raise
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        time.sleep(SOURCE_DOWNLOAD_BACKOFF[attempt])
 
 
 def extract_source(archive, destination, expected_root, *, use_data_filter=True):
@@ -83,12 +198,7 @@ def main():
         raise SystemExit("A dedicated non-root work directory is required")
     work.mkdir(parents=True, exist_ok=True)
     archive = work / ("ffmpeg-" + lock["version"] + ".tar.xz")
-    if not archive.exists():
-        with urllib.request.urlopen(lock["url"], timeout=60) as response, archive.open("xb") as output:
-            while block := response.read(1024 * 1024):
-                output.write(block)
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != lock["sha256"]:
-        raise SystemExit("FFmpeg source archive checksum mismatch")
+    download_source(archive, lock["url"], lock["sha256"])
     sources = work / ("source-" + args.profile)
     sources.mkdir(exist_ok=True)
     source = sources / ("ffmpeg-" + lock["version"])
