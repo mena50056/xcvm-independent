@@ -663,7 +663,8 @@ class PlayerApiController {
 			}
 		}
 
-		return CatalogMirrorOrder::catalog($output, 'series', 'series_id');
+		$output = CatalogMirrorOrder::catalog($output, 'series', 'series_id');
+		return $this->limit > 0 ? array_slice($output, $this->offset, $this->limit) : $output;
 	}
 
 	private function getVodCategories($rCategories) {

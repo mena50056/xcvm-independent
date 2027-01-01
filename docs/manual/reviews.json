@@ -245,6 +245,12 @@
       "review_note": "Reviewed hosted-admin boot metadata sharing and read-only session release with identity-matched resume and invalidation. No new controls, defaults, permissions or operator steps: fresh authentication, expiry, native and mutable requests retain their guards. The two new internal helpers add no public endpoint. Concurrent cookie and controller regressions are covered separately.",
       "basis_revision": "affb7537e2d70e7b905cc2096213c420e4d1a248",
       "review_id": "170b1aa4a85f75fed657ec4d5b99bad5ef24cd08d8a9f49de4f21345934e352f"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed Trend series pagination after category filtering and mirror ordering; positive page limits are respected while native unlimited lists remain unchanged. Documented bounds and upstream playback dependency; tested cached and database paths, category duplicates, offsets and missing cache.",
+      "basis_revision": "d915506ce3b7bacc7b3acc1085034f5864a1823c",
+      "review_id": "5fcb4a2b21089cd2d181551ebd92afaa6f2cca113e815bcb701f10be859e16f3"
     }
   ]
 }

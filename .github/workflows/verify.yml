@@ -172,6 +172,7 @@ jobs:
       - run: php tests/catalog-mirror-name-rules.php
       - run: php tests/catalog-mirror-policy.php
       - run: php tests/catalog-mirror-order.php
+      - run: php tests/player-api-series-pagination.php
       - run: php tests/catalog-mirror-recovery.php
       - run: python3 tests/catalog-mirror-http.py
       - run: python3 deployment/test_catalog_mirror_setup.py
