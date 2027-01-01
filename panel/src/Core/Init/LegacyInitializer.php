@@ -3,6 +3,7 @@
 namespace XcVm\Core\Init;
 
 use XcVm\Core\Cache\FileCache;
+use XcVm\Core\Bootstrap\UiBootstrapMetadata;
 use XcVm\Core\Cluster\ReplicaApply;
 use XcVm\Core\Cluster\ReplicaBoot;
 use XcVm\Core\Config\ConfigReader;
@@ -83,7 +84,10 @@ class LegacyInitializer {
 		);
 
 		if (!$rUseCache) {
-			ServerRepository::getAll();
+			$servers = ServerRepository::getAll();
+			if (defined('HORUS_FULL_UI') && HORUS_FULL_UI) {
+				UiBootstrapMetadata::captureServers($servers, $GLOBALS['db'] ?? null);
+			}
 			self::generateCron();
 		}
 
@@ -221,7 +225,8 @@ class LegacyInitializer {
 	public static function exportGlobals(): void {
 		$GLOBALS["rSettings"] = SettingsManager::getAll();
 		$GLOBALS["rRequest"] = RequestManager::getAll();
-		$GLOBALS["rServers"] = ServerRepository::getAll();
+		$servers = defined('HORUS_FULL_UI') && HORUS_FULL_UI ? UiBootstrapMetadata::serverValue($GLOBALS['db'] ?? null) : null;
+		$GLOBALS["rServers"] = $servers ?? ServerRepository::getAll();
 		$GLOBALS["rFFPROBE"] = FfmpegPaths::probe();
 		$GLOBALS["rFFMPEG_CPU"] = FfmpegPaths::cpu();
 		$GLOBALS["rFFMPEG_GPU"] = FfmpegPaths::gpu();
@@ -240,7 +245,12 @@ class LegacyInitializer {
 		$rContainer->set("core.request", RequestManager::getAll());
 		$rContainer->set("core.config", ConfigReader::getAll());
 		$rContainer->set("core.settings", SettingsManager::getAll());
-		$rContainer->set("core.servers", ServerRepository::getAll());
+		$servers = defined('HORUS_FULL_UI') && HORUS_FULL_UI ? UiBootstrapMetadata::serverValue($GLOBALS['db'] ?? null) : null;
+		$servers ??= ServerRepository::getAll();
+		$rContainer->set("core.servers", $servers);
+		if (defined('HORUS_FULL_UI') && HORUS_FULL_UI) {
+			UiBootstrapMetadata::recordCoreValue('servers', $servers, $GLOBALS['db'] ?? null);
+		}
 		if (defined('HORUS_FULL_UI')) {
 			// The hosted GUI's full bouquet lists cross MAIN's data link. A page
 			// that does not use them must not transfer the library during boot.
@@ -248,7 +258,11 @@ class LegacyInitializer {
 		} else {
 			$rContainer->set("core.bouquets", $rReplica ? ReplicaBoot::cached("bouquets") : BouquetService::getAll());
 		}
-		$rContainer->set("core.categories", $rReplica ? ReplicaBoot::cached("categories") : CategoryService::getFromDatabase());
+		$categories = $rReplica ? ReplicaBoot::cached("categories") : CategoryService::getFromDatabase();
+		$rContainer->set("core.categories", $categories);
+		if (defined('HORUS_FULL_UI') && HORUS_FULL_UI) {
+			UiBootstrapMetadata::recordCoreValue('categories', $categories, $GLOBALS['db'] ?? null);
+		}
 	}
 
 	/**

@@ -239,6 +239,12 @@
       "review_note": "Reviewed explicit layout boxes for lazy opt-in previews on the three content listings, preserving existing responsive cover CSS, resize URLs and full-size links. Actual local Chrome integration loaded shipped renderer functions, CSS, SVG and queue at1440/390: all initial preview boxes positive,28 native cookie-authenticated local fixture image requests decoded with peakone, no external requests or JavaScript errors. Existing real-source fairness suite and three PHP syntax checks pass. Documented stable visible preview layout; no authentication, backend, settings or business action changed.",
       "basis_revision": "51ec1453d100e62e8c68ea90d9994ca9bc1fad80",
       "review_id": "3721f1312e5ce34de2fb1dea2375e70f2eeb1a8899ae89b126c937dd7778ff1a"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed hosted-admin boot metadata sharing and read-only session release with identity-matched resume and invalidation. No new controls, defaults, permissions or operator steps: fresh authentication, expiry, native and mutable requests retain their guards. The two new internal helpers add no public endpoint. Concurrent cookie and controller regressions are covered separately.",
+      "basis_revision": "affb7537e2d70e7b905cc2096213c420e4d1a248",
+      "review_id": "170b1aa4a85f75fed657ec4d5b99bad5ef24cd08d8a9f49de4f21345934e352f"
     }
   ]
 }

@@ -87,6 +87,7 @@ jobs:
       - run: go test -race ./...
         working-directory: native/management
       - run: for test in tests/ui-runtime-*.php; do php "$test"; done
+      - run: python3 tests/read-only-admin-session-http.py
       - run: node tests/ui-runtime-polling.mjs
       - run: node tests/ui-runtime-server-polling.mjs
       - run: node tests/ui-runtime-thumbnails.mjs

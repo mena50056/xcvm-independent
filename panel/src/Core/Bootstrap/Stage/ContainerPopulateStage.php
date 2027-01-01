@@ -4,6 +4,7 @@ namespace XcVm\Core\Bootstrap\Stage;
 
 use XcVm\Core\Bootstrap\BootState;
 use XcVm\Core\Bootstrap\BootStageInterface;
+use XcVm\Core\Bootstrap\UiBootstrapMetadata;
 use XcVm\Core\Cluster\ReplicaBoot;
 use XcVm\Core\Cluster\ReplicaEtagCache;
 use XcVm\Core\Cluster\StreamVersions;
@@ -41,7 +42,8 @@ class ContainerPopulateStage implements BootStageInterface {
 		// Settings and core data
 		if ($state->coreReady) {
 			$container->set('settings', SettingsManager::getAll());
-			$container->set('servers', ServerRepository::getAll());
+			$servers = defined('HORUS_FULL_UI') && HORUS_FULL_UI ? UiBootstrapMetadata::coreValue($state, 'servers', $GLOBALS['db'] ?? null) : null;
+			$container->set('servers', $servers ?? ServerRepository::getAll());
 			// Booted from the node replica: the caches as they are, never MAIN's database.
 			if (defined('HORUS_FULL_UI')) {
 				// Share the legacy binding's lazy result; resolving both names must
@@ -54,7 +56,8 @@ class ContainerPopulateStage implements BootStageInterface {
 			} else {
 				$container->set('bouquets', $state->replica ? ReplicaBoot::cached('bouquets') : BouquetService::getAll());
 			}
-			$container->set('categories', $state->replica ? ReplicaBoot::cached('categories') : CategoryService::getFromDatabase());
+			$categories = defined('HORUS_FULL_UI') && HORUS_FULL_UI ? UiBootstrapMetadata::coreValue($state, 'categories', $GLOBALS['db'] ?? null) : null;
+			$container->set('categories', $categories ?? ($state->replica ? ReplicaBoot::cached('categories') : CategoryService::getFromDatabase()));
 
 			if ($state->redisReady && RedisManager::isConnected()) {
 				$container->set('redis', RedisManager::instance());

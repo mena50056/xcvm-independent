@@ -4,6 +4,7 @@ namespace XcVm\Core\Bootstrap\Stage;
 
 use XcVm\Core\Bootstrap\BootState;
 use XcVm\Core\Bootstrap\BootStageInterface;
+use XcVm\Core\Bootstrap\UiBootstrapMetadata;
 use XcVm\Core\Config\SettingsManager;
 use XcVm\Core\Init\LegacyInitializer;
 use XcVm\Infrastructure\Bootstrap\DomainDatabaseWiring;
@@ -50,5 +51,8 @@ class LegacyCoreStage implements BootStageInterface {
 
 		$state->db       = $db;
 		$state->coreReady = true;
+		if (defined('HORUS_FULL_UI') && HORUS_FULL_UI) {
+			UiBootstrapMetadata::completeCore($state);
+		}
 	}
 }

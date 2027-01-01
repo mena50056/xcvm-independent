@@ -59,6 +59,11 @@ use XcVm\Core\Util\NetworkUtils;
 class SessionManager {
 	public const DEFAULT_TIMEOUT = 60;
 
+	/** The hosted read-bootstrap helper requires its guarded late-clear hook. */
+	public static function supportsReadOnlyAdminSession(): bool {
+		return true;
+	}
+
 	protected static ?string $context = null;
 
 	protected static int $timeout = self::DEFAULT_TIMEOUT;
@@ -233,6 +238,10 @@ class SessionManager {
 	 * @param string $context 'admin', 'reseller', or 'player'
 	 */
 	public static function clearContext(string $context): void {
+		if ($context === 'admin' && session_status() === PHP_SESSION_NONE
+			&& class_exists(ReadOnlyAdminSession::class, false) && ReadOnlyAdminSession::managed()) {
+			ReadOnlyAdminSession::invalidate();
+		}
 		if (!isset(self::$keyMap[$context])) {
 			return;
 		}

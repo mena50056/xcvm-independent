@@ -32,7 +32,15 @@ class BootKernel {
 
 		$state = new BootState($context, $resolved, $container);
 
-		(new BootPipeline(StageProfiles::for($context, $resolved)))->run($state);
+		$metadata = defined('HORUS_FULL_UI') && HORUS_FULL_UI ? UiBootstrapMetadata::enter($state) : null;
+		try {
+			(new BootPipeline(StageProfiles::for($context, $resolved)))->run($state);
+		} finally {
+			// No metadata snapshot reaches controllers or a later boot, including on failure.
+			if ($metadata !== null) {
+				UiBootstrapMetadata::leave($metadata);
+			}
+		}
 
 		$state->booted = true;
 

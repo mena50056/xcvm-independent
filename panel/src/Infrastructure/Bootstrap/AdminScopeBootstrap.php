@@ -4,6 +4,7 @@ namespace XcVm\Infrastructure\Bootstrap;
 
 use XcVm\Core\Auth\AuthRepository;
 use XcVm\Core\Auth\SessionManager;
+use XcVm\Core\Auth\ReadOnlyAdminSession;
 use XcVm\Core\Bootstrap\Stage\SessionStage;
 use XcVm\Core\Config\SettingsManager;
 use XcVm\Core\Http\RequestManager;
@@ -78,6 +79,9 @@ final class AdminScopeBootstrap implements ScopeBootstrap {
 
 		$_SESSION['last_activity'] = time();
 		session_write_close();
+		if (class_exists(ReadOnlyAdminSession::class, false)) {
+			ReadOnlyAdminSession::begin();
+		}
 	}
 
 	/**
@@ -163,7 +167,7 @@ final class AdminScopeBootstrap implements ScopeBootstrap {
 			}
 
 			$rIP = NetworkUtils::getUserIP();
-			if ($_SESSION['ip'] != $rIP && !$rSettings['ip_logout']) {
+			if (!(class_exists(ReadOnlyAdminSession::class, false) && ReadOnlyAdminSession::active()) && $_SESSION['ip'] != $rIP && !$rSettings['ip_logout']) {
 				$_SESSION['ip'] = $rIP;
 			}
 
@@ -210,6 +214,22 @@ final class AdminScopeBootstrap implements ScopeBootstrap {
 				}
 				exit();
 			}
+		}
+		if (class_exists(ReadOnlyAdminSession::class, false) && ReadOnlyAdminSession::active()
+			&& !ReadOnlyAdminSession::resume($rUserInfo ?? null, $rPermissions ?? null, $rSettings)) {
+			unset($GLOBALS['rUserInfo'], $GLOBALS['rPermissions']);
+			if (!headers_sent()) {
+				if (strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+					http_response_code(401);
+					header('Content-Type: application/json');
+				} else {
+					header('Location: index');
+				}
+			}
+			if (strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+				echo json_encode(['result' => false]);
+			}
+			exit;
 		}
 	}
 }

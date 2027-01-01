@@ -34,6 +34,7 @@ try {
     $_SERVER['XC_CODE']=ltrim($panelBase,'/');$_SERVER['XC_SCOPE']=$scope;
     $_SERVER['SERVER_PORT']=(string)(parse_url($config['origin'],PHP_URL_PORT)?:443);
     require_once MAIN_HOME.'vendor/autoload.php';
+    if(class_exists(\XcVm\Core\Auth\ReadOnlyAdminSession::class)&&method_exists(\XcVm\Core\Auth\ReadOnlyAdminSession::class,'initializeRequest'))\XcVm\Core\Auth\ReadOnlyAdminSession::initializeRequest();
     require __DIR__.'/Runtime.php';require __DIR__.'/Filesystem.php';Runtime::initialize($root,$state);Filesystem::register();require __DIR__.'/Redis.php';require __DIR__.'/Core.php';
     foreach(\XcVm\Core\Config\ConstantsInitializer::paths(MAIN_HOME) as $key=>$value){
         foreach(['content'=>'content','tmp'=>'tmp','storage'=>'storage','signals'=>'signals'] as $directory=>$alias)if(str_starts_with($value,MAIN_HOME.$directory.'/')){$value='horus-main://'.$alias.'/'.substr($value,strlen(MAIN_HOME.$directory.'/'));break;}
@@ -45,7 +46,11 @@ try {
     header('X-Horus-UI-Renderer: local-php');header('Cache-Control: no-store');
     require MAIN_HOME.'Public/index.php';
 }catch(\Horus\Ui\Frontend\AuthenticationExpired $e){
-    if(session_status()!==PHP_SESSION_ACTIVE)session_start();$_SESSION=[];session_regenerate_id(true);session_write_close();
+    if(class_exists(\XcVm\Core\Auth\ReadOnlyAdminSession::class,false)&&\XcVm\Core\Auth\ReadOnlyAdminSession::managed()){
+        \XcVm\Core\Auth\ReadOnlyAdminSession::invalidate();
+    }else{
+        if(session_status()!==PHP_SESSION_ACTIVE)session_start();$_SESSION=[];session_regenerate_id(true);session_write_close();
+    }
     if(!headers_sent()){
         header('Cache-Control: no-store');
         if(strtolower($_SERVER['HTTP_X_REQUESTED_WITH']??'')==='xmlhttprequest'){http_response_code(401);header('Content-Type: application/json');echo '{"result":false,"error":"SESSION_EXPIRED"}';}

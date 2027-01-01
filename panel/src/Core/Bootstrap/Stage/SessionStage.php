@@ -3,6 +3,7 @@
 namespace XcVm\Core\Bootstrap\Stage;
 
 use XcVm\Core\Auth\SessionManager;
+use XcVm\Core\Auth\ReadOnlyAdminSession;
 use XcVm\Core\Bootstrap\BootState;
 use XcVm\Core\Bootstrap\BootStageInterface;
 
@@ -20,12 +21,18 @@ class SessionStage implements BootStageInterface {
 	/** The web player's session cookie. The panels keep PHP's own (session.name). */
 	public const PLAYER_COOKIE = 'PLAYERSESSID';
 
+	/** Mixed-version deployments keep their original locking until both hooks exist. */
+	public static function supportsReadOnlyAdminSession(): bool {
+		return true;
+	}
+
 	public function run(BootState $state): void {
 		if ($state->sessionStarted || $state->isCli()) {
 			return;
 		}
 
-		if (session_status() === PHP_SESSION_NONE) {
+		if (session_status() === PHP_SESSION_NONE
+			&& !(class_exists(ReadOnlyAdminSession::class, false) && ReadOnlyAdminSession::active())) {
 			self::startSession();
 		}
 

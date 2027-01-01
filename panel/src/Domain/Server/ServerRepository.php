@@ -3,6 +3,7 @@
 namespace XcVm\Domain\Server;
 
 use XcVm\Core\Backup\BackupService;
+use XcVm\Core\Bootstrap\UiBootstrapMetadata;
 use XcVm\Core\Cache\FileCache;
 use XcVm\Core\Cluster\ClusterHealth;
 use XcVm\Core\Cluster\NodeRpc;
@@ -220,6 +221,33 @@ class ServerRepository {
 		return $rRow;
 	}
 
+	/** Cleaned, unprojected rows; never substitute the decorated getAll() cache. */
+	private static function bootstrapSimpleRows(object $db): ?array {
+		if (!defined('HORUS_FULL_UI') || !HORUS_FULL_UI) {
+			return null;
+		}
+		return UiBootstrapMetadata::simpleRows($db, static function () use ($db): ?array {
+			if (!$db->query('SELECT * FROM `servers` ORDER BY `id` ASC;')) {
+				return null;
+			}
+			$rows = $db->num_rows() > 0 ? $db->get_rows() : [];
+			if (!is_array($rows)) {
+				return null;
+			}
+			foreach ($rows as $row) {
+				if (!is_array($row) || array_diff(['id', 'server_type', 'status', 'last_check_ago', 'is_main', 'server_name'], array_keys($row)) !== []) {
+					return null;
+				}
+				// SQL excludes NULL from either WHERE server_type=0/1. Unknown
+				// textual schemas keep the original SQL coercion and failure path.
+				if ($row['server_type'] !== null && !is_numeric($row['server_type'])) {
+					return null;
+				}
+			}
+			return $rows;
+		});
+	}
+
 	/**
 	 * Fetch a lightweight list of all servers.
 	 *
@@ -228,15 +256,17 @@ class ServerRepository {
 	public static function getAllSimple() {
 		$db = self::db();
 		$rReturn = [];
-		$db->query('SELECT * FROM `servers` ORDER BY `id` ASC;');
+		$rows = self::bootstrapSimpleRows($db);
+		if ($rows === null) {
+			$db->query('SELECT * FROM `servers` ORDER BY `id` ASC;');
+			$rows = $db->num_rows() > 0 ? $db->get_rows() : [];
+		}
 
-		if ($db->num_rows() > 0) {
-			foreach ($db->get_rows() as $rRow) {
-				$rRow['server_online'] = in_array($rRow['status'], [1, 3]) && time() - $rRow['last_check_ago'] <= 90 || $rRow['is_main'];
-				// Worker pid list, left out as in getAll().
-				unset($rRow['php_pids']);
-				$rReturn[$rRow['id']] = $rRow;
-			}
+		foreach ($rows as $rRow) {
+			$rRow['server_online'] = in_array($rRow['status'], [1, 3]) && time() - $rRow['last_check_ago'] <= 90 || $rRow['is_main'];
+			// Worker pid list, left out as in getAll().
+			unset($rRow['php_pids']);
+			$rReturn[$rRow['id']] = $rRow;
 		}
 
 		return $rReturn;
@@ -252,23 +282,27 @@ class ServerRepository {
 	public static function getStreamingSimple(?array $rPermissions = null, string $type = 'online') {
 		$db = self::db();
 		$rReturn = [];
-		$db->query('SELECT * FROM `servers` WHERE `server_type` = 0 ORDER BY `id` ASC;');
+		$rows = self::bootstrapSimpleRows($db);
+		if ($rows === null) {
+			$db->query('SELECT * FROM `servers` WHERE `server_type` = 0 ORDER BY `id` ASC;');
+			$rows = $db->num_rows() > 0 ? $db->get_rows() : [];
+		} else {
+			$rows = array_filter($rows, static fn(array $row): bool => $row['server_type'] !== null && $row['server_type'] == 0);
+		}
 
-		if ($db->num_rows() > 0) {
-			foreach ($db->get_rows() as $rRow) {
-				if (isset($rPermissions['is_reseller']) && $rPermissions['is_reseller']) {
-					$rRow['server_name'] = 'Server #' . ($rRow['id'] ?? 'unknown');
-				}
+		foreach ($rows as $rRow) {
+			if (isset($rPermissions['is_reseller']) && $rPermissions['is_reseller']) {
+				$rRow['server_name'] = 'Server #' . ($rRow['id'] ?? 'unknown');
+			}
 
-				$rRow['server_online'] = in_array($rRow['status'], [1, 3]) && time() - $rRow['last_check_ago'] <= 90 || $rRow['is_main'];
-				if (!isset($rRow['order'])) {
-					$rRow['order'] = 0;
-				}
-				// Worker pid list, left out as in getAll().
-				unset($rRow['php_pids']);
-				if ($rRow['server_online'] || $type == 'all') {
-					$rReturn[$rRow['id']] = $rRow;
-				}
+			$rRow['server_online'] = in_array($rRow['status'], [1, 3]) && time() - $rRow['last_check_ago'] <= 90 || $rRow['is_main'];
+			if (!isset($rRow['order'])) {
+				$rRow['order'] = 0;
+			}
+			// Worker pid list, left out as in getAll().
+			unset($rRow['php_pids']);
+			if ($rRow['server_online'] || $type == 'all') {
+				$rReturn[$rRow['id']] = $rRow;
 			}
 		}
 
@@ -285,20 +319,24 @@ class ServerRepository {
 	public static function getProxySimple(?array $rPermissions = null, bool $rOnline = false) {
 		$db = self::db();
 		$rReturn = [];
-		$db->query('SELECT * FROM `servers` WHERE `server_type` = 1 ORDER BY `id` ASC;');
+		$rows = self::bootstrapSimpleRows($db);
+		if ($rows === null) {
+			$db->query('SELECT * FROM `servers` WHERE `server_type` = 1 ORDER BY `id` ASC;');
+			$rows = $db->num_rows() > 0 ? $db->get_rows() : [];
+		} else {
+			$rows = array_filter($rows, static fn(array $row): bool => $row['server_type'] !== null && $row['server_type'] == 1);
+		}
 
-		if (0 < $db->num_rows()) {
-			foreach ($db->get_rows() as $rRow) {
-				if (isset($rPermissions['is_reseller']) && $rPermissions['is_reseller']) {
-					$rRow['server_name'] = 'Proxy #' . $rRow['id'];
-				}
+		foreach ($rows as $rRow) {
+			if (isset($rPermissions['is_reseller']) && $rPermissions['is_reseller']) {
+				$rRow['server_name'] = 'Proxy #' . $rRow['id'];
+			}
 
-				$rRow['server_online'] = in_array($rRow['status'], [1, 3]) && time() - $rRow['last_check_ago'] <= 90 || $rRow['is_main'];
-				// Worker pid list, left out as in getAll().
-				unset($rRow['php_pids']);
-				if ($rRow['server_online'] != 0 || !$rOnline) {
-					$rReturn[$rRow['id']] = $rRow;
-				}
+			$rRow['server_online'] = in_array($rRow['status'], [1, 3]) && time() - $rRow['last_check_ago'] <= 90 || $rRow['is_main'];
+			// Worker pid list, left out as in getAll().
+			unset($rRow['php_pids']);
+			if ($rRow['server_online'] != 0 || !$rOnline) {
+				$rReturn[$rRow['id']] = $rRow;
 			}
 		}
 

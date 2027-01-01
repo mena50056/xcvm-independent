@@ -4,6 +4,7 @@ namespace XcVm\Core\Bootstrap\Stage;
 
 use XcVm\Core\Bootstrap\BootState;
 use XcVm\Core\Bootstrap\BootStageInterface;
+use XcVm\Core\Bootstrap\UiBootstrapMetadata;
 use XcVm\Domain\User\ResellerAPI;
 use XcVm\Domain\User\UserRepository;
 
@@ -27,6 +28,9 @@ class AdminApiStage implements BootStageInterface {
 			$GLOBALS['rAdminUserInfo'] = UserRepository::getRegisteredUserById($_SESSION['hash']);
 		}
 
+		if (defined('HORUS_FULL_UI') && HORUS_FULL_UI) {
+			UiBootstrapMetadata::startSimple($state);
+		}
 		ResellerAPI::init();
 
 		$state->adminReady = true;
