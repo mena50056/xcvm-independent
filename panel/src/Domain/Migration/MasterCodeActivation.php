@@ -8,8 +8,9 @@ final class MasterCodeActivation {
     private const CONTRACT='horus_master_activation_contracts';
     private const STATE='horus_master_activation_states';
     private const FIELDS=['member_id','bouquet_order_custom','bouquet','allowed_outputs','max_connections','is_restreamer','is_trial','is_mag','is_e2','is_stalker','is_isplock','allowed_ips','allowed_ua','pair_id','force_server_id','as_number','isp_desc','forced_country','bypass_ua','package_id','is_activecode'];
-    public function __construct(private readonly \PDO $pdo) {
+    public function __construct(private readonly \PDO $pdo,private readonly ?array $allowedPools=null) {
         if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql')throw new \RuntimeException('MASTER_ACTIVATION_MYSQL_REQUIRED');
+        if($allowedPools!==null&&(!array_is_list($allowedPools)||array_filter($allowedPools,static fn($id)=>!is_int($id)||$id<1)))throw new \InvalidArgumentException('INVALID_IMPORTED_POOL_SCOPE');
         $pdo->setAttribute(\PDO::ATTR_ERRMODE,\PDO::ERRMODE_EXCEPTION);
     }
     public static function createSchema(\PDO $pdo): void {
@@ -119,6 +120,7 @@ final class MasterCodeActivation {
         if($record['native_activation_id']!==null&&$policy['state']!=='bound')$reasons[]='SOURCE_NATIVE_ACTIVATION_ALIAS_REVIEW';
         $sourcePoolId=self::reference($raw['pool_id']??null);$contractPoolId=is_array($contract['raw_pool'])?self::reference($contract['raw_pool']['id']??null):null;
         if($sourcePoolId===null||$contractPoolId===null||$sourcePoolId!==$contractPoolId)$reasons[]='SOURCE_POOL_MAPPING_REVIEW';
+        if($this->allowedPools!==null&&!in_array((int)$contractPoolId,$this->allowedPools,true))$reasons[]='SOURCE_POOL_SCOPE_DENIED';
         if($policy['state']==='bound'){
             $parent=$this->query('SELECT * FROM `lines` WHERE id=? FOR UPDATE',[$contract['native_subscriber_id']])->fetch(\PDO::FETCH_ASSOC);
             if(!$parent||!$contract['raw_source_user'])$reasons[]='NATIVE_SUBSCRIBER_MISSING';

@@ -48,7 +48,7 @@ final class InstallationRunner {
                     $this->perform($job,$password);
                 } catch(\Throwable $e) {
                     $codes=['permission_revoked','existing_server','ssh_connection','ssh_fingerprint','ssh_authentication','fresh_server_required','remote_timeout','transfer_failed','node_install_failed','proxy_sync_failed','public_tls_failed','no_parent','installer_failed','profile_changed'];
-                    $job['state']='failed';$job['result']=in_array($e->getMessage(),$codes,true)?$e->getMessage():'installer_failed';
+                    $job['state']=($job['data']['kind']??'')==='activation'&&$e->getMessage()==='remote_timeout'?'unknown':'failed';$job['result']=in_array($e->getMessage(),$codes,true)?$e->getMessage():'installer_failed';
                     // Do not expose remote output, secrets, paths or exception messages.
                 } finally {
                     if($password!=='')sodium_memzero($password);unset($sealed);
@@ -60,6 +60,7 @@ final class InstallationRunner {
         } finally {InstallationStore::unlock($worker);}
     }
     private function perform(array &$job,string $password): void {
+        if(($job['data']['kind']??'')==='activation'){(new ActivationInstallation($this->store,$this->pdo))->perform($job,$password);return;}
         $d=$job['data'];$profileId=(int)($d['profile_id']??0);
         if($profileId)$this->savedProxy($job,$this->profiles());
         $q=$this->pdo->prepare('SELECT id FROM servers WHERE (server_ip=? OR private_ip=?) AND id<>?');$q->execute([$d['ip'],$d['ip'],$profileId]);if($q->fetchColumn())throw new \RuntimeException('existing_server');

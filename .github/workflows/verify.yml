@@ -123,6 +123,10 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
           HORUS_NATIVE_TREND_BROWSER_COMMAND: '["node","tests/native-trend-browser.cjs"]'
+      - name: Verify activation server desktop, mobile and language flows
+        run: node tests/activation-servers-ui.mjs
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/horus-migration-browser/node_modules/playwright-core/index.mjs
       - run: python3 tests/migration-mysql.py
         env:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
@@ -174,6 +178,14 @@ jobs:
       - run: php tests/catalog-mirror-order.php
       - run: php tests/player-api-series-pagination.php
       - run: python3 tests/activation-simulator.py
+      - run: php tests/activation-services.php
+      - run: php tests/activation-scope-lock.php
+      - run: php tests/activation-server-installation.php
+      - run: php tests/activation-server-admin.php
+      - run: sudo python3 tests/activation-reconciliation.py
+      - name: Verify independent activation relay and installer
+        run: sudo python3 -m unittest test_activation_relay -v
+        working-directory: deployment
       - run: php tests/catalog-mirror-recovery.php
       - run: python3 tests/catalog-mirror-http.py
       - run: python3 deployment/test_catalog_mirror_setup.py

@@ -180,7 +180,7 @@ location ^~ /xc_fanout_file/ {{
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
 }}
-{nginx_static_location()}location / {{ proxy_pass http://127.0.0.1:18080; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Real-IP $remote_addr; proxy_read_timeout 75s; }}
+{nginx_static_location()}location / {{ proxy_pass http://127.0.0.1:18080; proxy_set_header Host $http_host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Horus-Public-Port $server_port; proxy_set_header X-Horus-Public-Scheme $scheme; proxy_set_header X-Real-IP $remote_addr; proxy_read_timeout 75s; }}
 }}
 ''')
     link = pathlib.Path('/etc/nginx/sites-enabled/xcvm-independent')

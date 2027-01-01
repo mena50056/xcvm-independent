@@ -418,7 +418,7 @@ class ActiveCodeService {
 		return ['mac'=>$mac,'device_id'=>$serial,'serial'=>$serial];
 	}
 	/** One native code and its existing native line; an admission-only call never writes. */
-	public static function activateGroupedCode(int $codeId,array $deviceInfo,int $now,bool $allowFirst=true,bool $admissionOnly=false,bool $strictTrend=false): array {
+	public static function activateGroupedCode(int $codeId,array $deviceInfo,int $now,bool $allowFirst=true,bool $admissionOnly=false,bool $strictTrend=false,?array $allowedGroupIds=null,?string $expectedCode=null): array {
 		$db=self::db();$pdo=$db->dbh??$db->pdo??null;
 		$fail=static fn(string $status,string $message):array=>['status'=>$status,'message'=>$message];
 		if(!$pdo instanceof \PDO||$pdo->inTransaction()||$now<0)return $fail('ERROR','Native activation unavailable.');
@@ -433,6 +433,7 @@ class ActiveCodeService {
 		try{
 			$query=$pdo->prepare('SELECT a.*,g.lookup_type AS group_lookup_type,g.owner_id AS group_owner_id FROM activation_codes a JOIN activation_code_groups g ON g.id=a.group_id WHERE a.id=? FOR UPDATE');$query->execute([$codeId]);$row=$query->fetch(\PDO::FETCH_ASSOC);
 			if(!$row){$pdo->rollBack();return $fail('INVALID_CODE','Native group code not found.');}
+			if(($allowedGroupIds!==null&&!in_array((int)$row['group_id'],$allowedGroupIds,true))||($expectedCode!==null&&!hash_equals($expectedCode,(string)$row['activation_code']))){$pdo->rollBack();return $fail('INVALID_CODE','Native group scope changed.');}
 			$query=$pdo->prepare('SELECT * FROM `lines` WHERE id=? FOR UPDATE');$query->execute([$row['subscriber_id']]);$line=$query->fetch(\PDO::FETCH_ASSOC);
 			if(!$line){$pdo->rollBack();return $fail('LINE_NOT_FOUND','Subscription line not found.');}
 			if((int)$row['created_by']!==(int)$row['group_owner_id']||(int)$line['member_id']!==(int)$row['group_owner_id']||(int)$line['is_activecode']!==1){$pdo->rollBack();return $fail('ERROR','Native group ownership is inconsistent.');}
@@ -464,7 +465,7 @@ class ActiveCodeService {
 			return ['status'=>'SUCCESS','message'=>'Native code admitted.','line'=>$line,'code_id'=>$codeId,'line_id'=>(int)$line['id'],'username'=>$line['username'],'password'=>$line['password'],'new_activation'=>$fresh,'is_new_activation'=>$fresh,'expiry'=>$line['exp_date']===null?null:(int)$line['exp_date'],'device'=>array_filter($claims,static fn($value):bool=>$value!==null)];
 		}catch(\Throwable $error){if($pdo->inTransaction())$pdo->rollBack();return $fail('ERROR','Native activation failed.');}
 	}
-	public static function activateCode(string $code, array $deviceInfo = []): array {
+	public static function activateCode(string $code, array $deviceInfo = [], ?array $allowedGroupIds=null, bool $groupedOnly=false, ?int $expectedCodeId=null): array {
 		$db = self::db();
 		$managedActivation=null;
 		$cleanCode = strtoupper(trim($code));
@@ -473,7 +474,8 @@ class ActiveCodeService {
 		if (!$codeRow) {
 			return ['status' => 'INVALID_CODE', 'message' => 'Invalid or unknown activation code.'];
 		}
-		if((int)($codeRow['group_id']??0)>0){$managedActivation=self::activateGroupedCode((int)$codeRow['id'],$deviceInfo,time(),true);if($managedActivation['status']!=='SUCCESS')return $managedActivation;$deviceInfo=array_replace($deviceInfo,$managedActivation['device']);$codeRow=self::getById((int)$codeRow['id']);if(!$codeRow)return ['status'=>'INVALID_CODE','message'=>'Native code was removed.'];}
+		if(($expectedCodeId!==null&&(int)$codeRow['id']!==$expectedCodeId)||($groupedOnly&&(int)($codeRow['group_id']??0)<1)||($allowedGroupIds!==null&&!in_array((int)($codeRow['group_id']??0),$allowedGroupIds,true)))return ['status'=>'INVALID_CODE','message'=>'Native group scope changed.'];
+		if((int)($codeRow['group_id']??0)>0){$managedActivation=self::activateGroupedCode((int)$codeRow['id'],$deviceInfo,time(),true,false,false,$allowedGroupIds,(string)$codeRow['activation_code']);if($managedActivation['status']!=='SUCCESS')return $managedActivation;$deviceInfo=array_replace($deviceInfo,$managedActivation['device']);$codeRow=self::getById((int)$codeRow['id']);if(!$codeRow)return ['status'=>'INVALID_CODE','message'=>'Native code was removed.'];}
 
 		// Revoked or disabled
 		if ($codeRow['status'] == 0) {

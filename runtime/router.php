@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/ActivationPublicListener.php';
+$_SERVER = HorusActivationPublicListener::resolve($_SERVER);
 // The opt-in management bridge authenticates before loading the panel or database.
 if (parse_url($_SERVER['REQUEST_URI']??'',PHP_URL_PATH)==='/horus-connect/v1/rpc') {require __DIR__.'/hosted-connect.php';return;}
 require_once __DIR__.'/bootstrap.php';
@@ -36,6 +38,27 @@ if(!str_starts_with($path,'/horus_xc/assets/')) {
 if($path==='/horus-proxy/v1/sync'){require __DIR__.'/proxy-sync.php';return;}
 if($path==='/.well-known/horus-proxy-origin'){require __DIR__.'/proxy-origin-health.php';return;}
 if(str_starts_with($path,'/cluster/v1/')){require __DIR__.'/cluster-http.php';return;}
+if($path==='/horus-activation/v1/relay'){require __DIR__.'/activation-relay.php';return;}
+// Activation profiles cannot take over media or management routes. A bad
+// control registry must not interrupt the independent streaming data plane.
+$activationControlPath = !str_starts_with($path, '/horus_xc/')
+    && !(class_exists('HorusProxyPeer', false) && HorusProxyPeer::isStreamingPath($path))
+    && !str_starts_with($path, '/playlist/')
+    && !in_array($path, ['/horus_xc','/player_api.php','/get.php','/playlist','/playlist.php','/api/playlist','/epg','/xmltv.php','/enigma2.php','/metrics'], true);
+if($activationControlPath && is_file(CONFIG_PATH.'horus_activation/registry.json')) {
+    try {
+        $activationAnswer = \XcVm\Domain\Activation\ActivationMain::tryHandle($_SERVER,
+            static fn(): string => (string)file_get_contents('php://input', false, null, 0, 32769));
+        if($activationAnswer !== null) {
+            http_response_code($activationAnswer['status']);
+            foreach($activationAnswer['headers'] as $headerName=>$headerValue)header($headerName.': '.$headerValue);
+            echo $activationAnswer['body'];return;
+        }
+    } catch(\Throwable) {
+        http_response_code(503);header('Content-Type: application/json');header('Cache-Control: no-store');
+        echo '{"error":"ACTIVATION_CONFIGURATION_UNAVAILABLE"}';return;
+    }
+}
 // Subscriber application metadata remains on MAIN when management is hosted.
 if($path==='/player_api.php') {
     $_SERVER['XC_SCOPE']='api';$_SERVER['XC_API']='player_api';

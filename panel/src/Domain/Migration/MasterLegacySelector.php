@@ -4,7 +4,9 @@ namespace XcVm\Domain\Migration;
 
 /** V1 code/MAC/serial selection inside one server-bound source, never across sources. */
 final class MasterLegacySelector {
-    public function __construct(private readonly \PDO $pdo) {}
+    public function __construct(private readonly \PDO $pdo,private readonly ?array $allowedPools=null) {
+        if($allowedPools!==null&&(!array_is_list($allowedPools)||array_filter($allowedPools,static fn($id)=>!is_int($id)||$id<1)))throw new \InvalidArgumentException('INVALID_IMPORTED_POOL_SCOPE');
+    }
     private static function emptyFamily(mixed $v): bool {return in_array($v,[null,'','[]',[]],true);}
     private static function families(mixed $value): array {
         if(self::emptyFamily($value))return [];
@@ -26,6 +28,7 @@ final class MasterLegacySelector {
                 foreach($lookup->fetchAll(\PDO::FETCH_ASSOC) as $r){
                     if(!hash_equals($r['source_sha'],hash('sha256',$r['source_body'],true))||!hash_equals($r['body_sha'],hash('sha256',$r['body'],true)))throw new \RuntimeException('SOURCE_INTEGRITY_REVIEW');
                     $contract=json_decode($r['body'],true,64,JSON_THROW_ON_ERROR);$pool=$contract['raw_pool']??null;if(!is_array($pool))continue;
+                    if($this->allowedPools!==null&&!in_array((int)($pool['id']??0),$this->allowedPools,true))continue;
                     $type=$pool['type']??0;$families=self::families($pool['unicode']??null);
                     $normal=(string)$type==='0'||self::emptyFamily($pool['unicode']??null);
                     $eligible=$kind==='normal'?$normal:(!$normal&&in_array($requestCode,$families,true)&&(string)$type===($kind==='mac'?'1':'2'));

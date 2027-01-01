@@ -1,6 +1,8 @@
 <?php
 
 $router->get('usage_guide', [\XcVm\Public\Controllers\UsageGuideController::class, 'admin']);
+$router->get('activation_servers', [\XcVm\Public\Controllers\Admin\ActivationServersController::class, 'index']);
+$router->api('activation_servers', [\XcVm\Public\Controllers\Admin\Ajax\ActivationServersAjaxController::class, 'index']);
 $router->api('active_code_gateway', [\XcVm\Public\Controllers\Admin\Ajax\ActiveCodeGatewayAjaxController::class, 'index']);
 
 $router->api('assistant', [\XcVm\Public\Controllers\Admin\AssistantController::class, 'index']);

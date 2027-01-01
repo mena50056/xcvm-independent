@@ -5,6 +5,7 @@ use XcVm\Core\Process\ProcessRunner;
 
 /** Fixed MAIN jobs used by the original GUI. Caller cannot supply an OS command. */
 final class Jobs {
+    public static function activation(array $input): array {return \XcVm\Domain\Assistant\ActivationAdministration::handle($input);}
     public static function language(string $code): ?array {return \XcVm\Core\Localization\Translator::load($code);}
     public static function languages(): array {return \XcVm\Core\Localization\Translator::scanAvailableLanguages();}
     public static function moduleOverrides(): array {$file=CONFIG_PATH.'modules.php';$data=is_file($file)?require $file:[];return is_array($data)?$data:[];}

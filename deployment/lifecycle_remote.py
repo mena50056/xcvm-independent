@@ -243,6 +243,13 @@ def management(options,work):
     c=configuration(str(ROOT),str(ROOT/'.runtime-state/main'),str(ROOT/'panel/src/bin/php/bin/php'),options['peer'],'xcvm_lab')
     for path,body in [('/etc/systemd/system/horus-main-management.service',c['service_unit']),('/etc/nginx/horus-management.conf',c['nginx_location'])]:pathlib.Path(path).write_text(body);pathlib.Path(path).chmod(0o644)
     nginx=pathlib.Path('/etc/nginx/sites-available/xcvm-independent');text=nginx.read_text()
+    # Replace only the known MAIN PHP hop; public listener metadata must be
+    # overwritten here rather than accepted from a viewer-supplied header.
+    old_hop='proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Real-IP $remote_addr;'
+    new_hop='proxy_set_header Host $http_host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Horus-Public-Port $server_port; proxy_set_header X-Horus-Public-Scheme $scheme; proxy_set_header X-Real-IP $remote_addr;'
+    if old_hop in text:
+        if text.count(old_hop)!=1:raise ValueError('MAIN_HEALTH_FAILED')
+        text=text.replace(old_hop,new_hop);nginx.write_text(text)
     if 'include /etc/nginx/horus-management.conf;' not in text:
         marker='location / { proxy_pass http://127.0.0.1:18080;'
         if text.count(marker)!=1:raise ValueError('MAIN_HEALTH_FAILED')

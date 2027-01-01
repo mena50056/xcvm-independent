@@ -90,6 +90,10 @@ class CoreNavbarProvider implements NavbarProviderInterface {
 		NavbarRegistry::add((new NavbarItem('servers.order'))
 			->parent('servers')->url('server_order')
 			->label('server_order')->permissions(['server_order'])->order(40));
+		NavbarRegistry::add((new NavbarItem('servers.activation'))
+			->parent('servers')->url('activation_servers')
+			->label('', \XcVm\Public\Controllers\ActivationServersUi::texts()['title'])
+			->permissions(['activation_servers'])->fullAdminOnly()->order(35));
 
 		NavbarRegistry::add((new NavbarItem('servers.process_monitor'))
 			->parent('servers')->url('process_monitor')

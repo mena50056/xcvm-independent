@@ -293,24 +293,26 @@ class PlayerApiController {
 	}
 
 	/** Internal legacy projection through the same scoped subscriber admission and catalog filters. */
-	public function forMasterCompatibility(array $line, string $action, array $params): array {
+	public function forMasterCompatibility(array $line, string $action, array $params, ?\XcVm\Domain\Activation\ActivationScope $activationScope=null): array {
 		global $rSettings,$rCached,$rRequest,$db;
 		$allowed=['get_live_categories','get_vod_categories','get_series_categories','get_live_streams','get_vod_streams','get_series','get_vod_info','get_series_info'];
 		if(!in_array($action,$allowed,true)||!empty($rSettings['disable_player_api'])||Maintenance::active($rSettings))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
-		$config=\XcVm\Domain\Migration\MasterActivationRuntime::configuration();$proof=$line['_master_admission']??null;
+		$config=$activationScope!==null?['context_id'=>$activationScope->context()]:\XcVm\Domain\Migration\MasterActivationRuntime::configuration();$proof=$line['_master_admission']??null;
 		if(!$config||!is_array($proof)||($proof['context_id']??null)!==$config['context_id']||!is_string($proof['source_id']??null))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
-		$admitted=is_object($db)?\XcVm\Domain\Migration\MasterActivationRuntime::service($db)?->admitContext($config['context_id'],$proof['source_id'],(string)($line['username']??''),(string)($line['password']??''),time()):null;
+		if($activationScope!==null&&!$activationScope->importedSource($config['context_id'],$proof['source_id']))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
+		$activationService=is_object($db)?($activationScope!==null?new \XcVm\Domain\Migration\MasterCodeActivation($db->dbh,$activationScope->pools()):\XcVm\Domain\Migration\MasterActivationRuntime::service($db)):null;
+		$admitted=$activationService?->admitContext($config['context_id'],$proof['source_id'],(string)($line['username']??''),(string)($line['password']??''),time());
 		if(!is_array($admitted)||(int)$admitted['id']!==(int)($line['id']??0))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
 		return $this->forAdmittedCompatibility($admitted,$action,$params);
 	}
 
 	/** Native application login is rechecked against current code, device and line state. */
-	public function forNativeTrend(array $line,string $action,array $params): array {
+	public function forNativeTrend(array $line,string $action,array $params,?\XcVm\Domain\Activation\ActivationScope $activationScope=null): array {
 		global $db;
 		$proof=$line['_native_trend_admission']??null;
 		if(!(($db->dbh??null) instanceof \PDO)||!is_array($proof)||!is_int($proof['code_id']??null)||!is_array($proof['device']??null)
-			||(new \XcVm\Domain\Line\NativeTrendGateway($db->dbh))->configuration()===null)throw new \RuntimeException('NATIVE_TREND_CATALOG_REFUSED');
-		$admitted=(new \XcVm\Domain\Line\NativeTrendActivation($db))->admit($proof['code_id'],(string)($line['username']??''),(string)($line['password']??''),time(),$proof['device']);
+			||($activationScope===null?(new \XcVm\Domain\Line\NativeTrendGateway($db->dbh))->configuration()===null:($activationScope->route['backend']!=='native_trend_v1'||!$activationScope->nativeId($proof['code_id']))))throw new \RuntimeException('NATIVE_TREND_CATALOG_REFUSED');
+		$admitted=(new \XcVm\Domain\Line\NativeTrendActivation($db,$activationScope?->groups()))->admit($proof['code_id'],(string)($line['username']??''),(string)($line['password']??''),time(),$proof['device']);
 		if(!is_array($admitted)||(int)$admitted['id']!==(int)($line['id']??0))throw new \RuntimeException('NATIVE_TREND_CATALOG_REFUSED');
 		return $this->forAdmittedCompatibility($admitted,$action,$params);
 	}

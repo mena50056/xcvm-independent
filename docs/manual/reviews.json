@@ -269,6 +269,12 @@
       "review_note": "Restored original UTF-8 PHP comment text after native group admission review. This encoding-only correction has no executable or observable operating effect; the documented managed-group boundary and isolated HTTP no-mutation results remain unchanged.",
       "basis_revision": "76539a63830de9dccd5d5e9dacb937dea6b4b0b0",
       "review_id": "41f110600b94ae7531b4f9a91bf366a0c1fb4b26cd36b44bfdfb292222d05bdc"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed scoped activation servers with shared or selected native groups and imported pools, explicit protocol paths, signed MAIN authority, real desired and applied state, MAIN TLS probes, separate root installers, disabled-first readiness, eight-port budget, trusted certificate prerequisites, read-only UNKNOWN reconciliation, and protected contextual Arabic instructions.",
+      "basis_revision": "60beebdad2e4b9f16df253410cb2b5f858456dbf",
+      "review_id": "404cdbe3d29f9afef5d34215f8c533498081cb194425ec3f4e6e59dfc55f02bc"
     }
   ]
 }

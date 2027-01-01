@@ -77,6 +77,7 @@ final class InstallationWizard {
     }
     public function handle(array $input): array {
         $actor=$this->gate();$op=$input['operation']??'';
+        if(is_string($op)&&str_starts_with($op,'activation_install_'))return (new ActivationInstallation($this->store,$this->db))->handle($input,$actor);
         $lock=$this->store->lock('wizard');
         try {
             if($op==='proxy_install_begin')return $this->proxyBegin($input,$actor);
