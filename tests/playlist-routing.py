@@ -6,10 +6,12 @@ class Routes(unittest.TestCase):
  def setUpClass(cls):
   cls.tmp=tempfile.TemporaryDirectory();root=pathlib.Path(cls.tmp.name);cls.root=root
   shutil.copyfile(ROOT/'runtime/router.php',root/'router.php');shutil.copyfile(ROOT/'runtime/ProxyPeer.php',root/'ProxyPeer.php')
+  shutil.copyfile(ROOT/'runtime/ActivationPublicListener.php',root/'ActivationPublicListener.php')
   shutil.copyfile(ROOT/'runtime/ManagementMode.php',root/'ManagementMode.php');shutil.copyfile(ROOT/'runtime/ConnectProtocol.php',root/'ConnectProtocol.php')
   cls.state=root/'state';cls.state.mkdir(mode=0o700);cls.management=cls.state/'management.json'
   cls.management.write_text(json.dumps({'mode':'hosted','ui_origin':'https://offline-ui.invalid'}));cls.management.chmod(0o600)
-  (root/'bootstrap.php').write_text('<?php define("MAIN_HOME",__DIR__."/app/");')
+  (root/'config').mkdir(mode=0o700)
+  (root/'bootstrap.php').write_text('<?php define("MAIN_HOME",__DIR__."/app/");define("CONFIG_PATH",__DIR__."/config/");')
   (root/'app/vendor').mkdir(parents=True);(root/'app/Public/stream').mkdir(parents=True)
   (root/'app/vendor/autoload.php').write_text(r'''<?php
 namespace XcVm\Core\Config {class ConstantsInitializer {public static function init($path){}}class ConfigReader{public static function get($key){return 1;}}}

@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2027-01-01",
-  "review_note": "Reviewed scoped activation servers with shared or selected native groups and imported pools, explicit protocol paths, signed MAIN authority, real desired and applied state, MAIN TLS probes, separate root installers, disabled-first readiness, eight-port budget, trusted certificate prerequisites, read-only UNKNOWN reconciliation, and protected contextual Arabic instructions.",
-  "basis_revision": "60beebdad2e4b9f16df253410cb2b5f858456dbf",
+  "review_note": "Reviewed exact activation runtime updater paths, immutable private-file boundaries and separate root provisioning of the four installer helpers. Clarified imported code pools rather than content bouquets. Playlist isolation correction only supplies real router dependencies and does not alter production routing.",
+  "basis_revision": "dfaa7c55e933ce216f522a16d97164600329d7af",
   "sources": {
     "deployment/activation_agent.py": "29264de028aad0064b35b240b1a547618a09a06bfdd0ef45765e8589d0a2cf69",
     "deployment/activation_config.py": "588b3787d24518990c23965f61b1e1a7e798215871fb11cc80e77b5e41d46e77",
@@ -94,7 +94,7 @@
     "deployment/ui_mode.py": "557e8bbf48b878706a2e938ce25507ad570b6073fad8ea3aa607bdb1ff60fa65",
     "deployment/update-service-manifest.json": "8c225ede870bf536021204d5027bcea78692f48d462e6ffe3a00d47cd0d60995",
     "deployment/update-ui-manifest.json": "59660d0fb55067fd3fc302f0675c0a3da87627034a13509cce7c98d026bffceb",
-    "deployment/update_worker.py": "5128482ae4a602ccce39a92a65ccf701689dd2ecf96e0bd711f05aba51ef7111",
+    "deployment/update_worker.py": "7b5081dc0ba4a753a9eaa5aebee94dc0dac95e30512c824254c0aa21fc5d218a",
     "hosted-ui/control/control.css": "2120c7262de5de83d85a5497d963a76691130608b0244ab1385e7744a3103961",
     "hosted-ui/control/control.js": "3da7bdf78ab85a3909741d55813f9533a133e8acb50a6211fb4f020c2f615c56",
     "hosted-ui/control/i18n/ar.json": "6da8ba48579c323800d0f1cae90ff97a03cc038c6d941ff5cf96cc749e0968c8",
@@ -2955,7 +2955,7 @@
     "runtime/ui-shared/Wire.php": "aeff151f837d3d832f082081df71f43c5ef085679b0c53a9cc940b9625a83b74"
   },
   "pages": {
-    "admin:activation_servers": "2cbbc55545829efc76a4643de5c613f655dfd55c00a35c68d1676d7dd9b10cee",
+    "admin:activation_servers": "fd51bb20f8a8f9e9e5839d7fa1f33207784a8953dd2ae433616b5160d555f39e",
     "admin:catalog_mirror": "0cdd5c6f735bd53938857388821372b3bb06bcf22ab1c72ada0604f17403e3ed",
     "admin:movies": "8768fa0dfefd3c51acd049ac083d918d265c0001197a9fb91e8d82655b499e50",
     "admin:movie": "6aff9d746d769e987151b484757b80fa526da023997426f7ee1b8cf88c1d82d6",
@@ -3188,5 +3188,5 @@
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
   "journeys_sha256": "c303975f9e44dbd5bdee937e7de9e42fa9bbd1f8d7cb1bbd50a32bbf1afa948c",
-  "review_id": "404cdbe3d29f9afef5d34215f8c533498081cb194425ec3f4e6e59dfc55f02bc"
+  "review_id": "ccad8219bd8e4efc1456ab7cc1fedf8c1171082680bb8121e6a46d8ee717ab7c"
 }

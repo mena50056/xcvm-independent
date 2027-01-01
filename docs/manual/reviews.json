@@ -275,6 +275,18 @@
       "review_note": "Reviewed scoped activation servers with shared or selected native groups and imported pools, explicit protocol paths, signed MAIN authority, real desired and applied state, MAIN TLS probes, separate root installers, disabled-first readiness, eight-port budget, trusted certificate prerequisites, read-only UNKNOWN reconciliation, and protected contextual Arabic instructions.",
       "basis_revision": "60beebdad2e4b9f16df253410cb2b5f858456dbf",
       "review_id": "404cdbe3d29f9afef5d34215f8c533498081cb194425ec3f4e6e59dfc55f02bc"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed the exact activation runtime additions to the code-only updater without allowing deployment Python or private files. Documented the separate reviewed MAIN provisioning prerequisite for four activation installer helpers. The playlist test change only supplies the actual router helper and empty private CONFIG_PATH in its isolated fixture; it changes no production routing or authentication behavior.",
+      "basis_revision": "dfaa7c55e933ce216f522a16d97164600329d7af",
+      "review_id": "7f16e205f94ee434e46fa5839a33908533613d4e123023d286ce8eda34133a7d"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed exact activation runtime updater paths, immutable private-file boundaries and separate root provisioning of the four installer helpers. Clarified imported code pools rather than content bouquets. Playlist isolation correction only supplies real router dependencies and does not alter production routing.",
+      "basis_revision": "dfaa7c55e933ce216f522a16d97164600329d7af",
+      "review_id": "ccad8219bd8e4efc1456ab7cc1fedf8c1171082680bb8121e6a46d8ee717ab7c"
     }
   ]
 }

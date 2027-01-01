@@ -146,6 +146,36 @@ class UpdateTests(unittest.TestCase):
                      'deployment/setup.sh', 'installed.json', 'runtime/master.key']:
             self.assertFalse(worker.allowed(name), name)
 
+    def test_activation_runtime_manifest_and_archive_preserve_private_boundaries(self):
+        content = b'<?php /* public activation transport */'
+        names = ('runtime/ActivationPublicListener.php', 'runtime/activation-relay.php')
+        manifest = self.manifest()
+        manifest['files'] = {name: hashlib.sha256(content).hexdigest() for name in names}
+        self.assertEqual(worker.validate_manifest(manifest, manifest['version'], 'v0.1.0-lab.4'), manifest['files'])
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = pathlib.Path(temporary)
+            payload = self.archive(directory, [(name, content, tarfile.REGTYPE) for name in names])
+            manifest['sha256'] = hashlib.sha256(payload.read_bytes()).hexdigest()
+            worker.extract_checked(payload, manifest, directory / 'checked')
+            for name in names:
+                self.assertEqual((directory / 'checked' / name).read_bytes(), content)
+            private = 'runtime/horus_activation/registry.json'
+            payload = self.archive(directory, [(name, content, tarfile.REGTYPE) for name in names] + [(private, b'private fixture', tarfile.REGTYPE)])
+            manifest['sha256'] = hashlib.sha256(payload.read_bytes()).hexdigest()
+            with self.assertRaises(ValueError):
+                worker.extract_checked(payload, manifest, directory / 'rejected')
+        for name in ('runtime/horus_activation/registry.json', 'runtime/horus_activation/secret',
+                     'runtime/activation/enrollment.json', 'runtime/tls/server.key',
+                     '.runtime-state/main/enrollment.json', 'panel/src/config/horus_activation/registry.json',
+                     'deployment/activation_agent.py', 'deployment/activation_config.py',
+                     'deployment/install_activation.py', 'deployment/build_activation_package.py',
+                     'runtime/ActivationPublicListener.py', 'runtime/activation-relay.php/../private.json'):
+            with self.subTest(path=name):
+                self.assertFalse(worker.allowed(name))
+                rejected = dict(manifest, files=dict(manifest['files'], **{name: 'a' * 64}))
+                with self.assertRaisesRegex(ValueError, 'Forbidden update file'):
+                    worker.validate_manifest(rejected, rejected['version'], 'v0.1.0-lab.4')
+
     def test_manifest_requires_compatible_main_without_migrations(self):
         worker.validate_manifest(self.manifest(), 'v0.1.0-lab.5', 'v0.1.0-lab.4')
         for field, value in [('role', 'node'), ('repository', 'other/repo'), ('database_migrations', ['SQL']),
