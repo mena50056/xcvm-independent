@@ -233,6 +233,12 @@
       "review_note": "Reviewed a test-only Python 3.10 compatibility correction: ExitStack and addCleanup replace the Python 3.11-only TestCase.enterContext convenience. The eleven real local HTTP/TLS/pinned-download tests pass with and without that TestCase method. No application, build implementation, permissions, settings, source lock or operator instructions changed; the existing documented runtime behavior and source review remain valid.",
       "basis_revision": "fb420ace539c3005462bb31af4b3583bb66b04c6",
       "review_id": "535f81e3151649ba6100abbb4456f1befd025b783eb870cb64f8bdb509c05266"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed explicit layout boxes for lazy opt-in previews on the three content listings, preserving existing responsive cover CSS, resize URLs and full-size links. Actual local Chrome integration loaded shipped renderer functions, CSS, SVG and queue at1440/390: all initial preview boxes positive,28 native cookie-authenticated local fixture image requests decoded with peakone, no external requests or JavaScript errors. Existing real-source fairness suite and three PHP syntax checks pass. Documented stable visible preview layout; no authentication, backend, settings or business action changed.",
+      "basis_revision": "51ec1453d100e62e8c68ea90d9994ca9bc1fad80",
+      "review_id": "3721f1312e5ce34de2fb1dea2375e70f2eeb1a8899ae89b126c937dd7778ff1a"
     }
   ]
 }

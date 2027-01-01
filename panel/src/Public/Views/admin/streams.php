@@ -374,7 +374,7 @@ LayoutRenderer::renderFooter('admin');
                     data: 'icon',
                     orderable: false,
                     render: function(d) {
-                        return d ? '<a href="resize?maxw=512&maxh=512&url=' + encodeURIComponent(d) + '" target="_blank"><img loading="lazy" src="assets/xcvm/thumbnail-placeholder.svg" data-panel-thumbnail-src="resize?maxw=96&maxh=32&url=' + encodeURIComponent(d) + '" alt=""></a>' : '';
+                        return d ? '<a href="resize?maxw=512&maxh=512&url=' + encodeURIComponent(d) + '" target="_blank"><img loading="lazy" width="96" height="32" style="object-fit:contain" src="assets/xcvm/thumbnail-placeholder.svg" data-panel-thumbnail-src="resize?maxw=96&maxh=32&url=' + encodeURIComponent(d) + '" alt=""></a>' : '';
                     }
                 },
                 {
