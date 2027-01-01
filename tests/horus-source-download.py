@@ -3,6 +3,7 @@
 
 No upstream source is fetched and no FFmpeg/FFprobe build is invoked.
 """
+import contextlib
 import hashlib
 import http.server
 import io
@@ -36,10 +37,12 @@ class Response(io.BytesIO):
 
 class DownloadTests(unittest.TestCase):
     def setUp(self):
+        self.contexts = contextlib.ExitStack()
+        self.addCleanup(self.contexts.close)
         self.temporary = tempfile.TemporaryDirectory(prefix="horus-source-test-")
         self.root = Path(self.temporary.name)
         self.archive = self.root / "ffmpeg-fixture.tar.xz"
-        self.sleep = self.enterContext(mock.patch.object(build.time, "sleep"))
+        self.sleep = self.contexts.enter_context(mock.patch.object(build.time, "sleep"))
         self.addCleanup(self.temporary.cleanup)
 
     def no_parts(self):

@@ -227,6 +227,12 @@
       "review_note": "Reviewed fair bounded thumbnail attempts across live redraws with unchanged authenticated URLs and one native preview; real footer redraw tests prove later good images progress despite slow failures and capped256 URL metadata. Read-only background tables recover after a completed failed DataTables draw without modifying its flags or manual requests. Reviewed fixed-source atomic downloader, bounded transient-only retries, strict TLS and unchanged checksum/URL; cert/hash/nontransient failures stop building. Eleven local HTTP/TLS/error/cache tests and three real-source JS suites pass. Updated Arabic listing and server-install instructions and build README; build-tool changes do not change installed engines, database, permissions or defaults.",
       "basis_revision": "b772477d2d2e1ea1a514a884ce3e300a538573c9",
       "review_id": "84e8056df5b221d082f83bd3e6267daebfc264f00008ae46ba939852ccd8cb81"
+    },
+    {
+      "reviewed_on": "2027-01-01",
+      "review_note": "Reviewed a test-only Python 3.10 compatibility correction: ExitStack and addCleanup replace the Python 3.11-only TestCase.enterContext convenience. The eleven real local HTTP/TLS/pinned-download tests pass with and without that TestCase method. No application, build implementation, permissions, settings, source lock or operator instructions changed; the existing documented runtime behavior and source review remain valid.",
+      "basis_revision": "fb420ace539c3005462bb31af4b3583bb66b04c6",
+      "review_id": "535f81e3151649ba6100abbb4456f1befd025b783eb870cb64f8bdb509c05266"
     }
   ]
 }
