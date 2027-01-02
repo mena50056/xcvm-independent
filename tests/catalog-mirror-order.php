@@ -70,6 +70,7 @@ check(Order::playlist([111,201,999,121,202,131],[202,201,131,121,111],$pdo) === 
 $catalog=[['stream_id'=>301,'num'=>1],['stream_id'=>999,'num'=>2],['stream_id'=>302,'num'=>3]];
 check(Order::catalog($catalog,'movie','stream_id',$pdo)===[['stream_id'=>302,'num'=>1],['stream_id'=>999,'num'=>2],['stream_id'=>301,'num'=>3]], 'Movie source order overrides newest defaults while display numbers follow their unchanged output slots');
 check(Order::catalog([['series_id'=>10],['series_id'=>20]],'series','series_id',$pdo)===[['series_id'=>20],['series_id'=>10]], 'Series source order is independent of generated IDs and newest-first settings');
+check(Order::seriesIds(['10',999,301,20,302],$pdo)===[20,999,301,'10',302], 'Series ID paging restores source positions while preserving manual slots, value types and unrelated movie order');
 check(Order::ids([301,401,302,402],$pdo)===[302,402,301,401], 'Live and movie groups keep source order without crossing type slots');
 $absent = new OrderPDO();
 check(Order::rows($input,$absent) === $input && Order::grouped($seasons,$absent) === $seasons, 'Installations without a mapping table preserve their original output exactly');

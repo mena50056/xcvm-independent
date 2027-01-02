@@ -99,6 +99,12 @@ final class CatalogMirrorOrder
         return self::ordered($ids, self::positions($ids, $pdo, 'all'), static fn(mixed $value): ?int => self::id($value));
     }
 
+    /** Source ordering for a bounded series page, without loading series metadata. */
+    public static function seriesIds(array $ids, ?\PDO $pdo = null): array
+    {
+        return self::ordered($ids, self::positions($ids, $pdo, 'series'), static fn(mixed $value): ?int => self::id($value));
+    }
+
     /** Final API rows retain source order even when global defaults sort newest first. */
     public static function catalog(array $rows, string $kind, string $idKey = 'stream_id', ?\PDO $pdo = null): array
     {

@@ -5,7 +5,7 @@ namespace XcVm\Domain\Activation;
 use XcVm\Core\Auth\BruteforceGuard;
 use XcVm\Core\Config\{DomainResolver,Maintenance};
 use XcVm\Domain\Line\{NativeTrendActivation,NativeTrendEndpoint};
-use XcVm\Domain\Migration\{LegacyMasterRequest,MasterCodeActivation,MasterLegacyEndpoint,MasterLegacySelector};
+use XcVm\Domain\Migration\{LegacyMasterRequest,MasterActivationRuntime,MasterCodeActivation,MasterLegacyEndpoint,MasterLegacySelector};
 use XcVm\Public\Controllers\Api\PlayerApiController;
 
 /** One trusted route chooses exactly one engine before any activation write. */
@@ -48,9 +48,12 @@ final class ActivationDispatcher {
             }
             if(strlen($body)>32768||!in_array($request['method'],['GET','POST'],true))return self::response(400,'{"status":"ERROR","error_code":"INVALID_REQUEST"}');
             $form=[];if(strtolower(trim(explode(';',$request['content_type'])[0]))==='application/x-www-form-urlencoded')parse_str($body,$form);
+            $config=$route['backend']==='imported_trend_v1'?MasterActivationRuntime::configuration():null;
+            $responseProfile=$config!==null&&$scope->context()===$config['context_id']?($config['response_profile']??'main_v1'):'main_v1';
+            if($responseProfile==='trend_local_v1'&&LegacyMasterRequest::missingEnvelope($query,$form,$request['content_type'],$body))return self::response(200,'{"error":"Invalid JSON format"}');
             $payload=LegacyMasterRequest::payload($query,$form,$request['content_type'],$body);$key=$this->profiles->wireKey($route);if($key===null)throw new \RuntimeException('ACTIVATION_KEY_UNAVAILABLE');
             if($route['backend']==='native_trend_v1')$endpoint=new NativeTrendEndpoint(new NativeTrendActivation($this->db,$scope->groups()),$key,static fn(array $line,string $action,array $params):array=>(new PlayerApiController())->forNativeTrend($line,$action,$params,$scope),$base);
-            else {$selector=new MasterLegacySelector($this->db->dbh,$scope->pools());$endpoint=new MasterLegacyEndpoint(new MasterCodeActivation($this->db->dbh,$scope->pools()),$scope->context(),$key,static fn(array $line,string $action,array $params):array=>(new PlayerApiController())->forMasterCompatibility($line,$action,$params,$scope),$base,static fn(string $context,string $code,array $device):?string=>$selector->resolve($context,$code,$device));}
+            else {$selector=new MasterLegacySelector($this->db->dbh,$scope->pools());$endpoint=new MasterLegacyEndpoint(new MasterCodeActivation($this->db->dbh,$scope->pools()),$scope->context(),$key,static fn(array $line,string $action,array $params,string $profile='main_v1'):array=>(new PlayerApiController())->forMasterCompatibility($line,$action,$params,$scope,$profile),$base,static fn(string $context,string $code,array $device):?string=>$selector->resolve($context,$code,$device),$responseProfile);}
             $wire=$endpoint->handle($payload,time());if(!$endpoint->wasAuthorized())BruteforceGuard::checkFlood($request['client_ip']);return self::response(200,$wire,'application/octet-stream');
         }catch(\Throwable){return self::response(400,'{"status":"ERROR","error_code":"INVALID_ACTIVATION_REQUEST"}');}
         finally{$_SERVER=$old;}

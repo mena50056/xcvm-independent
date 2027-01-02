@@ -52,21 +52,7 @@ class StreamSorter {
 			return $rChannels;
 		}
 
-		$rOrder = igbinary_unserialize(file_get_contents(CACHE_TMP_PATH . 'channel_order'));
-		$rChannels = array_flip($rChannels);
-		$rNewOrder = [];
-
-		foreach ($rOrder as $rID) {
-			if (isset($rChannels[$rID])) {
-				$rNewOrder[] = $rID;
-			}
-		}
-
-		if (0 < count($rNewOrder)) {
-			return $rNewOrder;
-		}
-
-		return $rChannels;
+		return self::orderByCache($rChannels, igbinary_unserialize(file_get_contents(CACHE_TMP_PATH . 'channel_order')));
 	}
 
 	/**
@@ -83,21 +69,26 @@ class StreamSorter {
 			return $rSeries;
 		}
 
-		$rOrder = igbinary_unserialize(file_get_contents(CACHE_TMP_PATH . 'series_order'));
-		$rSeries = array_flip($rSeries);
-		$rNewOrder = [];
+		return self::orderByCache($rSeries, igbinary_unserialize(file_get_contents(CACHE_TMP_PATH . 'series_order')));
+	}
 
-		foreach ($rOrder as $rID) {
-			if (isset($rSeries[$rID])) {
-				$rNewOrder[] = $rID;
+	/** Cached positions never add rights or discard newly admitted IDs absent from a stale cache. */
+	private static function orderByCache(array $ids, mixed $order): array {
+		if (!is_array($order) || $order === []) return $ids;
+		$remaining = [];
+		foreach ($ids as $id) {
+			if ((is_int($id) || is_string($id)) && !array_key_exists($id, $remaining)) $remaining[$id] = $id;
+		}
+		$sorted = [];
+		foreach ($order as $id) {
+			if ((is_int($id) || is_string($id)) && array_key_exists($id, $remaining)) {
+				$sorted[] = $remaining[$id];
+				unset($remaining[$id]);
 			}
 		}
-
-		if (0 < count($rNewOrder)) {
-			return $rNewOrder;
-		}
-
-		return $rSeries;
+		// No intersection preserves the original values, duplicates and shape.
+		if ($sorted === []) return $ids;
+		return array_merge($sorted, array_values($remaining));
 	}
 
 	private static function customerOrder(array $ids, mixed $customer, string $group): array {

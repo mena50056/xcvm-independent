@@ -136,6 +136,7 @@ def main() -> None:
         subprocess.run(['python3', str(ROOT / 'tests/native-trend-http.py'), str(work)], env=env, check=True, timeout=180)
         subprocess.run(['python3', str(ROOT / 'tests/activation-servers-e2e.py'), str(work)], env=env, check=True, timeout=240)
         subprocess.run(['python3', str(ROOT / 'tests/reseller-integration-http.py'), str(work)], env=env, check=True, timeout=180)
+        subprocess.run(['python3', str(ROOT / 'tests/trend-profile-http.py'), str(work)], env=env, check=True, timeout=240)
         browser = env.get('HORUS_NATIVE_TREND_BROWSER_COMMAND')
         if browser:
             command = json.loads(browser)

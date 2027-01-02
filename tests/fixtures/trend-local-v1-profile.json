@@ -1,0 +1,328 @@
+{
+  "schema": 1,
+  "source": "unchanged LOCAL V1 projection via reflection",
+  "synthetic_only": true,
+  "production_contacted": false,
+  "source_sha256": "47005a75dc5af35b7476f0bc50a4e4302da34476d10c07b973b18d00851b7314",
+  "line": {
+    "id": 10,
+    "username": "EXAMPLE_USER",
+    "password": "EXAMPLE_PASSWORD",
+    "exp_date": 2000000000
+  },
+  "playback_base": "https://playback.example.invalid",
+  "fixture_inputs": {
+    "list_count": 5005,
+    "offset": 2,
+    "limit": 5000
+  },
+  "golden": {
+    "categories": [
+      {
+        "id": "11",
+        "name": "Golden Live",
+        "order": 1,
+        "parent": 0
+      },
+      {
+        "id": 12,
+        "name": "Golden Extra",
+        "order": 2,
+        "parent": null
+      }
+    ],
+    "live": {
+      "count": 5000,
+      "first": {
+        "id": 10002,
+        "name": "Golden Live 2",
+        "category_id": "11",
+        "logo": "",
+        "order": 1,
+        "url": "https://playback.example.invalid/live/EXAMPLE_USER/EXAMPLE_PASSWORD/10002.ts"
+      },
+      "second": {
+        "id": 10003,
+        "name": "Golden Live 3",
+        "category_id": "11",
+        "logo": "",
+        "order": 2,
+        "url": "https://playback.example.invalid/live/EXAMPLE_USER/EXAMPLE_PASSWORD/10003.ts"
+      },
+      "last": {
+        "id": 15001,
+        "name": "Golden Live 5001",
+        "category_id": "11",
+        "logo": "",
+        "order": 5000,
+        "url": "https://playback.example.invalid/live/EXAMPLE_USER/EXAMPLE_PASSWORD/15001.ts"
+      }
+    },
+    "live_tail": {
+      "count": 2,
+      "first": {
+        "id": 15003,
+        "name": "Golden Live 5003",
+        "category_id": "11",
+        "logo": "",
+        "order": 1,
+        "url": "https://playback.example.invalid/live/EXAMPLE_USER/EXAMPLE_PASSWORD/15003.ts"
+      },
+      "second": {
+        "id": 15004,
+        "name": "Golden Live 5004",
+        "category_id": "11",
+        "logo": "",
+        "order": 2,
+        "url": "https://playback.example.invalid/live/EXAMPLE_USER/EXAMPLE_PASSWORD/15004.ts"
+      },
+      "last": {
+        "id": 15004,
+        "name": "Golden Live 5004",
+        "category_id": "11",
+        "logo": "",
+        "order": 2,
+        "url": "https://playback.example.invalid/live/EXAMPLE_USER/EXAMPLE_PASSWORD/15004.ts"
+      }
+    },
+    "live_nullable": [
+      {
+        "id": 710001,
+        "name": null,
+        "category_id": null,
+        "logo": null,
+        "order": 1,
+        "url": "https://playback.example.invalid/live/EXAMPLE_USER/EXAMPLE_PASSWORD/710001.ts"
+      }
+    ],
+    "movies": {
+      "count": 5000,
+      "first": {
+        "id": 20002,
+        "name": "Golden Movie 2",
+        "category_id": 22,
+        "logo": "synthetic-poster.png",
+        "genre": null,
+        "date": 0,
+        "rate": "7.5"
+      },
+      "second": {
+        "id": 20003,
+        "name": "Golden Movie 3",
+        "category_id": 22,
+        "logo": "synthetic-poster.png",
+        "genre": null,
+        "date": 0,
+        "rate": "7.5"
+      },
+      "last": {
+        "id": 25001,
+        "name": "Golden Movie 5001",
+        "category_id": 22,
+        "logo": "synthetic-poster.png",
+        "genre": null,
+        "date": 0,
+        "rate": "7.5"
+      }
+    },
+    "movies_tail": {
+      "count": 2,
+      "first": {
+        "id": 25003,
+        "name": "Golden Movie 5003",
+        "category_id": 22,
+        "logo": "synthetic-poster.png",
+        "genre": null,
+        "date": 0,
+        "rate": "7.5"
+      },
+      "second": {
+        "id": 25004,
+        "name": "Golden Movie 5004",
+        "category_id": 22,
+        "logo": "synthetic-poster.png",
+        "genre": null,
+        "date": 0,
+        "rate": "7.5"
+      },
+      "last": {
+        "id": 25004,
+        "name": "Golden Movie 5004",
+        "category_id": 22,
+        "logo": "synthetic-poster.png",
+        "genre": null,
+        "date": 0,
+        "rate": "7.5"
+      }
+    },
+    "movies_nullable": [
+      {
+        "id": 720001,
+        "name": null,
+        "category_id": null,
+        "logo": null,
+        "genre": null,
+        "date": 0,
+        "rate": null
+      }
+    ],
+    "series": {
+      "count": 5000,
+      "first": {
+        "id": 30002,
+        "name": "Golden Series 2",
+        "category_id": "33",
+        "logo": "synthetic-cover.png",
+        "genre": "Golden Genre",
+        "date": "2020-01-01",
+        "rate": 8.2,
+        "actors": "Synthetic Cast",
+        "trailerLink": "",
+        "description": "Synthetic plot"
+      },
+      "second": {
+        "id": 30003,
+        "name": "Golden Series 3",
+        "category_id": "33",
+        "logo": "synthetic-cover.png",
+        "genre": "Golden Genre",
+        "date": "2020-01-01",
+        "rate": 8.2,
+        "actors": "Synthetic Cast",
+        "trailerLink": "",
+        "description": "Synthetic plot"
+      },
+      "last": {
+        "id": 35001,
+        "name": "Golden Series 5001",
+        "category_id": "33",
+        "logo": "synthetic-cover.png",
+        "genre": "Golden Genre",
+        "date": "2020-01-01",
+        "rate": 8.2,
+        "actors": "Synthetic Cast",
+        "trailerLink": "",
+        "description": "Synthetic plot"
+      }
+    },
+    "series_tail": {
+      "count": 2,
+      "first": {
+        "id": 35003,
+        "name": "Golden Series 5003",
+        "category_id": "33",
+        "logo": "synthetic-cover.png",
+        "genre": "Golden Genre",
+        "date": "2020-01-01",
+        "rate": 8.2,
+        "actors": "Synthetic Cast",
+        "trailerLink": "",
+        "description": "Synthetic plot"
+      },
+      "second": {
+        "id": 35004,
+        "name": "Golden Series 5004",
+        "category_id": "33",
+        "logo": "synthetic-cover.png",
+        "genre": "Golden Genre",
+        "date": "2020-01-01",
+        "rate": 8.2,
+        "actors": "Synthetic Cast",
+        "trailerLink": "",
+        "description": "Synthetic plot"
+      },
+      "last": {
+        "id": 35004,
+        "name": "Golden Series 5004",
+        "category_id": "33",
+        "logo": "synthetic-cover.png",
+        "genre": "Golden Genre",
+        "date": "2020-01-01",
+        "rate": 8.2,
+        "actors": "Synthetic Cast",
+        "trailerLink": "",
+        "description": "Synthetic plot"
+      }
+    },
+    "series_nullable": [
+      {
+        "id": 730001,
+        "name": null,
+        "category_id": null,
+        "logo": null,
+        "genre": null,
+        "date": null,
+        "rate": null,
+        "actors": null,
+        "trailerLink": null,
+        "description": null
+      }
+    ],
+    "movie_full": {
+      "id": "700001",
+      "name": "Golden Movie Detail",
+      "category_id": 22,
+      "logo": "synthetic-detail.png",
+      "genre": "Golden Genre",
+      "date": "2020-02-02",
+      "actors": "Synthetic Actors",
+      "rate": "7.8",
+      "url": "https://provider.example.invalid/NEVER_FORWARD",
+      "trailerLink": "",
+      "description": "Synthetic description"
+    },
+    "movie_defaults": {
+      "id": "700002",
+      "name": "Unknown",
+      "category_id": "Unknown",
+      "logo": "",
+      "genre": "Unknown",
+      "date": "Unknown",
+      "actors": "N/A",
+      "rate": "N/A",
+      "url": "https://playback.example.invalid/movie/EXAMPLE_USER/EXAMPLE_PASSWORD/700002.mp4",
+      "trailerLink": "",
+      "description": "No description available"
+    },
+    "episodes": [
+      {
+        "id": 9001,
+        "name": "Golden Series.SE1.EP1",
+        "order": null,
+        "season": 1,
+        "url": "https://playback.example.invalid/series/EXAMPLE_USER/EXAMPLE_PASSWORD/9001.mp4"
+      },
+      {
+        "id": "9002",
+        "name": "Golden Series.SE1.EP2",
+        "order": 1,
+        "season": 1,
+        "url": "https://playback.example.invalid/series/EXAMPLE_USER/EXAMPLE_PASSWORD/9002.mkv"
+      },
+      {
+        "id": 9003,
+        "name": "Golden Series.SE2.EP1",
+        "order": 2,
+        "season": 2,
+        "url": "https://playback.example.invalid/series/EXAMPLE_USER/EXAMPLE_PASSWORD/9003.mp4"
+      }
+    ],
+    "episodes_missing": {
+      "id": 0,
+      "name": "",
+      "order": 0,
+      "season": 0,
+      "url": ""
+    },
+    "episodes_empty": [],
+    "active_repeat": {
+      "status": "ACTIVE",
+      "message": "Welcome to Trend Active Code",
+      "user_agent": "iptv.AGENT1.0",
+      "code_id": 42,
+      "user": "EXAMPLE_USER",
+      "password": "EXAMPLE_PASSWORD",
+      "expire": "The code expiration date is :- 18-05-2033 03-33-20am"
+    }
+  }
+}

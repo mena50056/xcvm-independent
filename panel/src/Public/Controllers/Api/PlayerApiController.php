@@ -9,6 +9,7 @@ use XcVm\Core\Logging\RefusalLog;
 use XcVm\Core\Util\Encryption;
 use XcVm\Core\Util\ImageUtils;
 use XcVm\Domain\Line\ActiveCodeService;
+use XcVm\Domain\Line\{TrendLegacyCatalogPager,TrendV1Catalog};
 use XcVm\Domain\External\CatalogMirrorOrder;
 use XcVm\Domain\Stream\CategoryService;
 use XcVm\Domain\Stream\StreamSorter;
@@ -39,6 +40,8 @@ class PlayerApiController {
 	private $offset = 0;
 
 	private $limit = 0;
+
+	private bool $trendLegacyPagePrepared = false;
 
 	/**
 	 * Read and igbinary-unserialize a stream cache file.
@@ -293,8 +296,9 @@ class PlayerApiController {
 	}
 
 	/** Internal legacy projection through the same scoped subscriber admission and catalog filters. */
-	public function forMasterCompatibility(array $line, string $action, array $params, ?\XcVm\Domain\Activation\ActivationScope $activationScope=null): array {
+	public function forMasterCompatibility(array $line, string $action, array $params, ?\XcVm\Domain\Activation\ActivationScope $activationScope=null,string $responseProfile='main_v1'): array {
 		global $rSettings,$rCached,$rRequest,$db;
+		if(!TrendV1Catalog::validResponseProfile($responseProfile))throw new \RuntimeException('MASTER_CATALOG_PROFILE');
 		$allowed=['get_live_categories','get_vod_categories','get_series_categories','get_live_streams','get_vod_streams','get_series','get_vod_info','get_series_info'];
 		if(!in_array($action,$allowed,true)||!empty($rSettings['disable_player_api'])||Maintenance::active($rSettings))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
 		$config=$activationScope!==null?['context_id'=>$activationScope->context()]:\XcVm\Domain\Migration\MasterActivationRuntime::configuration();$proof=$line['_master_admission']??null;
@@ -303,7 +307,7 @@ class PlayerApiController {
 		$activationService=is_object($db)?($activationScope!==null?new \XcVm\Domain\Migration\MasterCodeActivation($db->dbh,$activationScope->pools()):\XcVm\Domain\Migration\MasterActivationRuntime::service($db)):null;
 		$admitted=$activationService?->admitContext($config['context_id'],$proof['source_id'],(string)($line['username']??''),(string)($line['password']??''),time());
 		if(!is_array($admitted)||(int)$admitted['id']!==(int)($line['id']??0))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
-		return $this->forAdmittedCompatibility($admitted,$action,$params);
+		return $this->forAdmittedCompatibility($admitted,$action,$params,$responseProfile);
 	}
 
 	/** Native application login is rechecked against current code, device and line state. */
@@ -317,28 +321,56 @@ class PlayerApiController {
 		return $this->forAdmittedCompatibility($admitted,$action,$params);
 	}
 
-	private function forAdmittedCompatibility(array $admitted,string $action,array $params): array {
-		global $rSettings,$rRequest;
+	private function forAdmittedCompatibility(array $admitted,string $action,array $params,string $responseProfile='main_v1'): array {
+		global $rSettings,$rRequest,$rCached,$db;
 		$allowed=['get_live_categories','get_vod_categories','get_series_categories','get_live_streams','get_vod_streams','get_series','get_vod_info','get_series_info'];
 		if(!in_array($action,$allowed,true)||!empty($rSettings['disable_player_api'])||Maintenance::active($rSettings))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
 		$line=$admitted;
-		$previous=$rRequest;
+		$previous=$rRequest;$previousCached=$rCached;$previousPrepared=$this->trendLegacyPagePrepared;$legacy=$responseProfile==='trend_local_v1';
 		try {
+			$this->trendLegacyPagePrepared=false;
 			$rRequest=['username'=>(string)$line['username'],'password'=>(string)($line['password']??''),'action'=>$action];
 			foreach(['category_id','vod_id','series_id'] as $field)if(isset($params[$field])){
 				if(!is_scalar($params[$field])||!preg_match('/^[1-9][0-9]{0,9}$/D',(string)$params[$field]))throw new \RuntimeException('MASTER_CATALOG_SELECTOR');
 				$rRequest[$field]=(string)$params[$field];
 			}
-			$this->offset=max(0,min(1000000,(int)($params['params']['offset']??0)));
-			$this->limit=max(1,min(500,(int)($params['params']['items_per_page']??100)));
+			$this->offset=$legacy?max(0,(int)($params['params']['offset']??0)):max(0,min(1000000,(int)($params['params']['offset']??0)));
+			$this->limit=$legacy?5000:max(1,min(500,(int)($params['params']['items_per_page']??100)));
 			$needsIds=!in_array($action,['get_live_categories','get_vod_categories','get_series_categories'],true);
 			$this->userInfo=UserRepository::getAdmittedCatalogInfo($admitted,$needsIds,$needsIds?(CacheReader::get('bouquets')?:null):null);
 			if(!$this->userInfo||empty($this->userInfo['enabled'])||empty($this->userInfo['admin_enabled'])||($this->userInfo['exp_date']!==null&&(int)$this->userInfo['exp_date']<=time()))throw new \RuntimeException('MASTER_CATALOG_REFUSED');
 			BruteforceGuard::checkAuthFlood($this->userInfo);
 			$this->domainName=DomainResolver::resolve(SERVER_ID);$this->domain=parse_url($this->domainName,PHP_URL_HOST)?:'';
+			if($legacy&&in_array($action,['get_live_streams','get_vod_streams','get_series'],true)){
+				$this->prepareTrendLegacyPage($action,isset($rRequest['category_id'])?(int)$rRequest['category_id']:null);
+				// Read full metadata only for the selected page, even with a cold/stale cache.
+				$rCached=false;$this->offset=0;$this->limit=0;$this->trendLegacyPagePrepared=true;
+			}
 			$answer=$this->dispatch($action,$needsIds?null:(CacheReader::get('categories')?:[]));
 			return is_array($answer)?$answer:[];
-		}finally{$rRequest=$previous;}
+		}finally{$rRequest=$previous;$rCached=$previousCached;$this->trendLegacyPagePrepared=$previousPrepared;}
+	}
+
+	/** Category filtering precedes paging; rights have already been freshly admitted. */
+	private function prepareTrendLegacyPage(string $action,?int $category): void {
+		global $rSettings,$db;
+		$kind=match($action){'get_live_streams'=>'live','get_vod_streams'=>'movie',default=>'series'};
+		$field=match($kind){'live'=>'live_ids','movie'=>'vod_ids',default=>'series_ids'};
+		$cfg=\XcVm\Domain\Stream\CategoryTemplateService::getCustomCategoryConfig($this->userInfo['custom_data']??null,$kind);
+		if($category!==null&&in_array($category,$cfg['hide_ids'],true)){
+			$this->userInfo[$field]=[];if($kind==='live')$this->userInfo['radio_ids']=[];return;
+		}
+		$ids=$this->userInfo[$field]??[];
+		if($kind==='live')$ids=array_merge($ids,$this->userInfo['radio_ids']??[]);
+		if($this->offset>=count($ids))$ids=[];
+		elseif($kind==='series'){
+			if(!empty($rSettings['vod_sort_newest']))$ids=StreamSorter::sortSeries($ids,$this->userInfo);
+			$ids=CatalogMirrorOrder::seriesIds($ids);
+		}else{
+			$ids=CatalogMirrorOrder::ids(StreamSorter::sortChannels($ids,$this->userInfo));
+		}
+		$this->userInfo[$field]=TrendLegacyCatalogPager::page($db,$ids,$category,$this->offset,5000,$kind==='series'?'series':'stream');
+		if($kind==='live')$this->userInfo['radio_ids']=[];
 	}
 
 	private function dispatch($rAction, $rCategories) {
@@ -857,7 +889,7 @@ class PlayerApiController {
 			if (count($this->userInfo['live_ids']) > 0) {
 				$rWhereV = $rWhere = [];
 
-				if (!empty($rCategoryIDSearch)) {
+				if (!empty($rCategoryIDSearch) && !$this->trendLegacyPagePrepared) {
 					$rWhere[] = "JSON_CONTAINS(`category_id`, ?, '\$')";
 					$rWhereV[] = $rCategoryIDSearch;
 				}
@@ -1040,7 +1072,7 @@ class PlayerApiController {
 			if (count($this->userInfo['vod_ids']) > 0) {
 				$rWhereV = $rWhere = [];
 
-				if (!empty($rCategoryIDSearch)) {
+				if (!empty($rCategoryIDSearch) && !$this->trendLegacyPagePrepared) {
 					$rWhere[] = "JSON_CONTAINS(`category_id`, ?, '\$')";
 					$rWhereV[] = $rCategoryIDSearch;
 				}

@@ -14,6 +14,18 @@ final class LegacyMasterRequest {
     private static function xorBytes(string $data,string $key): string {
         $length=strlen($data);return $length===0?'':$data^substr(str_repeat($key,intdiv($length+strlen($key)-1,strlen($key))),0,$length);
     }
+    /** Only the trusted legacy profile uses LOCAL's missing-input response. */
+    public static function missingEnvelope(array $query,array $form,string $contentType,string $body): bool {
+        if(strlen($body)>32768)return false;
+        foreach([$query,$form] as $input)if(array_key_exists('json',$input)&&$input['json']!==null)return false;
+        $type=strtolower(trim(explode(';',$contentType,2)[0]));
+        if((str_contains($type,'/json')||str_contains($type,'+json'))&&trim($body)!==''){
+            try{$outer=json_decode($body,false,4,JSON_THROW_ON_ERROR);}catch(\JsonException){return false;}
+            if(!$outer instanceof \stdClass)return false;
+            if(property_exists($outer,'json')&&$outer->json!==null)return false;
+        }
+        return true;
+    }
     /** Laravel's legacy input('json') accepted query, form and JSON envelopes. */
     public static function payload(array $query,array $form,string $contentType,string $body): string {
         if(strlen($body)>32768)throw new \RuntimeException('LEGACY_MASTER_ENVELOPE');
@@ -70,10 +82,12 @@ final class LegacyMasterRequest {
         if($value!==null&&!is_scalar($value)||is_float($value)&&!is_finite($value))throw new \RuntimeException('LEGACY_MASTER_RESPONSE');
     }
     /** The original controller returns raw XOR(JSON), not Base64, in responses. */
-    public static function encodeResponse(array $response,string $configuredKey): string {
+    public static function encodeResponse(array $response,string $configuredKey,int $maximumBytes=self::MAX_RESPONSE): string {
+        // Only server-selected profiles may enlarge responses; request parsing is unchanged.
+        if(!in_array($maximumBytes,[self::MAX_RESPONSE,33554432],true))throw new \RuntimeException('LEGACY_MASTER_RESPONSE_LIMIT');
         self::key($configuredKey);self::responseTree($response);
         try{$json=json_encode($response,JSON_THROW_ON_ERROR);}catch(\JsonException){throw new \RuntimeException('LEGACY_MASTER_RESPONSE');}
-        if(strlen($json)>self::MAX_RESPONSE)throw new \RuntimeException('LEGACY_MASTER_RESPONSE_SIZE');
+        if(strlen($json)>$maximumBytes)throw new \RuntimeException('LEGACY_MASTER_RESPONSE_SIZE');
         return self::xorBytes($json,$configuredKey);
     }
 }

@@ -119,6 +119,10 @@ jobs:
       - run: python3 tests/reseller-workflows.py
       - run: npm install --prefix "$RUNNER_TEMP/horus-migration-browser" --no-save --ignore-scripts playwright-core@1.65.1
       - run: php tests/native-trend-rpc.php
+      - run: php tests/trend-local-v1-profile.php
+      - run: php tests/trend-legacy-pager.php
+      - run: php tests/trend-stream-order.php
+      - run: php tests/trend-profile-endpoint.php
       - run: python3 tests/imported-reseller-mysql.py
       - run: python3 tests/native-trend-mysql.py
         env:

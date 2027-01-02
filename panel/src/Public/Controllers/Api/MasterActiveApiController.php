@@ -22,12 +22,16 @@ final class MasterActiveApiController extends BaseApiController {
         if(Maintenance::active(is_array($rSettings)?$rSettings:[])){http_response_code(503);return;}
         if((int)($_SERVER['CONTENT_LENGTH']??0)>32768){http_response_code(400);return;}
         $input=fopen('php://input','rb');$body=is_resource($input)?stream_get_contents($input,32769):'';if(is_resource($input))fclose($input);
+        $responseProfile=$external?($config['response_profile']??'main_v1'):'main_v1';
+        if($responseProfile==='trend_local_v1'&&LegacyMasterRequest::missingEnvelope($_GET,$_POST,(string)($_SERVER['CONTENT_TYPE']??''),is_string($body)?$body:'')){
+            $this->deny=false;header('Content-Type: application/json');echo '{"error":"Invalid JSON format"}';return;
+        }
         try{$payload=LegacyMasterRequest::payload($_GET,$_POST,(string)($_SERVER['CONTENT_TYPE']??''),is_string($body)?$body:'');}catch(\Throwable){http_response_code(400);return;}
         try {
             $base=DomainResolver::resolve(defined('SERVER_ID')?(int)SERVER_ID:1);
             if($external){
                 $selector=new MasterLegacySelector($db->dbh);
-                $endpoint=new MasterLegacyEndpoint($service,$config['context_id'],$config['wire_key'],static fn(array $line,string $action,array $params):array=>(new PlayerApiController())->forMasterCompatibility($line,$action,$params),$base,static fn(string $context,string $code,array $device):?string=>$selector->resolve($context,$code,$device));
+                $endpoint=new MasterLegacyEndpoint($service,$config['context_id'],$config['wire_key'],static fn(array $line,string $action,array $params,string $profile='main_v1'):array=>(new PlayerApiController())->forMasterCompatibility($line,$action,$params,null,$profile),$base,static fn(string $context,string $code,array $device):?string=>$selector->resolve($context,$code,$device),$responseProfile);
             }else{
                 $endpoint=new NativeTrendEndpoint(new NativeTrendActivation($db),$config['wire_key'],static fn(array $line,string $action,array $params):array=>(new PlayerApiController())->forNativeTrend($line,$action,$params),$base);
             }
