@@ -18,6 +18,18 @@ require_once MAIN_HOME.'vendor/autoload.php';
 $_SERVER['SERVER_ADDR']='127.0.0.1';
 if(($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https')$_SERVER['HTTPS']='on';
 if(($_SERVER['REMOTE_ADDR']??'')==='127.0.0.1' && filter_var($_SERVER['HTTP_X_REAL_IP']??'',FILTER_VALIDATE_IP))$_SERVER['REMOTE_ADDR']=$_SERVER['HTTP_X_REAL_IP'];
+// A stateless reseller integration remains on MAIN when its graphical UI is
+// hosted. It never enters a browser session or the unrestricted REST surface.
+if(parse_url($_SERVER['REQUEST_URI']??'',PHP_URL_PATH)==='/api/reseller/v1') {
+    require_once __DIR__.'/ResellerApiListener.php';
+    $resellerAnswer=HorusResellerApiListener::route($_SERVER,
+        static fn():string=>(string)file_get_contents('php://input',false,null,0,HorusResellerApiListener::MAX_BODY+1),
+        static function(array $request):array {
+            \XcVm\Infrastructure\Bootstrap\WebApiBootstrap::init('reseller');
+            return (new \XcVm\Public\Controllers\Api\ResellerIntegrationController())->index($request);
+        });
+    HorusResellerApiListener::emit($resellerAnswer);return;
+}
 $path=(string)parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
 if(isset($_SERVER['HTTP_X_HORUS_ORIGINAL_KEY'])&&str_starts_with($path,'/horus_xc/')) {
     require_once __DIR__.'/OriginalPanelPeer.php';
@@ -49,6 +61,7 @@ if($path==='/horus-activation/v1/relay'){require __DIR__.'/activation-relay.php'
 // Activation profiles cannot take over media or management routes. A bad
 // control registry must not interrupt the independent streaming data plane.
 $activationControlPath = !str_starts_with($path, '/horus_xc/')
+    && !str_starts_with($path, '/api/reseller')
     && !(class_exists('HorusProxyPeer', false) && HorusProxyPeer::isStreamingPath($path))
     && !str_starts_with($path, '/playlist/')
     && !in_array($path, ['/horus_xc','/player_api.php','/get.php','/playlist','/playlist.php','/api/playlist','/epg','/xmltv.php','/enigma2.php','/metrics'], true);

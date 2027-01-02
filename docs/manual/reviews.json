@@ -305,6 +305,18 @@
       "review_note": "Reviewed the long HTTP activation route fix: exact escaped PCRE matching replaces literal nginx map hash keys so allowed host/path lengths work under the default nginx configuration. Public protocols, 64-route bound, private verified TLS, fail-closed URL validation and existing client policies remain unchanged. Actual nginx maximum-length, IPv6, neighbor and newline tests pass.",
       "basis_revision": "8caa36ceabce1682a75e1ad26c93f30f8e59e142",
       "review_id": "dacb9999a331d3a4938ddbb81071639cdd3e2fa33081ac17a28b913311e56236"
+    },
+    {
+      "reviewed_on": "2027-01-02",
+      "review_note": "Reviewed optional Trend reseller HTTPS bridge, native ownership proofs, decimal debit and idempotency, read-only imported mutations, scoped token permissions and bounded index maintenance; documented separate local and remote workflows.",
+      "basis_revision": "b3bcd4ffa41c4e6fef17a0372a45b058fd8dde5b",
+      "review_id": "45a4adf412a466927a708b3a38310ede4ec0c4855678a04dfb6946f32fcf2229"
+    },
+    {
+      "reviewed_on": "2027-01-02",
+      "review_note": "Reviewed final bounded HTTPS request validation, token scopes, canonical ownership, decimal credit ledger and idempotent issuance; real isolated MySQL and HTTP legacy activation/replay passed, and imported mutators remain unavailable. Updated optional Trend connection and index instructions.",
+      "basis_revision": "b3bcd4ffa41c4e6fef17a0372a45b058fd8dde5b",
+      "review_id": "b85bda0b65ca538ed4a03393971e9d230c49983a605c5ba000e0064a9a3bbdb3"
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "deployment/activation_http_nginx.py": "1b22a67d46940fe4aac62541d5354ec5b0bb11672e968f7eb2a8dcf8665f7cd0",
+  "deployment/activation_http_nginx.py": "102490091fdfc7e732a137b2c0b841fcce968dd94b38d0228f4f222a2959f6ba",
   "deployment/bootstrap-main-ip.sh": "bb372182140d1028833e32c894cf5fe1016f372bdbe291428b102ac3b588cb0b",
   "deployment/cache_incremental.php": "e387427f213cfbf78b466ae39434054d551c90d8e89f784b78df0ad3790fd47d",
   "deployment/configure.py": "46dcafb2dd8a66a05d61761a6dbff1e78a101fbb640be2797910efd43f977f8d",

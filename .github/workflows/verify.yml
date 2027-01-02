@@ -119,6 +119,7 @@ jobs:
       - run: python3 tests/reseller-workflows.py
       - run: npm install --prefix "$RUNNER_TEMP/horus-migration-browser" --no-save --ignore-scripts playwright-core@1.65.1
       - run: php tests/native-trend-rpc.php
+      - run: python3 tests/imported-reseller-mysql.py
       - run: python3 tests/native-trend-mysql.py
         env:
           NODE_PATH: ${{ runner.temp }}/horus-migration-browser/node_modules
@@ -181,6 +182,7 @@ jobs:
       - run: php tests/activation-services.php
       - run: php tests/activation-scope-lock.php
       - run: php tests/activation-http-entry.php
+      - run: php tests/reseller-integration-api.php
       - run: php tests/activation-main-health.php
       - run: php tests/activation-server-installation.php
       - run: php tests/activation-server-admin.php

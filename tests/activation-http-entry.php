@@ -19,7 +19,7 @@ try{
  $spoof=$server;$spoof['REMOTE_ADDR']='8.8.4.4';$spoof=HorusActivationPublicListener::resolve($spoof);check($spoof['HORUS_ACTIVATION_HTTP_ENTRY']===false,'remote headers never assert trusted HTTP entry');
  $tls=$server;$tls['HTTP_X_HORUS_PUBLIC_SCHEME']='https';$tls=HorusActivationPublicListener::resolve($tls);check($tls['HORUS_ACTIVATION_HTTP_ENTRY']===false,'HTTPS unchanged by HTTP marker');
  $legacy=$registry;unset($legacy['nodes'][1]['routes'][0]['protocol']);saveRegistry($file,$legacy);check(HorusActivationPublicListener::httpEntryFailure($resolved,$dir)['status']===403,'old routes remain HTTPS');
- foreach(['/vauth/token','/horus_xc/users','/get.php','/api/playlist','/horus-activation/v1/relay'] as $path){$bad=$registry;$bad['nodes'][1]['routes'][0]['path']=$path;saveRegistry($file,$bad);$request=$resolved;$request['REQUEST_URI']=$path;check(HorusActivationPublicListener::httpEntryFailure($request,$dir)['status']===503,'malformed stored policy cannot publish protected path');}
+ foreach(['/vauth/token','/horus_xc/users','/get.php','/api/playlist','/api/reseller','/api/reseller/v1','/horus-activation/v1/relay'] as $path){$bad=$registry;$bad['nodes'][1]['routes'][0]['path']=$path;saveRegistry($file,$bad);$request=$resolved;$request['REQUEST_URI']=$path;check(HorusActivationPublicListener::httpEntryFailure($request,$dir)['status']===503,'malformed stored policy cannot publish protected path');}
  file_put_contents($file,'{');check(HorusActivationPublicListener::httpEntryFailure($resolved,$dir)['status']===503,'corrupt policy fails closed before core');
  check(!class_exists('XC_VM',false),'rejected requests never initialize database');
  echo 'PASS HTTP activation entry: '.$checks." checks\n";

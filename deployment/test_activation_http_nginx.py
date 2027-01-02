@@ -131,7 +131,7 @@ class PolicyTests(GateFixture):
                 with self.assertRaises(ValueError): self.gate.policy()
 
     def test_administration_media_and_internal_paths_cannot_be_added(self):
-        for path in ['/horus_xc/login', '/horus-activation/v1/relay', '/horus-connect/rpc', '/cluster/status', '/play/token.ts', '/live/a/b/1.ts', '/movie/a/b/1.mkv', '/api/playlist', '/get.php', '/player_api.php']:
+        for path in ['/horus_xc/login', '/horus-activation/v1/relay', '/horus-connect/rpc', '/cluster/status', '/play/token.ts', '/live/a/b/1.ts', '/movie/a/b/1.mkv', '/api/playlist', '/api/reseller', '/api/reseller/v1', '/get.php', '/player_api.php']:
             with self.subTest(path=path):
                 self.write_policy([self.route(path)])
                 with self.assertRaisesRegex(ValueError, 'RESERVED_ACTIVATION_PATH'): self.gate.policy()

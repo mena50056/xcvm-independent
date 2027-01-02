@@ -41,7 +41,7 @@ def host(value):
 def route_path(value):
     if not isinstance(value, str) or len(value) > 200 or not re.fullmatch(r'/[A-Za-z0-9][A-Za-z0-9_./-]*', value) or '..' in value or '//' in value:
         raise ValueError('INVALID_ACTIVATION_PATH')
-    if re.match(r'^/(?:horus_xc|admin|horus-connect|horus-proxy|horus-activation|cluster|xc_fanout[^/]*|play|auth|vauth|hls|key|live|movie|series|timeshift|playlist|epg|metrics|config|bin|status|nginx_status)(?:/|$)', value) or value in ['/get.php','/player_api.php','/playlist.php','/api/playlist','/xmltv.php','/enigma2.php']:
+    if re.match(r'^/(?:horus_xc|admin|horus-connect|horus-proxy|horus-activation|cluster|xc_fanout[^/]*|play|auth|vauth|hls|key|live|movie|series|timeshift|playlist|epg|metrics|config|bin|status|nginx_status|api/reseller)(?:/|$)', value) or value in ['/get.php','/player_api.php','/playlist.php','/api/playlist','/xmltv.php','/enigma2.php']:
         raise ValueError('RESERVED_ACTIVATION_PATH')
     return value
 
