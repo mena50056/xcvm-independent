@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "reviewed_on": "2027-01-02",
-  "review_note": "Reviewed explicit public HTTP and HTTPS activation routes, paired IP URLs and scope cloning, existing HTTPS compatibility, exact MAIN HTTP nginx gates and fail-closed registry checks, root watcher installation and TLS certificate renewal coexistence; internal signed verified HTTPS and customer account invariants remain required.",
-  "basis_revision": "f48a53f82f71a0011a4eaf76177b88e2ca60106e",
+  "review_note": "Reviewed the long HTTP activation route fix: exact escaped PCRE matching replaces literal nginx map hash keys so allowed host/path lengths work under the default nginx configuration. Public protocols, 64-route bound, private verified TLS, fail-closed URL validation and existing client policies remain unchanged. Actual nginx maximum-length, IPv6, neighbor and newline tests pass.",
+  "basis_revision": "8caa36ceabce1682a75e1ad26c93f30f8e59e142",
   "sources": {
     "deployment/activation_agent.py": "fd02a2a6ce5c64407007d07d79f441bf3b0da028ec2ee8fe9b45ebd95fce6193",
     "deployment/activation_config.py": "5e5cf31a877eac2fae036757cbe1b3c5f6049e7fdd186386bffda80351b32d7d",
-    "deployment/activation_http_nginx.py": "714d3726d3c2b7493de5ba739193ae9bd027c8559c8851488aa40e5003f9c006",
+    "deployment/activation_http_nginx.py": "1b22a67d46940fe4aac62541d5354ec5b0bb11672e968f7eb2a8dcf8665f7cd0",
     "deployment/apply-lb-button.py": "d3cdd05514fd774fb019df9066670d7ca341b9f6c481d967b4b826c430048004",
     "deployment/backup_hosted_registry.py": "b11aeda34943edb8ec462ee1ccc366856ded2f6a0fd48f50476a60fa57b39a6c",
     "deployment/bootstrap-main-ip.sh": "bb372182140d1028833e32c894cf5fe1016f372bdbe291428b102ac3b588cb0b",
@@ -39,7 +39,7 @@
     "deployment/install.py": "fa39116f6b616d62f6dd2a67a6ca4ab816f226d94c0c39b5e979088a949a5255",
     "deployment/install_activation.py": "68c28c7dad44771b42aaf7d499badbfebd6af0a828100c5c68295932887e292c",
     "deployment/install_proxy.py": "fed8412111b720fa606618e497ece75ad442199fef3b8c035d44311340ce2355",
-    "deployment/lb-button-manifest.json": "8e3bb070c39c77a6c69fa56314f5a00c263b93c41ec68948eb118d5843ac0ee4",
+    "deployment/lb-button-manifest.json": "f45ec46ac026d5d3ec03b8cb1e05e80d64bf7fc73d09535ab397845db73228f5",
     "deployment/lifecycle_remote.py": "e6172b0ebeadcdd2e993d00dbf830c536473644ef5b387456761f26e00edcc5e",
     "deployment/main_ip_tls.py": "898507e25d67a1b22b398c2df3d03fb23b0398c94fb3af6bb224f53d475eb069",
     "deployment/maintenance.php": "08458c5b432505796d352e5454ca10305cb89dae04558ff0685a025ee8efa80f",
@@ -3190,5 +3190,5 @@
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
   "journeys_sha256": "4f7f58083a56aa91314cab7269213ce2b774fc67e43a28cae6107407e4d8c977",
-  "review_id": "af7b3d8ee8befd902e84474d51d1c1a36db8a673ea92f8364b3246b3d2af54f8"
+  "review_id": "dacb9999a331d3a4938ddbb81071639cdd3e2fa33081ac17a28b913311e56236"
 }

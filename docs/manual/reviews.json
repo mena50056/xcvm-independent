@@ -299,6 +299,12 @@
       "review_note": "Reviewed explicit public HTTP and HTTPS activation routes, paired IP URLs and scope cloning, existing HTTPS compatibility, exact MAIN HTTP nginx gates and fail-closed registry checks, root watcher installation and TLS certificate renewal coexistence; internal signed verified HTTPS and customer account invariants remain required.",
       "basis_revision": "f48a53f82f71a0011a4eaf76177b88e2ca60106e",
       "review_id": "af7b3d8ee8befd902e84474d51d1c1a36db8a673ea92f8364b3246b3d2af54f8"
+    },
+    {
+      "reviewed_on": "2027-01-02",
+      "review_note": "Reviewed the long HTTP activation route fix: exact escaped PCRE matching replaces literal nginx map hash keys so allowed host/path lengths work under the default nginx configuration. Public protocols, 64-route bound, private verified TLS, fail-closed URL validation and existing client policies remain unchanged. Actual nginx maximum-length, IPv6, neighbor and newline tests pass.",
+      "basis_revision": "8caa36ceabce1682a75e1ad26c93f30f8e59e142",
+      "review_id": "dacb9999a331d3a4938ddbb81071639cdd3e2fa33081ac17a28b913311e56236"
     }
   ]
 }

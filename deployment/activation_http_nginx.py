@@ -137,7 +137,14 @@ class ActivationHttpNginx:
         rows = ['# Managed exact HTTP activation tuples. No authentication data.', 'map "$host|$server_port|$uri" $horus_activation_http_allowed {', '    default 0;']
         for hostname, port, path in tuples:
             names = [hostname, '[' + hostname + ']'] if ':' in hostname else [hostname]
-            for name in names: rows.append('    "' + name + '|' + str(port) + '|' + path + '" 1;')
+            for name in names:
+                # Literal map keys share nginx's global hash bucket size. A
+                # valid long host/path can exceed it even with only two routes.
+                # At most 64 tuples are registered: exact anchored expressions
+                # avoid that global setting and keep unrelated HTTP denied.
+                # nginx consumes one quoting layer before compiling the regex.
+                pattern = r'\A' + re.escape(name + '|' + str(port) + '|' + path) + r'\z'
+                rows.append('    "~' + pattern.replace('\\', '\\\\') + '" 1;')
         return '\n'.join(rows + ['}', ''])
 
     def location_text(self, code=308):

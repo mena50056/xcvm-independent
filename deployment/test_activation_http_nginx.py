@@ -183,9 +183,10 @@ class RenderAndApplyTests(GateFixture):
         rendered = self.gate.map_text([('activation.test', 80, '/api/active'), ('::1', 80, '/qa/activate')])
         self.assertIn('map "$host|$server_port|$uri"', rendered)
         self.assertIn('default 0;', rendered)
-        self.assertIn('"activation.test|80|/api/active" 1;', rendered)
-        self.assertIn('"[::1]|80|/qa/activate" 1;', rendered)
-        self.assertNotIn('~', rendered)
+        self.assertIn(r'"~\\Aactivation\\.test\\|80\\|/api/active\\z" 1;', rendered)
+        self.assertIn(r'"~\\A::1\\|80\\|/qa/activate\\z" 1;', rendered)
+        self.assertIn(r'"~\\A\\[::1\\]\\|80\\|/qa/activate\\z" 1;', rendered)
+        self.assertNotIn('map_hash_', rendered)
 
     def test_patch_preserves_acme_tls_server_and_existing_redirect_code(self):
         source = self.site_source(301) + '\nserver { listen 443 ssl; location / { return 404; } }\n'
@@ -374,7 +375,13 @@ http {
         if args == ['nginx', '-t']:
             return subprocess.run(self.command + ['-t'], capture_output=True, check=True, timeout=5)
         if args == ['systemctl', 'reload', 'nginx']:
-            if self.process is not None: os.kill(self.process.pid, signal.SIGHUP)
+            if self.process is not None:
+                children = pathlib.Path('/proc/' + str(self.process.pid) + '/task/' + str(self.process.pid) + '/children')
+                previous = children.read_text().split()
+                os.kill(self.process.pid, signal.SIGHUP)
+                deadline = time.monotonic() + 3
+                while any(pathlib.Path('/proc/' + pid).exists() for pid in previous) and time.monotonic() < deadline: time.sleep(.02)
+                self.assertFalse(any(pathlib.Path('/proc/' + pid).exists() for pid in previous), 'Owned nginx must finish replacing its previous worker')
             return subprocess.CompletedProcess(args, 0)
         raise AssertionError('Unexpected service command')
 
@@ -412,6 +419,51 @@ http {
         self.assertEqual(self.gate.apply(), dict(changed=False, entries=1))
         self.assertEqual(self.calls, [])
         self.assertEqual(self.request('/qa/activate')[0], 200)
+
+    def test_real_maximum_host_and_path_compile_and_match_only_the_exact_tuple(self):
+        hostname = '.'.join(['a' * 63, 'b' * 63, 'c' * 63, 'd' * 61])
+        path = '/qa/' + 'x' * 196
+        self.assertEqual((len(hostname), len(path)), (253, 200))
+        self.write_policy([self.route(path, host=hostname)])
+        try: self.gate.apply()
+        except subprocess.CalledProcessError as error:
+            self.fail('Owned nginx rejected the bounded maximum tuple: ' + error.stderr.decode())
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and self.request(path, hostname)[0] != 200: time.sleep(.02)
+        self.assertEqual(self.request(path, hostname)[0], 200)
+        count = len(self.backend.seen)
+        for host, target in [('z' + hostname[1:], path), (hostname, path[:-1] + 'y'), (hostname, path + '/extra')]:
+            self.assertEqual(self.request(target, host)[0], 308)
+        self.assertEqual(len(self.backend.seen), count)
+
+    def test_real_map_regex_metacharacters_cannot_match_neighboring_urls(self):
+        self.write_policy([self.route('/qa/a.b_c-d', host='edge-1.activation.test')])
+        self.gate.apply()
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and self.request('/qa/a.b_c-d', 'edge-1.activation.test')[0] != 200: time.sleep(.02)
+        self.assertEqual(self.request('/qa/a.b_c-d', 'edge-1.activation.test')[0], 200)
+        count = len(self.backend.seen)
+        for host, target in [('edge-1xactivation.test', '/qa/a.b_c-d'), ('edge-1.activation.test', '/qa/axb_c-d'),
+                             ('edge-1.activation.test', '/qa/a.b_c-d/extra'), ('edge-1.activation.test', '/qa/a.b_c-d-other')]:
+            self.assertEqual(self.request(target, host)[0], 308)
+        self.assertIn(self.request('/qa/a.b_c-d%0A', 'edge-1.activation.test')[0], [308, 400])
+        self.assertEqual(len(self.backend.seen), count)
+
+    def test_real_bare_and_bracketed_ipv6_map_aliases_are_exact(self):
+        # A standard IPv6 Host supplies the bracketed nginx $host form. An
+        # HTTP/1.0 request without Host uses this server_name as the bare form.
+        self.site.write_text(self.site.read_text(encoding='utf-8').replace('server_name _;', 'server_name ::1;'), encoding='utf-8')
+        self.write_policy([self.route('/qa/ipv6', host='[::1]')])
+        self.gate.apply()
+        self.assertEqual(self.request('/qa/ipv6', '[::1]')[0], 200)
+        with socket.create_connection(('127.0.0.1', self.port), timeout=5) as stream:
+            stream.sendall(b'GET /qa/ipv6 HTTP/1.0\r\nConnection: close\r\n\r\n')
+            response = http.client.HTTPResponse(stream); response.begin()
+            self.assertEqual(response.status, 200); response.read()
+        count = len(self.backend.seen)
+        self.assertEqual(self.request('/qa/ipv6', '[::2]')[0], 308)
+        self.assertEqual(self.request('/qa/ipv6/extra', '[::1]')[0], 308)
+        self.assertEqual(len(self.backend.seen), count)
 
 
 if __name__ == '__main__': unittest.main()
