@@ -329,6 +329,12 @@
       "review_note": "Reviewed trusted Trend LOCAL-compatible response profile, 5000-row category paging, activation message and field parity, safe MAIN playback URLs, bounded response and relay limits, and stale order-cache preservation. Added Arabic API examples and operator steps; settings UI defaults unchanged. Source tests and disposable MySQL HTTP verification passed; production deployment remains separate.",
       "basis_revision": "4bbe0ff26a0ed4c0d14debe8420274446b9a2d0c",
       "review_id": "cf0dd7bec9909701740cce1c5601a3f37795e0bd0acac78291b1a20da8f855c8"
+    },
+    {
+      "reviewed_on": "2027-01-02",
+      "review_note": "Reviewed the installer checksum manifest after adding the series ID ordering helper used by Trend compatibility. Refreshed only its CatalogMirrorOrder source SHA; the patch allowlist and all installer behavior, privileges, defaults and customer data remain unchanged. Linux installer integrity and dependency-order checks passed.",
+      "basis_revision": "4c6668a0b3745198e30e338d837843eaf08b397f",
+      "review_id": "775e03bf8b61a755a9f19f1652dc0fd7a466e0d3cfdb6be2af2f21c66578aafe"
     }
   ]
 }

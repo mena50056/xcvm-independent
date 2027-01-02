@@ -25,7 +25,7 @@
   "panel/src/Core/Cache/IncrementalCatalogCache.php": "29f1ea176014bdd67eb24c1de74a15f8e2edb547cb0a3751dd8c0df3b131dc20",
   "panel/src/Core/Database/QueryHelper.php": "c338e54e227d211f8119f5b1128b8763e1d72e9526452916c00ae9c7d01c07df",
   "panel/src/Domain/Cluster/ClusterRoute.php": "b29ea88af232d9e2d866b9dfa536e5ebc5dd71ddeb3147847b723658db9dc56c",
-  "panel/src/Domain/External/CatalogMirrorOrder.php": "dffd582947614892c6133fbc3d590ff8a9e2b608922dcb04e924d44590c6f9e4",
+  "panel/src/Domain/External/CatalogMirrorOrder.php": "8c3bdce3d99ce84afd301760507afb1b9e3c9d2ab6b625c7a9442dbcd52abf52",
   "panel/src/Domain/Server/ServerService.php": "dce91f7961f46742a3694a409ab2ed8601cca4206a13893b5c303742966932ee",
   "panel/src/Domain/Stream/StreamProcess.php": "3c9df297caf26f15251072767ce458ba6d2dd6d264155aaeab393a37c4ec77b1",
   "panel/src/Streaming/Codec/SourceProtection.php": "d3c02f71058cff64a1eaf06b2655597d9f919afbfa6b78e4982ebda4abd3c545",

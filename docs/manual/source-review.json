@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2027-01-02",
-  "review_note": "Reviewed trusted Trend LOCAL-compatible response profile, 5000-row category paging, activation message and field parity, safe MAIN playback URLs, bounded response and relay limits, and stale order-cache preservation. Added Arabic API examples and operator steps; settings UI defaults unchanged. Source tests and disposable MySQL HTTP verification passed; production deployment remains separate.",
-  "basis_revision": "4bbe0ff26a0ed4c0d14debe8420274446b9a2d0c",
+  "review_note": "Reviewed the installer checksum manifest after adding the series ID ordering helper used by Trend compatibility. Refreshed only its CatalogMirrorOrder source SHA; the patch allowlist and all installer behavior, privileges, defaults and customer data remain unchanged. Linux installer integrity and dependency-order checks passed.",
+  "basis_revision": "4c6668a0b3745198e30e338d837843eaf08b397f",
   "sources": {
     "deployment/activation_agent.py": "fd02a2a6ce5c64407007d07d79f441bf3b0da028ec2ee8fe9b45ebd95fce6193",
     "deployment/activation_config.py": "5e5cf31a877eac2fae036757cbe1b3c5f6049e7fdd186386bffda80351b32d7d",
@@ -39,7 +39,7 @@
     "deployment/install.py": "fa39116f6b616d62f6dd2a67a6ca4ab816f226d94c0c39b5e979088a949a5255",
     "deployment/install_activation.py": "68c28c7dad44771b42aaf7d499badbfebd6af0a828100c5c68295932887e292c",
     "deployment/install_proxy.py": "fed8412111b720fa606618e497ece75ad442199fef3b8c035d44311340ce2355",
-    "deployment/lb-button-manifest.json": "4afe4a9766ea92c3099649c75a285554fb05a0b964abcbdafcd8fa5d1990e2da",
+    "deployment/lb-button-manifest.json": "423658453015a050d39f75444a7be261f2534d40f92fe935a5ae72970d0a3658",
     "deployment/lifecycle_remote.py": "e6172b0ebeadcdd2e993d00dbf830c536473644ef5b387456761f26e00edcc5e",
     "deployment/main_ip_tls.py": "898507e25d67a1b22b398c2df3d03fb23b0398c94fb3af6bb224f53d475eb069",
     "deployment/maintenance.php": "08458c5b432505796d352e5454ca10305cb89dae04558ff0685a025ee8efa80f",
@@ -3197,5 +3197,5 @@
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
   "journeys_sha256": "45fee0672c33a8deab2c037b202370b603f4259ad03cfde91585b6368ba7a9a9",
-  "review_id": "cf0dd7bec9909701740cce1c5601a3f37795e0bd0acac78291b1a20da8f855c8"
+  "review_id": "775e03bf8b61a755a9f19f1652dc0fd7a466e0d3cfdb6be2af2f21c66578aafe"
 }
