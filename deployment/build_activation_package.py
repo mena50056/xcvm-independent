@@ -14,17 +14,20 @@ This code package contains no enrollment, account database or private key.
 Transfer a separate MAIN-created {enrollment,config} private plan as mode 0600.
 Optional wrapper tls:{mode:provided,cert_file:...,key_file:...} selects local files
 without changing the signed config wire. Private key bytes never return to MAIN.
-Provide a valid TLS certificate and key at the remote paths in config.tls.
+Client routes explicitly select HTTP or HTTPS; omitted protocol means HTTPS.
+HTTP-only listener plans require no public certificate or private-key files.
+HTTP carries activation requests and responses without transport encryption.
+For HTTPS listeners, provide a valid TLS certificate and key in config.tls.
 The key must have no group write/execute or other-user permissions (0600 preferred).
-Certificates must have a system-trusted chain and cover every configured host.
+Certificates must have a system-trusted chain and cover every HTTPS route host.
 Existing nodes/proxies may reuse their installed public certificate locally.
 Missing, self-signed, expired or mismatching certificates fail the plan.
 Fresh certificate issuance and renewal are operator prerequisites.
 After source certificate renewal, inspect and apply a new pinned plan to refresh
 the independent service copy; no playback certificate or service is changed.
 Existing MAIN uses direct PHP routing; it does not need this sidecar.
-Existing LB/proxy uses a dedicated FREE TLS port (normally 8444).
-Shared 443 on an existing playback node is unsupported by this package.
+Existing LB/proxy uses dedicated FREE ports (HTTP 8081, HTTPS 8444 normally).
+Shared 80/443 on an existing playback node is unsupported by this package.
 Fresh activation-only hosts can use 80/443 only when free.
 
 Inspect as root without changing any services or files:
@@ -34,6 +37,7 @@ After approval, pin the observed values (replace the placeholders):
   python3 install_activation.py --plan-json /root/activation-private.json --apply --expected-plan-sha256 PLAN_HASH --expected-machine-id MACHINE_ID
 Only horus-activation.service is installed/restarted. Playback services are preserved.
 The daemon runs as the horus-activation system user; code and unit stay root-owned.
+The relay-to-MAIN connection always uses signed HTTPS, even for HTTP clients.
 MAIN is verified by the system CA store plus any MAIN-supplied public CA.
 There is no TLS verification bypass, redirect following, offline activation or auth retry.
 Public firewall/DNS/certificate issuance are separate operator prerequisites.

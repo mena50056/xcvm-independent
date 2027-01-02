@@ -33,22 +33,35 @@
         finally { busy = false; root.removeAttribute('aria-busy'); }
     }
     function serverChoice() { return (options.servers || []).find(server => server.id === Number(form.elements.server_id.value)); }
+    function defaultPort(protocol) { const server = serverChoice(), existing = server && server.kind !== 'main'; return protocol === 'http' ? existing ? 8081 : 80 : existing ? 8444 : 443; }
+    function canonicalHost(value) { const host = value.trim(); try { return new URL('http://' + (host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host)).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase(); } catch { return host.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase(); } }
+    const identity = route => JSON.stringify([canonicalHost(route.host), route.protocol || 'https', Number(route.port), route.path.trim()]);
+    const nativeClientPaths = ['/api/active', '/api/login', '/api/active_codes', '/api/active_code', '/active_codes.php', '/active_code.php'];
+    function requiresTls(node) { return (node && node.routes || []).some(route => (route.protocol || 'https') === 'https'); }
+    function configureInstallTls(uncertain = false) {
+        const needed = requiresTls(current), installForm = $('activation-install-form');
+        $('activation-tls-notice').textContent = text(needed ? 'tls_notice' : 'http_install_notice');
+        for (const name of ['tls_cert_file', 'tls_key_file']) { const input = installForm.elements[name]; input.parentElement.hidden = uncertain || !needed; input.disabled = uncertain || !needed; input.required = !uncertain && needed && current.install_mode === 'fresh'; if (!needed) input.value = ''; }
+    }
     function updateTarget() {
         const server = serverChoice();
         if (server) form.elements.server_ip.value = server.ip;
         form.elements.server_ip.readOnly = !!server || !!current;
         form.elements.server_id.disabled = !!current;
         $('activation-target-notice').textContent = text(server && server.kind === 'main' ? 'main_notice' : 'port_notice');
+        [...routes.children].forEach(card => card.activationTargetChanged && card.activationTargetChanged());
     }
     function addRoute(route = {}) {
         if (routes.children.length >= 64) return;
         const card = element('section', undefined, 'activation-route'); card.dataset.routeId = route.id || '';
         const toolbar = element('div', undefined, 'activation-toolbar'); card.append(toolbar);
-        field(toolbar, 'enabled', route.enabled || false, 'checkbox'); button('remove', 'remove-route', toolbar);
+        field(toolbar, 'enabled', route.enabled || false, 'checkbox'); const pairButton = button('same_route_http', 'pair-route', toolbar, 'btn btn-sm btn-outline-primary'); button('remove', 'remove-route', toolbar);
         const grid = element('div', undefined, 'activation-grid'); card.append(grid);
         field(grid, 'name', route.name || '').maxLength = 100;
         const host = field(grid, 'host', route.host || form.elements.server_ip.value); host.required = true;
-        const port = field(grid, 'port', route.port || (serverChoice() && serverChoice().kind !== 'main' ? 8444 : 443), 'number'); port.min = 1; port.max = 65535; port.required = true;
+        const protocol = select(grid, 'protocol', [{ value: 'https', label: 'HTTPS' }, { value: 'http', label: 'HTTP' }], route.protocol || 'https');
+        let automaticPort = !route.port || Number(route.port) === defaultPort(protocol.value);
+        const port = field(grid, 'port', route.port || defaultPort(protocol.value), 'number'); port.min = 1; port.max = 65535; port.required = true;
         const path = field(grid, 'path', route.path || '/activation'); path.required = true; path.maxLength = 200;
         const backend = select(grid, 'backend', ['native_rest', 'native_trend_v1', 'imported_trend_v1'].map(value => ({ value, label: value })), route.backend || 'native_rest');
         const scope = select(grid, 'scope', [{ value: 'all', label: text('all') }, { value: 'groups', label: text('selected') }], route.scope || 'all');
@@ -57,6 +70,12 @@
         const pools = select(grid, 'pools', [], route.pool_ids || [], true);
         const key = field(grid, 'key_ref', route.key_ref || ''), certificate = field(grid, 'certificate', route.tls_certificate || 'auto');
         certificate.maxLength = 64; key.maxLength = 64;
+        const transportNotice = element('p', text('http_notice'), 'activation-note'); card.append(transportNotice);
+        const preview = element('output', '', 'activation-route-url'); preview.dir = 'ltr'; preview.setAttribute('aria-label', text('url_preview')); card.append(preview);
+        function updateUrl() { const standard = protocol.value === 'http' ? 80 : 443, authority = host.value.trim(), displayHost = authority.includes(':') && !authority.startsWith('[') ? '[' + authority + ']' : authority; preview.textContent = authority ? protocol.value + '://' + displayHost + (Number(port.value) === standard ? '' : ':' + port.value) + path.value.trim() : ''; const server = serverChoice(), replacesClientRedirect = server && server.kind === 'main' && nativeClientPaths.includes(path.value.trim()); transportNotice.textContent = text('http_notice') + (replacesClientRedirect ? ' ' + text('main_http_override') : ''); }
+        function updateTransport() { if (automaticPort) port.value = defaultPort(protocol.value); certificate.parentElement.hidden = protocol.value !== 'https'; transportNotice.hidden = protocol.value !== 'http'; pairButton.textContent = text(protocol.value === 'http' ? 'same_route_https' : 'same_route_http'); updateUrl(); }
+        protocol.addEventListener('change', updateTransport); port.addEventListener('input', () => { automaticPort = false; updateUrl(); }); host.addEventListener('input', updateUrl); path.addEventListener('input', updateUrl);
+        card.activationTargetChanged = updateTransport;
         function updatePools(selected = []) { pools.replaceChildren(); (options.imported_pools || []).filter(pool => pool.context_id === contexts.value).forEach(pool => { const option = element('option', '#' + pool.id + ' · ' + pool.name); option.value = pool.id; option.selected = selected.map(String).includes(String(pool.id)); pools.append(option); }); }
         function updatePolicy() {
             const imported = backend.value === 'imported_trend_v1', limited = scope.value === 'groups';
@@ -67,15 +86,25 @@
             if (!key.value && imported) key.value = 'legacy';
         }
         backend.addEventListener('change', updatePolicy); scope.addEventListener('change', updatePolicy); contexts.addEventListener('change', () => updatePools());
-        updatePools(route.pool_ids || []); updatePolicy();
+        updatePools(route.pool_ids || []); updatePolicy(); updateTransport();
         card.querySelectorAll('[name]').forEach(input => { input.name = 'route_' + input.name; });
         routes.append(card);
         card.activationValue = () => {
             const imported = backend.value === 'imported_trend_v1', limited = scope.value === 'groups';
             const groupIds = !imported && limited ? values(groups) : [], poolIds = imported && limited ? values(pools) : [];
             if (limited && !(imported ? poolIds : groupIds).length) throw new Error(text('scope_notice'));
-            return { id: card.dataset.routeId, name: grid.querySelector('[name=route_name]').value, host: host.value.trim(), port: Number(port.value), path: path.value.trim(), backend: backend.value, scope: scope.value, group_ids: groupIds, context_id: imported ? contexts.value : null, pool_ids: poolIds, key_ref: backend.value === 'native_rest' ? null : key.value.trim() || null, enabled: toolbar.querySelector('input').checked, tls_certificate: certificate.value.trim() || 'auto' };
+            return { id: card.dataset.routeId, name: grid.querySelector('[name=route_name]').value, host: host.value.trim(), protocol: protocol.value, port: Number(port.value), path: path.value.trim(), backend: backend.value, scope: scope.value, group_ids: groupIds, context_id: imported ? contexts.value : null, pool_ids: poolIds, key_ref: backend.value === 'native_rest' ? null : key.value.trim() || null, enabled: toolbar.querySelector('input').checked, tls_certificate: certificate.value.trim() || 'auto' };
         };
+        card.activationIdentity = () => identity({ host: host.value, protocol: protocol.value, port: port.value, path: path.value });
+        card.activationPair = () => {
+            const invalid = [...card.querySelectorAll('input,select')].find(input => !input.checkValidity()); if (invalid) { invalid.reportValidity(); return; }
+            const value = card.activationValue(), opposite = value.protocol === 'http' ? 'https' : 'http', peer = { ...value, id: '', protocol: opposite, port: defaultPort(opposite) };
+            const server = serverChoice();
+            if (opposite === 'https' && server && server.kind === 'main' && canonicalHost(value.host) === canonicalHost(server.ip) && nativeClientPaths.includes(value.path)) throw new Error(text('pair_main_reserved'));
+            if ([...routes.children].some(other => other.activationIdentity() === identity(peer))) throw new Error(text('pair_exists'));
+            if (!addRoute(peer)) throw new Error(text('route_limit')); message('');
+        };
+        return card;
     }
     function renderNodes() {
         const list = $('activation-nodes'); list.replaceChildren();
@@ -108,7 +137,7 @@
         installForm.querySelector('button[type=submit]').textContent = text(uncertain ? 'reconcile' : 'prepare');
         installForm.elements.ssh_port.readOnly = uncertain; installForm.elements.expected_hostkey.readOnly = uncertain;
         if (uncertain) { installForm.elements.ssh_port.value = job.ssh_port || 22; installForm.elements.expected_hostkey.value = job.fingerprint; }
-        for (const name of ['tls_cert_file', 'tls_key_file']) { installForm.elements[name].parentElement.hidden = uncertain; installForm.elements[name].required = false; }
+        configureInstallTls(uncertain);
         renderNodes();
         scheduleStatus();
     }
@@ -136,9 +165,10 @@
         if (op === 'new') return edit(null);
         if (op === 'edit') return edit(nodes.find(node => node.id === Number(target.dataset.id)));
         if (op === 'add-route') return addRoute();
+        if (op === 'pair-route') return action(async () => target.closest('.activation-route').activationPair());
         if (op === 'remove-route') return target.closest('.activation-route').remove();
         if (op === 'close') { dialog.close(); return; }
-        if (op === 'install') { job = installationJobs.find(item => item.activation_id === current.id) || null; stopStatus(); $('activation-review').hidden = true; $('activation-install-state').textContent = ''; $('activation-reviewed').checked = false; const installForm = $('activation-install-form'); installForm.hidden = false; installForm.elements.root_password.value = ''; installForm.elements.ssh_port.readOnly = false; installForm.elements.expected_hostkey.readOnly = false; installForm.querySelector('button[type=submit]').textContent = text('prepare'); for (const name of ['tls_cert_file', 'tls_key_file']) { installForm.elements[name].parentElement.hidden = false; installForm.elements[name].required = current.install_mode === 'fresh'; } if (job) showJob(job); if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', ''); return; }
+        if (op === 'install') { job = installationJobs.find(item => item.activation_id === current.id) || null; stopStatus(); $('activation-review').hidden = true; $('activation-install-state').textContent = ''; $('activation-reviewed').checked = false; const installForm = $('activation-install-form'); installForm.hidden = false; installForm.elements.root_password.value = ''; installForm.elements.ssh_port.readOnly = false; installForm.elements.expected_hostkey.readOnly = false; installForm.querySelector('button[type=submit]').textContent = text('prepare'); configureInstallTls(); if (job) showJob(job); if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', ''); return; }
         action(async () => {
             if (op === 'refresh') return refresh();
             if (op === 'toggle') { const answer = await request('toggle', { id: current.id, revision: current.revision, enabled: current.enabled ? '0' : '1' }); current = answer.node; await refresh(); return message(text('saved')); }

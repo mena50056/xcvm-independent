@@ -115,7 +115,7 @@ class Configuration:
         validate_installation(self.installation, self.config)
 
     def verify_listener_certificate(self, wire):
-        names = {r['host'] for r in wire['routes'] if r['protocol'] == 'https'}
+        names = {r['host'] for r in wire['routes'] if r.get('protocol', 'https') == 'https'}
         if not names: return
         tls = self.installation.get('tls_runtime', self.installation['tls'])
         certificate = pathlib.Path(tls['cert_file'])
@@ -294,6 +294,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(403)
             if len(self.headers.get_all('Host', [])) != 1: return self.answer(400)
             local_port = self.server.server_port
+            protocol = 'https' if self.server.tls_context is not None else 'http'
             host, port = authority(self.headers['Host'], 443 if self.server.tls_context else 80)
             if port != local_port: return self.answer(404)
             if not self.path.startswith('/') or self.path.startswith('//') or '#' in self.path or len(self.path) > 16900:
@@ -301,7 +302,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             request_path, separator, query = self.path.partition('?')
             if len(query.encode('ascii')) > 16384: return self.answer(413)
             config = relay.configuration.snapshot()
-            route = next((r for r in config['routes'] if (r['host'], r['port'], r['path']) == (host, port, request_path) and r.get('enabled', True)), None)
+            route = next((r for r in config['routes'] if (r['host'], r['port'], r['path'], r.get('protocol', 'https')) == (host, port, request_path, protocol) and r.get('enabled', True)), None)
             if not config['enabled'] or route is None: return self.answer(404)
             if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length', [])) > 1:
                 return self.answer(400)
@@ -319,7 +320,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raw = self.rfile.read(length)
             if len(raw) != length: return self.answer(400)
             body = relay.identity('relay', config)
-            body.update(route_id=route.get('route_id', route.get('id')), host=host, port=port,
+            body.update(route_id=route.get('route_id', route.get('id')), host=host, port=port, protocol=protocol,
                         path=request_path, method=self.command, query=query, content_type=content_type,
                         user_agent=user_agent, client_ip=str(ipaddress.ip_address(self.client_address[0])),
                         body_base64=base64.b64encode(raw).decode('ascii'))

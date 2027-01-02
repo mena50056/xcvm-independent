@@ -77,7 +77,35 @@ class ReconciliationProbe(unittest.TestCase):
         self.assertEqual(answer['install_state'], 'owned')
         self.assertEqual(answer['configured_revision'], 'a' * 64)
         self.assertEqual(answer['listeners'], [8444])
+        self.assertEqual(answer['http_listeners'], [])
+        self.assertEqual(answer['https_listeners'], [8444])
         self.assertEqual(answer['public_certificate_sha256'], hashlib.sha256(b'PUBLIC_CERTIFICATE_FIXTURE').hexdigest())
+
+    def test_http_only_installation_needs_no_certificate_evidence(self):
+        self.private(self.root / 'state/config.json', dict(node_id=1, config_version=2, revision='a' * 64, http_ports=[8081], https_ports=[]))
+        (self.root / 'state/tls/server.crt').unlink()
+        answer = self.execute()
+        self.assertTrue(answer['safe_to_close'])
+        self.assertEqual(answer['listeners'], [8081])
+        self.assertEqual(answer['http_listeners'], [8081])
+        self.assertEqual(answer['https_listeners'], [])
+        self.assertNotIn('public_certificate_sha256', answer)
+
+    def test_mixed_protocols_preserve_separate_listener_evidence(self):
+        self.private(self.root / 'state/config.json', dict(node_id=1, config_version=2, revision='a' * 64, http_ports=[8081], https_ports=[8444]))
+        answer = self.execute()
+        self.assertTrue(answer['safe_to_close'])
+        self.assertEqual(answer['listeners'], [8081, 8444])
+        self.assertEqual(answer['http_listeners'], [8081])
+        self.assertEqual(answer['https_listeners'], [8444])
+
+    def test_conflicting_or_excessive_listener_evidence_is_refused(self):
+        for http_ports, https_ports in [([8081], [8081]), (list(range(8081, 8089)), [8444])]:
+            with self.subTest(http_ports=http_ports, https_ports=https_ports):
+                self.private(self.root / 'state/config.json', dict(node_id=1, config_version=2, revision='a' * 64, http_ports=http_ports, https_ports=https_ports))
+                answer = self.execute()
+                self.assertFalse(answer['safe_to_close'])
+                self.assertEqual(answer['error'], 'INVALID_STATUS_PORTS')
 
     def test_modified_public_code_refused(self):
         (self.root / 'activation_agent.py').write_text('modified after install')

@@ -14,12 +14,14 @@ from proxy_agent import atomic
 
 CERTBOT = 'certbot==5.10.0'
 MARKER = '# Horus MAIN HTTP-01'
+ACTIVATION_HTTP_INCLUDE = 'include /etc/nginx/horus-activation-http-location.conf;'
 
 
 def challenge_config(text, root, ip):
     webroot = pathlib.Path(root) / 'acme/main-ip/www'
     if MARKER in text:
-        if f'root {webroot};' not in text or 'location / { return 308 https://$host$request_uri; }' not in text:
+        activation_gate = any(line.strip() == ACTIVATION_HTTP_INCLUDE for line in text.splitlines())
+        if f'root {webroot};' not in text or not (activation_gate or 'location / { return 308 https://$host$request_uri; }' in text):
             raise ValueError('UNRECOGNIZED_ACME_CONFIGURATION')
         return text
     pattern = r'(?m)^server \{\s*listen 80;\s*server_name ' + re.escape(ip) + r';\s*return 308 https://\$host\$request_uri;\s*\}'

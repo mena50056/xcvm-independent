@@ -30,6 +30,7 @@ final class ActivationDispatcher {
         if(!$n['enabled']||$n['revision']!==$matched['node']['revision'])return self::response(503,'{"status":"ERROR","error_code":"ACTIVATION_UNAVAILABLE"}');
         foreach($n['routes'] as $candidate)if($candidate['id']===$matched['route']['id'])$route=$candidate;
         if(!$route||!$route['enabled'])return self::response(403,'{"status":"ERROR","error_code":"ACTIVATION_DISABLED"}');
+        if(($request['protocol']??'https')!==($route['protocol']??'https'))return self::response(403,'{"status":"ERROR","error_code":"ACTIVATION_PROTOCOL_MISMATCH"}');
         if(Maintenance::active(is_array($rSettings)?$rSettings:[]))return self::response(503,'{"status":"ERROR","error_code":"MAINTENANCE"}');
         if(!empty($request['credential_headers']))return self::response(403,'{"status":"ERROR","error_code":"CLIENT_ACTION_ONLY"}');
         $scope=new ActivationScope($this->db->dbh,$route);$old=$_SERVER;$query=[];parse_str($request['query']??'',$query);

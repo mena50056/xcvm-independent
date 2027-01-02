@@ -293,6 +293,12 @@
       "review_note": "Reviewed the installer patch checksum refresh: only the configure.py entry changed to match the already documented trusted public listener metadata. No additional operating behavior or default changed; the manifest now validates that exact reviewed installer source. Installer, packaging, bootstrap and signed-update regressions passed together.",
       "basis_revision": "a46e7132eb41a98965297f50b71bd40934cd5f0d",
       "review_id": "d7a8eb92d95f3380380a77c2c37fb259c2647a8dac67e91dfd2911c62fbcd123"
+    },
+    {
+      "reviewed_on": "2027-01-02",
+      "review_note": "Reviewed explicit public HTTP and HTTPS activation routes, paired IP URLs and scope cloning, existing HTTPS compatibility, exact MAIN HTTP nginx gates and fail-closed registry checks, root watcher installation and TLS certificate renewal coexistence; internal signed verified HTTPS and customer account invariants remain required.",
+      "basis_revision": "f48a53f82f71a0011a4eaf76177b88e2ca60106e",
+      "review_id": "af7b3d8ee8befd902e84474d51d1c1a36db8a673ea92f8364b3246b3d2af54f8"
     }
   ]
 }

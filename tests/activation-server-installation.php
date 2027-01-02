@@ -70,6 +70,20 @@ try{
  refusal(fn()=>$installer->handle($accept,1),'STALE_PROPOSAL');$accept['token']=$inspected['token'];$closed=$installer->handle($accept,1)['installation'];check($closed['state']==='reconciled','Explicit reviewed close failed');check(!$profiles->get($node['id'])['ready'],'Reconciliation forged readiness');check($installer->pending(1)===[],'Reconciled marker still blocks UI');
  $again=$installer->handle($input,1)['installation'];check($again['state']==='review','Reconciled target did not require fresh inspection');check(count(array_filter(array_merge(...array_map(static fn($remote)=>$remote->commands,$remotes)),static fn($command)=>str_contains($command,'--apply')))===1,'Reconciliation retried remote installation');
  $rUserInfo=['id'=>1,'status'=>1,'member_group_id'=>1];$rPermissions=$freshPermissions;
+ $httpRoute=array_replace($route,['name'=>'HTTP client','protocol'=>'http','port'=>80]);$httpNode=$profiles->save(0,['name'=>'HTTP dedicated','server_ip'=>'8.8.4.4','routes'=>[$httpRoute]],'',['id'=>1]);
+ $httpRemotes=[];$httpFactory=function($ip,$port,$password,$pin)use(&$httpRemotes){check($ip==='8.8.4.4'&&$port===22&&$password==='FIXTURE_PASSWORD','Wrong HTTP-only target');$remote=new FakeActivationRoot();$httpRemotes[]=$remote;return $remote;};
+ $httpInstaller=new ActivationInstallation($store,$pdo,$httpFactory,$builder,$profilesProxy);$httpInput=['operation'=>'activation_install_prepare','id'=>(string)$httpNode['id'],'revision'=>$httpNode['revision'],'root_password'=>'FIXTURE_PASSWORD'];
+ $httpJob=$httpInstaller->handle($httpInput,1)['installation'];check($httpJob['state']==='review','HTTP-only fresh install requires TLS');check($httpJob['plan']['routes'][0]['protocol']==='http','Reviewed plan hides protocol');
+ $httpPayload=null;foreach($httpRemotes[0]->uploads as $path=>$bytes)if(str_ends_with($path,'private.json'))$httpPayload=json_decode($bytes,true);
+ check(is_array($httpPayload)&&$httpPayload['config']['http_ports']===[80]&&$httpPayload['config']['https_ports']===[],'HTTP-only wire listener mismatch');check(!isset($httpPayload['tls']),'HTTP-only plan supplies TLS private paths');
+ $privateHttp=$store->read($httpJob['id']);check($privateHttp['data']['tls_cert_file']===''&&$privateHttp['data']['tls_key_file']==='','HTTP-only retained certificate paths');
+ $httpInstaller->handle(['operation'=>'activation_install_cancel','job_id'=>$httpJob['id'],'token'=>$httpJob['token']],1);
+ $mixed=$profiles->save($httpNode['id'],['routes'=>[$httpRoute,array_replace($route,['name'=>'HTTPS client','protocol'=>'https','port'=>443])]],$httpNode['revision'],['id'=>1]);$httpInput['revision']=$mixed['revision'];
+ refusal(fn()=>$httpInstaller->handle($httpInput,1),'INVALID_TLS_FILE');check(count($httpRemotes)===1,'Missing mixed TLS reached SSH');
+ $httpInput['tls_cert_file']='/etc/ssl/server.crt';$httpInput['tls_key_file']='/etc/ssl/private/server.key';$mixedJob=$httpInstaller->handle($httpInput,1)['installation'];check($mixedJob['state']==='review','Mixed HTTP/HTTPS inspection failed');
+ $mixedPayload=null;foreach($httpRemotes[1]->uploads as $path=>$bytes)if(str_ends_with($path,'private.json'))$mixedPayload=json_decode($bytes,true);
+ check($mixedPayload['config']['http_ports']===[80]&&$mixedPayload['config']['https_ports']===[443]&&$mixedPayload['tls']['mode']==='provided','Mixed TLS override/listeners missing');
+ $httpInstaller->handle(['operation'=>'activation_install_cancel','job_id'=>$mixedJob['id'],'token'=>$mixedJob['token']],1);check((int)$pdo->query('SELECT COUNT(*) FROM servers')->fetchColumn()===2,'HTTP capability created playback server');
  $all=require $base.'Public/Views/shared/activation_servers_i18n.php';foreach(['en','ar','fr','es'] as $language){check(array_keys($all[$language])===array_keys($all['en']),'Translation keys '.$language);check(!preg_match('/horus|حورس/i',implode(' ',$all[$language])),'Tenant branding leak '.$language);}
  echo 'PASS activation root/UI guards: '.$checks." checks\n";
 }finally{

@@ -180,6 +180,8 @@ jobs:
       - run: python3 tests/activation-simulator.py
       - run: php tests/activation-services.php
       - run: php tests/activation-scope-lock.php
+      - run: php tests/activation-http-entry.php
+      - run: php tests/activation-main-health.php
       - run: php tests/activation-server-installation.php
       - run: php tests/activation-server-admin.php
       - run: sudo python3 tests/activation-reconciliation.py
@@ -295,6 +297,8 @@ jobs:
       - run: sudo python3 -B deployment/test_proxy_runtime.py
       - run: sudo python3 -B deployment/test_proxy_monitor.py
       - run: python3 -B deployment/test_main_ip_tls.py
+      - run: sudo python3 -B deployment/test_activation_http_nginx.py
+      - run: python3 -B deployment/test_finish_main.py
       - run: sudo python3 deployment/proxy_nginx.py --root "$RUNNER_TEMP/horus-ip-nginx"
       - run: HORUS_TEST_NEW_NGINX="$RUNNER_TEMP/horus-ip-nginx/bin/nginx" python3 deployment/test_proxy_ip_san.py
       - run: sudo env HORUS_SYSTEMD_QA=1 HORUS_TEST_OLD_NGINX=/usr/sbin/nginx HORUS_TEST_NEW_NGINX="$RUNNER_TEMP/horus-ip-nginx/bin/nginx" python3 deployment/test_proxy_nginx_upgrade.py

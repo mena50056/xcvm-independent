@@ -98,7 +98,9 @@ def validate(value, enrollment=None):
         authority = (host(route.get('host')), integer(route.get('port'), 1, 65535, 'INVALID_ROUTE_PORT'), path(route.get('path')))
         if authority in authorities: raise ValueError('ROUTE_COLLISION')
         authorities.add(authority)
-        if type(route.get('enabled', True)) is not bool or route.get('protocol') not in PROTOCOLS:
+        # Older HTTPS-only configurations did not always materialize this field.
+        # Its absence never grants a plaintext listener or route.
+        if type(route.get('enabled', True)) is not bool or route.get('protocol', 'https') not in PROTOCOLS:
             raise ValueError('INVALID_ROUTE')
         if route.get('revision', value['revision']) != value['revision']:
             raise ValueError('ROUTE_REVISION_MISMATCH')
@@ -133,9 +135,9 @@ def validate_installation(value, config):
         if not isinstance(values, list) or len(values) > 8: raise ValueError('INVALID_LISTEN_PORTS')
         for port in values: integer(port, 1, 65535, 'INVALID_LISTEN_PORT')
         ports += values
-    if not ports or len(set(ports)) != len(ports): raise ValueError('INVALID_LISTEN_PORTS')
-    if value['install_mode'] == 'existing' and (value.get('http_ports') or any(p < 1024 for p in ports)):
-        raise ValueError('EXISTING_REQUIRES_DEDICATED_TLS_PORT')
+    if not ports or len(ports) > 8 or len(set(ports)) != len(ports): raise ValueError('INVALID_LISTEN_PORTS')
+    if value['install_mode'] == 'existing' and any(p < 1024 for p in ports):
+        raise ValueError('EXISTING_REQUIRES_DEDICATED_PORT')
     if any(r['port'] not in ports for r in config['routes']): raise ValueError('ROUTE_LISTENER_MISMATCH')
     if value.get('https_ports'):
         tls = value.get('tls', {})
@@ -143,7 +145,7 @@ def validate_installation(value, config):
         if tls.get('mode') == 'provided':
             absolute_file(tls.get('cert_file')); absolute_file(tls.get('key_file'))
     for route in config['routes']:
-        if route['port'] not in value.get('https_ports' if route['protocol'] == 'https' else 'http_ports', []):
+        if route['port'] not in value.get('https_ports' if route.get('protocol', 'https') == 'https' else 'http_ports', []):
             raise ValueError('ROUTE_PROTOCOL_MISMATCH')
     return value
 

@@ -51,7 +51,9 @@ final class ActivationInstallation {
                 $password=$input['root_password']??null;if(!$port||($input['root_username']??'root')!=='root'||!is_string($password)||$password===''||strlen($password)>512||str_contains($password,"\0"))throw new \RuntimeException('INVALID_ARGUMENTS');
                 $expected=(string)($input['expected_hostkey']??'');$pin=$expected===''?null:InstallCredentials::normalizeHostKey($expected);if($expected!==''&&$pin===null)throw new \RuntimeException('INVALID_ARGUMENTS');
                 $cert=$input['tls_cert_file']??'';$key=$input['tls_key_file']??'';
-                if(($cert==='')!==($key==='')||($node['install_mode']==='fresh'&&$cert===''))throw new \RuntimeException('INVALID_TLS_FILE');
+                $requiresTls=count(array_filter($node['routes'],static fn(array $route):bool=>($route['protocol']??'https')==='https'))>0;
+                if($requiresTls){if(($cert==='')!==($key==='')||($node['install_mode']==='fresh'&&$cert===''))throw new \RuntimeException('INVALID_TLS_FILE');}
+                else{$cert='';$key='';}
                 $data=['kind'=>'activation','activation_id'=>$id,'profile_revision'=>$node['revision'],'profile_generation'=>(int)$node['generation'],'name'=>$node['name'],'ip'=>$node['server_ip'],'ssh_port'=>$port,'fingerprint'=>$pin,'tls_cert_file'=>$cert===''?'':self::path($cert),'tls_key_file'=>$key===''?'':self::path($key)];
                 $job=['id'=>bin2hex(random_bytes(16)),'actor'=>$actor,'version'=>4,'state'=>'review','phase'=>'review','data'=>$data,'token'=>bin2hex(random_bytes(24)),'created_at'=>time(),'expires'=>time()+300];
                 $remote=$this->connection($data,$password);
@@ -59,7 +61,7 @@ final class ActivationInstallation {
                     $job['data']['fingerprint']=$remote->fingerprint;$plan=$this->inspect($remote,$job,false);
                     if(empty($plan['ok'])||!empty($plan['conflicts']))throw new \RuntimeException('ACTIVATION_INSTALL_CONFLICT');
                     $job['data']['plan_sha256']=$plan['plan_sha256'];$job['data']['machine_id']=$plan['machine_id'];$job['data']['package_sha256']=$plan['package_sha256'];$job['data']['review']=$this->safePlan($plan);
-                    $job['data']['review']['routes']=array_map(static fn(array $route):array=>array_intersect_key($route,array_flip(['name','host','port','path','backend','scope','group_ids','context_id','pool_ids','enabled'])),$node['routes']);
+                    $job['data']['review']['routes']=array_map(static fn(array $route):array=>array_intersect_key($route,array_flip(['name','host','protocol','port','path','backend','scope','group_ids','context_id','pool_ids','enabled'])),$node['routes']);
                     $this->current($id,$node['revision'],(int)$node['generation']);$this->actor($actor);
                     $job['secret']=$this->store->seal($password);$this->store->write($job);
                 }finally{$remote->close();if($password!=='')sodium_memzero($password);}

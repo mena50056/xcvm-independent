@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from main_ip_tls import PublicMainIPTLS, challenge_config, certificate_config
+from main_ip_tls import ACTIVATION_HTTP_INCLUDE, PublicMainIPTLS, challenge_config, certificate_config
 
 
 class MainTLS(unittest.TestCase):
@@ -58,6 +58,38 @@ class MainTLS(unittest.TestCase):
             challenge_config(self.original.replace('return 308', 'return 301'), self.root, '8.8.8.8')
         with self.assertRaises(ValueError):
             certificate_config(self.original.replace('/tls/server.crt', '/tls/custom.crt'), self.root, self.root / 'tls/public-ip' / ('a' * 64))
+
+    def test_activation_gate_keeps_acme_and_repeated_prepare_unchanged(self):
+        challenge = challenge_config(self.original, self.root, '8.8.8.8')
+        gated = challenge.replace('location / { return 308 https://$host$request_uri; }', ACTIVATION_HTTP_INCLUDE)
+        self.config.write_text(gated)
+        for _ in range(2):
+            self.operation.prepare()
+            self.assertEqual(self.config.read_text(), gated)
+        self.assertEqual(self.calls, [], 'idempotent prepare must not test/reload nginx or rerun certificate operations')
+        self.assertIn('location ^~ /.well-known/acme-challenge/ {', gated)
+        self.assertIn('root ' + str(self.operation.webroot) + ';', gated)
+        self.assertIn('try_files $uri =404;', gated)
+
+    def test_activation_gate_aliases_or_missing_acme_are_not_trusted(self):
+        challenge = challenge_config(self.original, self.root, '8.8.8.8')
+        gated = challenge.replace('location / { return 308 https://$host$request_uri; }', ACTIVATION_HTTP_INCLUDE)
+        for changed in [gated.replace(ACTIVATION_HTTP_INCLUDE, ACTIVATION_HTTP_INCLUDE.replace('.conf', '-other.conf')),
+                        gated.replace(ACTIVATION_HTTP_INCLUDE, 'include $activation_gate;'),
+                        gated.replace('root ' + str(self.operation.webroot) + ';', 'root /some-other-webroot;')]:
+            with self.subTest(configuration=changed), self.assertRaises(ValueError):
+                challenge_config(changed, self.root, '8.8.8.8')
+
+    def test_verified_certificate_deploy_keeps_activation_gate_and_acme_block(self):
+        challenge = challenge_config(self.original, self.root, '8.8.8.8')
+        gated = challenge.replace('location / { return 308 https://$host$request_uri; }', ACTIVATION_HTTP_INCLUDE)
+        self.config.write_text(gated)
+        http_before = gated.partition('server {\nlisten 443 ssl;')[0]
+        self.operation.deploy()
+        self.assertEqual(self.config.read_text().partition('server {\nlisten 443 ssl;')[0], http_before)
+        verify = next(call for call in self.calls if call[:2] == ['openssl', 'verify'])
+        self.assertIn('-verify_ip', verify)
+        self.assertIn('8.8.8.8', verify)
 
     def test_deploy_keeps_enrollment_certificate_and_is_idempotent(self):
         (self.root / 'tls').mkdir()

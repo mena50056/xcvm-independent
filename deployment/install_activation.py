@@ -150,7 +150,7 @@ class Installer:
             arguments.append(str(cert))
             if subprocess.run(arguments, capture_output=True, timeout=10).returncode:
                 raise ValueError('TLS_CERTIFICATE_UNTRUSTED_OR_HOST_MISMATCH')
-            for hostname in {r['host'] for r in config['routes']}:
+            for hostname in {r['host'] for r in config['routes'] if r.get('protocol', 'https') == 'https'}:
                 try: ipaddress.ip_address(hostname); flag = '-verify_ip'
                 except ValueError: flag = '-verify_hostname'
                 arguments = ['openssl', 'verify', '-purpose', 'sslserver', flag, hostname, '-untrusted', str(cert)]

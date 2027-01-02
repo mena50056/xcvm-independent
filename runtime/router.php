@@ -2,6 +2,13 @@
 declare(strict_types=1);
 require_once __DIR__.'/ActivationPublicListener.php';
 $_SERVER = HorusActivationPublicListener::resolve($_SERVER);
+$activationHttpFailure = HorusActivationPublicListener::httpEntryFailure($_SERVER,
+    dirname(__DIR__).'/panel/src/config/horus_activation');
+if ($activationHttpFailure !== null) {
+    http_response_code($activationHttpFailure['status']);
+    header('Content-Type: application/json');header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');echo $activationHttpFailure['body'];return;
+}
 // The opt-in management bridge authenticates before loading the panel or database.
 if (parse_url($_SERVER['REQUEST_URI']??'',PHP_URL_PATH)==='/horus-connect/v1/rpc') {require __DIR__.'/hosted-connect.php';return;}
 require_once __DIR__.'/bootstrap.php';

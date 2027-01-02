@@ -24,6 +24,8 @@ def main():
             raise ValueError('A DNS hostname requires --tls-cert and --tls-key; IP-only installs obtain public IP TLS automatically')
         from main_ip_tls import PublicMainIPTLS
         PublicMainIPTLS(ROOT, options['server_ip']).setup()
+    from setup_activation_http import setup as setup_activation_http
+    setup_activation_http(ROOT)
     context = ssl.create_default_context()
     context.load_verify_locations(cafile=str(ROOT / 'tls/server.crt'))
     host = options.get('hostname') or options['server_ip']

@@ -151,10 +151,12 @@ class BaseFixtures(unittest.TestCase):
         self.relay.start()
         self.relay.sync()
 
-    def request(self, method='GET', path='/native/rest', host=None, body=None, headers=None):
-        client = http.client.HTTPSConnection('127.0.0.1', self.edge_port,
-            context=ssl.create_default_context(cafile=str(self.cert)), timeout=5)
-        client.request(method, path, body=body, headers={'Host': host or 'activation.test:' + str(self.edge_port), **(headers or {})})
+    def request(self, method='GET', path='/native/rest', host=None, body=None, headers=None, protocol='https', port=None):
+        port = port or self.edge_port
+        client = (http.client.HTTPSConnection('127.0.0.1', port,
+            context=ssl.create_default_context(cafile=str(self.cert)), timeout=5) if protocol == 'https'
+            else http.client.HTTPConnection('127.0.0.1', port, timeout=5))
+        client.request(method, path, body=body, headers={'Host': host or 'activation.test:' + str(port), **(headers or {})})
         response = client.getresponse()
         result = response.status, response.read(), dict(response.getheaders())
         client.close()
@@ -168,6 +170,60 @@ class RuntimeTests(BaseFixtures):
         self.assertEqual(self.requests[-1][1]['config_version'], 1)
         untrusted = dict(self.enrollment, main_ca='')
         with self.assertRaises(Exception): self.transport(untrusted).send(self.body())
+
+    def test_explicit_http_client_uses_actual_protocol_and_signed_https_to_main(self):
+        self.wire.update(http_ports=[self.edge_port], https_ports=[])
+        self.wire['routes'][0]['protocol'] = 'http'
+        self.wire.pop('tls')
+        self.start()
+        status, body, _ = self.request('POST', body=b'{"code":"http-fixture"}', protocol='http',
+            headers={'Content-Type': 'application/json', 'X-Forwarded-Proto': 'https',
+                     'X-Horus-Public-Scheme': 'https', 'X-Forwarded-For': '192.0.2.9'})
+        self.assertEqual((status, body), (200, self.binary))
+        sent = self.requests[-1][1]
+        self.assertEqual(sent['protocol'], 'http')
+        self.assertEqual(sent['client_ip'], '127.0.0.1')
+        self.assertEqual(base64.b64decode(sent['body_base64']), b'{"code":"http-fixture"}')
+        self.assertIsInstance(self.server.socket, ssl.SSLSocket)
+        self.assertIn('X-Horus-Activation-Auth', self.requests[-1][0])
+        before = len(self.requests)
+        wrong_route = copy.deepcopy(self.relay.configuration.snapshot())
+        wrong_route['routes'][0]['protocol'] = 'https'
+        with mock.patch.object(self.relay.configuration, 'snapshot', return_value=wrong_route):
+            self.assertEqual(self.request(protocol='http')[0], 404)
+        self.assertEqual(len(self.requests), before)
+        bad_enrollment = dict(self.enrollment, main_url=self.enrollment['main_url'].replace('https://', 'http://'))
+        with self.assertRaisesRegex(ValueError, 'MAIN_REQUIRES_HTTPS_ORIGIN'):
+            self.transport(bad_enrollment)
+        self.assertEqual(len(self.requests), before)
+
+    def test_mixed_listeners_keep_scheme_and_certificate_hosts_separate(self):
+        plain_port = free_port()
+        self.wire['http_ports'] = [plain_port]
+        self.wire['routes'].append(dict(self.wire['routes'][0], route_id='e' * 24,
+            host='plain-only.test', port=plain_port, protocol='http'))
+        self.start()
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.requests[-1][1]['protocol'], 'https')
+        self.assertEqual(self.request(protocol='http', port=plain_port,
+            host='plain-only.test:' + str(plain_port))[0], 200)
+        self.assertEqual(self.requests[-1][1]['protocol'], 'http')
+        self.assertEqual(self.relay.configuration.certificate_hosts, {'activation.test'})
+        before = len(self.requests)
+        self.assertEqual(self.request(port=self.edge_port, host='plain-only.test:' + str(self.edge_port))[0], 404)
+        self.assertEqual(len(self.requests), before)
+
+    def test_legacy_missing_protocol_is_https_and_never_plaintext(self):
+        self.wire['routes'][0].pop('protocol')
+        validate(self.wire, self.enrollment)
+        validate_installation(self.wire, self.wire)
+        self.start()
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.requests[-1][1]['protocol'], 'https')
+        unsafe = copy.deepcopy(self.wire)
+        unsafe.update(http_ports=[self.edge_port], https_ports=[])
+        with self.assertRaisesRegex(ValueError, 'ROUTE_PROTOCOL_MISMATCH'):
+            validate_installation(unsafe, unsafe)
 
     def test_tamper_replay_expired_and_redirect_never_retry(self):
         self.transport().send(self.body())
@@ -323,7 +379,7 @@ class InstallerTests(BaseFixtures):
         unsafe = copy.deepcopy(self.payload)
         unsafe['config']['https_ports'] = [443]
         unsafe['config']['routes'][0]['port'] = 443
-        with self.assertRaisesRegex(ValueError, 'DEDICATED_TLS_PORT'): installer.inspect(unsafe)
+        with self.assertRaisesRegex(ValueError, 'DEDICATED_PORT'): installer.inspect(unsafe)
         fresh = copy.deepcopy(self.payload)
         fresh['config'].update(install_mode='fresh', target_role='activation')
         marker = self.root / 'existing-main'; marker.mkdir()
@@ -405,6 +461,61 @@ class InstallerTests(BaseFixtures):
         self.assertEqual(reused['plan']['public_tls'], 'reused_existing_certificate')
         payload['config']['routes'][0]['host'] = 'uncovered.test'
         with self.assertRaisesRegex(ValueError, 'HOST_MISMATCH'): installer.inspect(payload)
+
+    def test_mixed_installation_certificate_covers_only_https_hosts(self):
+        installer = self.installer()
+        payload = copy.deepcopy(self.payload)
+        port = free_port()
+        payload['config']['http_ports'] = [port]
+        payload['config']['routes'].append(dict(payload['config']['routes'][0],
+            route_id='e' * 24, protocol='http', host='plain-only.test', port=port))
+        plan = installer.inspect(payload)
+        self.assertTrue(plan['ok'])
+        self.assertEqual(set(plan['plan']['listeners']), {port, self.edge_port})
+        payload['config']['routes'][0]['host'] = 'uncovered-tls.test'
+        with self.assertRaisesRegex(ValueError, 'HOST_MISMATCH'):
+            installer.inspect(payload)
+
+    def test_http_only_installer_runs_real_listener_and_tls_main_without_certificate(self):
+        self.wire.update(http_ports=[self.edge_port], https_ports=[])
+        self.wire['routes'][0]['protocol'] = 'http'
+        self.wire.pop('tls')
+        self.payload = dict(enrollment=self.enrollment, config=self.wire)
+        installer = self.installer()
+        def command(arguments):
+            self.commands.append(arguments)
+            if arguments == ['systemctl', 'restart', SERVICE]:
+                self.relay = Relay(installer.root / 'state')
+                self.relay.start()
+                self.relay.sync()
+        installer.command = command
+        plan = installer.inspect(self.payload)
+        self.assertEqual(plan['plan']['public_tls'], 'not_applicable')
+        self.assertEqual(plan['plan']['certificate_file'], '')
+        applied = installer.apply(self.payload, plan['plan_sha256'], 'f' * 32)
+        self.assertTrue(applied['health'])
+        self.assertFalse((installer.root / 'state/tls').exists())
+        self.assertEqual(self.request(protocol='http')[:2], (200, self.binary))
+        self.assertEqual(self.requests[-1][1]['protocol'], 'http')
+        self.assertIsInstance(self.server.socket, ssl.SSLSocket)
+        self.assertEqual(self.commands.count(['systemctl', 'restart', SERVICE]), 1)
+
+    def test_port_budget_counts_both_protocols_and_existing_privileged_ports_are_refused(self):
+        wire = copy.deepcopy(self.wire)
+        wire['http_ports'] = list(range(21000, 21007))
+        self.assertIs(validate_installation(wire, wire), wire)
+        wire['http_ports'].append(21007)
+        with self.assertRaisesRegex(ValueError, 'INVALID_LISTEN_PORTS'):
+            validate_installation(wire, wire)
+        wire['http_ports'] = [wire['https_ports'][0]]
+        with self.assertRaisesRegex(ValueError, 'INVALID_LISTEN_PORTS'):
+            validate_installation(wire, wire)
+        wire.update(http_ports=[80], https_ports=[])
+        wire['routes'][0].update(protocol='http', port=80)
+        with self.assertRaisesRegex(ValueError, 'DEDICATED_PORT'):
+            validate_installation(wire, wire)
+        wire.update(install_mode='fresh', target_role='activation')
+        self.assertIs(validate_installation(wire, wire), wire)
 
     def test_self_signed_cert_is_not_accepted_as_public_trust(self):
         installer = self.installer()

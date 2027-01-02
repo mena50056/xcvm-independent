@@ -25,6 +25,9 @@ FILES=[
     'deployment/maintenance.php','deployment/cache_incremental.php',
     'deployment/trusted-node.py','deployment/configure.py','deployment/setup_catalog_mirror.py','deployment/fetch_release.py','deployment/install.py','deployment/migration_runtime.py','deployment/platforms.py','deployment/runtime_compat.py',
     'panel/src/Cli/Commands/IndependentLbInstall.php','panel/src/Domain/Server/ServerService.php',
+    # Publish fresh-MAIN HTTP gates and ACME-compatible TLS helpers before their consumers.
+    'deployment/activation_http_nginx.py','deployment/setup_activation_http.py',
+    'deployment/main_ip_tls.py','deployment/finish_main.py',
     'deployment/setup.sh','deployment/repository.json','deployment/bootstrap-main-ip.sh',
     'deployment/native-agent.json','runtime/LocalCore.php',
     'panel/src/Core/Database/QueryHelper.php','panel/src/Streaming/Codec/SourceProtection.php',
@@ -32,6 +35,13 @@ FILES=[
     'panel/src/Domain/Cluster/ClusterRoute.php',
     'panel/src/Cli/Commands/ServerInstallCommand.php',
 ]
+ROOT_HELPERS = frozenset({'deployment/activation_http_nginx.py', 'deployment/setup_activation_http.py',
+                          'deployment/main_ip_tls.py', 'deployment/finish_main.py'})
+
+
+def patch_owner(name, account):
+    """Keep the fixed privileged MAIN HTTP/TLS consumers immutable to the service user."""
+    return (0, 0) if name in ROOT_HELPERS else (account.pw_uid, account.pw_gid)
 
 
 def signal_unit(root, units=pathlib.Path('/etc/systemd/system')):
@@ -100,7 +110,7 @@ def main():
                 saved=backup/name.replace('/','__');shutil.copy2(target,saved);old[name]=saved
             else:old[name]=None
         for name in FILES:
-            stage=staged[name];os.chown(stage,account.pw_uid,account.pw_gid);stage.chmod(0o644)
+            stage=staged[name];os.chown(stage,*patch_owner(name,account));stage.chmod(0o644)
             stage.replace(ROOT/name)
         # MAIN must consume cache signals from the node's authenticated events.
         signal_unit(ROOT)

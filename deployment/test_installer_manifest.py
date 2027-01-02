@@ -5,6 +5,7 @@ import json
 import importlib.util
 import pathlib
 import tempfile
+import types
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -36,7 +37,11 @@ class InstallerManifest(unittest.TestCase):
         edges = {
             'deployment/configure.py': ['deployment/setup_cache_schedule.py'],
             'deployment/setup.sh': ['deployment/configure.py', 'deployment/setup_cache_schedule.py',
-                                    'deployment/maintenance.php', 'deployment/cache_incremental.php'],
+                                    'deployment/maintenance.php', 'deployment/cache_incremental.php',
+                                    'deployment/finish_main.py'],
+            'deployment/finish_main.py': ['deployment/activation_http_nginx.py',
+                                         'deployment/setup_activation_http.py', 'deployment/main_ip_tls.py'],
+            'deployment/setup_activation_http.py': ['deployment/activation_http_nginx.py'],
             'deployment/maintenance.php': ['panel/src/Cli/CronJobs/CacheCronJob.php'],
             'deployment/cache_incremental.php': ['panel/src/Cli/CronJobs/CacheEngineCronJob.php',
                                                   'panel/src/Core/Cache/IncrementalCatalogCache.php'],
@@ -90,6 +95,20 @@ class InstallerManifest(unittest.TestCase):
             self.assertEqual(unit.read_bytes(),before)
             unit.write_text(unit.read_text().replace('User=xcvm_lab','User=root'))
             with self.assertRaisesRegex(ValueError,'Unexpected existing'):patch.signal_unit(root,units)
+
+    def test_privileged_http_tls_helpers_keep_root_ownership(self):
+        spec=importlib.util.spec_from_file_location('lb_button_owner_patch',ROOT/'deployment/apply-lb-button.py')
+        patch=importlib.util.module_from_spec(spec);spec.loader.exec_module(patch)
+        account=types.SimpleNamespace(pw_uid=999,pw_gid=989)
+        expected={'deployment/activation_http_nginx.py','deployment/setup_activation_http.py',
+                  'deployment/main_ip_tls.py','deployment/finish_main.py'}
+        self.assertEqual(patch.ROOT_HELPERS,expected)
+        for name in expected:
+            self.assertIn(name,patch.FILES)
+            self.assertEqual(patch.patch_owner(name,account),(0,0))
+        for name in ['panel/src/Domain/Server/ServerService.php','runtime/LocalCore.php',
+                     'panel/src/Core/Database/QueryHelper.php']:
+            self.assertEqual(patch.patch_owner(name,account),(999,989))
 
 
 if __name__ == '__main__':

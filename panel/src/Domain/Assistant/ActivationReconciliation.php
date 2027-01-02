@@ -44,11 +44,14 @@ try:
         code_hash=hashlib.sha256(json.dumps(digest,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         if code_hash!=owner.get('code_sha256'): raise ValueError('INSTALLED_CODE_MISMATCH')
         if type(config.get('config_version')) is not int or config['config_version']<1: raise ValueError('INVALID_CONFIG_VERSION')
-        ports=config.get('https_ports',[])
-        if not isinstance(ports,list) or len(ports)>8 or any(type(p) is not int or not 1<=p<=65535 for p in ports): raise ValueError('INVALID_STATUS_PORTS')
-        result.update(install_state='owned',node_id=owner['node_id'],main_origin=owner.get('main_origin'),configured_revision=revision(config.get('revision')),config_version=config['config_version'],code_sha256=code_hash,listeners=ports,safe_to_close=active in ('active','inactive','failed'))
+        listeners={name:config.get(name,[]) for name in ('http_ports','https_ports')}
+        for ports in listeners.values():
+            if not isinstance(ports,list) or any(type(p) is not int or not 1<=p<=65535 for p in ports): raise ValueError('INVALID_STATUS_PORTS')
+        ports=listeners['http_ports']+listeners['https_ports']
+        if not ports or len(ports)>8 or len(set(ports))!=len(ports): raise ValueError('INVALID_STATUS_PORTS')
+        result.update(install_state='owned',node_id=owner['node_id'],main_origin=owner.get('main_origin'),configured_revision=revision(config.get('revision')),config_version=config['config_version'],code_sha256=code_hash,listeners=ports,http_listeners=listeners['http_ports'],https_listeners=listeners['https_ports'],safe_to_close=active in ('active','inactive','failed'))
         certificate=state/'tls/server.crt'
-        if certificate.is_file() and not certificate.is_symlink() and certificate.stat().st_size<=1048576:
+        if listeners['https_ports'] and certificate.is_file() and not certificate.is_symlink() and certificate.stat().st_size<=1048576:
             result['public_certificate_sha256']=hashlib.sha256(certificate.read_bytes()).hexdigest()
     print(json.dumps(result,separators=(',',':')))
 except Exception as error:
@@ -62,6 +65,6 @@ PY;
         if(($evidence['schema']??null)!==1||!is_string($evidence['machine_id']??null)||!hash_equals($data['machine_id'],$evidence['machine_id']))throw new \RuntimeException('INSTALL_MACHINE_MISMATCH');
         if(($evidence['safe_to_close']??null)!==true||!in_array($evidence['install_state']??'',['owned','absent'],true))throw new \RuntimeException('INSTALL_RECONCILIATION_UNVERIFIED');
         if($evidence['install_state']==='owned'&&(($evidence['node_id']??null)!==$data['activation_id']||!is_string($expectedOrigin)||!is_string($evidence['main_origin']??null)||!hash_equals($expectedOrigin,$evidence['main_origin'])))throw new \RuntimeException('INSTALL_IDENTITY_MISMATCH');
-        return array_intersect_key($evidence,array_flip(['schema','machine_id','service_state','load_state','install_state','node_id','main_origin','configured_revision','config_version','code_sha256','listeners','public_certificate_sha256','safe_to_close']));
+        return array_intersect_key($evidence,array_flip(['schema','machine_id','service_state','load_state','install_state','node_id','main_origin','configured_revision','config_version','code_sha256','listeners','http_listeners','https_listeners','public_certificate_sha256','safe_to_close']));
     }
 }
