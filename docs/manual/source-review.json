@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reviewed_on": "2027-01-02",
-  "review_note": "Reviewed final bounded HTTPS request validation, token scopes, canonical ownership, decimal credit ledger and idempotent issuance; real isolated MySQL and HTTP legacy activation/replay passed, and imported mutators remain unavailable. Updated optional Trend connection and index instructions.",
-  "basis_revision": "b3bcd4ffa41c4e6fef17a0372a45b058fd8dde5b",
+  "review_note": "Reviewed Trend /api/active local-or-MAIN opaque routing, local default and unrelated routes unchanged, no database migration or reseller management, raw binary compatibility, bounded TLS transport and no fallback; documented manual upload and configuration-cache selection.",
+  "basis_revision": "5ac31852d005c0670fb62ce6f56b432d31439dc5",
   "sources": {
     "deployment/activation_agent.py": "fd02a2a6ce5c64407007d07d79f441bf3b0da028ec2ee8fe9b45ebd95fce6193",
     "deployment/activation_config.py": "5e5cf31a877eac2fae036757cbe1b3c5f6049e7fdd186386bffda80351b32d7d",
@@ -3195,6 +3195,6 @@
     "reseller:active_code_groups": "ec97d030187eb0dda9f586fca39944c6623c7478095d16c6ca18ed67476e25d6"
   },
   "settings_reference_sha256": "2e1c3722b696a57e8e5ebcd8fa036d1fde0c69e44d4c1745040ec17733fc47e0",
-  "journeys_sha256": "7c6758412c1b33b33e37e0de77d490c7c2c48eeb2de3351d815934e3b071560c",
-  "review_id": "b85bda0b65ca538ed4a03393971e9d230c49983a605c5ba000e0064a9a3bbdb3"
+  "journeys_sha256": "2dc8bd1b5de3800c56c60ce372f6cb87289c1f6aad05ae27468072209653c242",
+  "review_id": "4e414f892be8ddb62f817c847add6f12ff374cc91107f1617d6a09d81000f61b"
 }

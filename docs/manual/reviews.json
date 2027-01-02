@@ -317,6 +317,12 @@
       "review_note": "Reviewed final bounded HTTPS request validation, token scopes, canonical ownership, decimal credit ledger and idempotent issuance; real isolated MySQL and HTTP legacy activation/replay passed, and imported mutators remain unavailable. Updated optional Trend connection and index instructions.",
       "basis_revision": "b3bcd4ffa41c4e6fef17a0372a45b058fd8dde5b",
       "review_id": "b85bda0b65ca538ed4a03393971e9d230c49983a605c5ba000e0064a9a3bbdb3"
+    },
+    {
+      "reviewed_on": "2027-01-02",
+      "review_note": "Reviewed Trend /api/active local-or-MAIN opaque routing, local default and unrelated routes unchanged, no database migration or reseller management, raw binary compatibility, bounded TLS transport and no fallback; documented manual upload and configuration-cache selection.",
+      "basis_revision": "5ac31852d005c0670fb62ce6f56b432d31439dc5",
+      "review_id": "4e414f892be8ddb62f817c847add6f12ff374cc91107f1617d6a09d81000f61b"
     }
   ]
 }
